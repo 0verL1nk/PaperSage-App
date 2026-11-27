@@ -15,6 +15,7 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/auth"
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
+	"github.com/0verL1nk/GraduateProject/server/internal/latex"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 )
 
@@ -76,15 +77,13 @@ func (s *Service) latestPendingProposal(ctx context.Context, runID store.UUID) (
 // 应用前必须**重新**校验（参考架构 §7：服务端应用时重新校验权限、基准版本与幂等键）：
 //   - 建议仍处于 pending（幂等：重复应用被拒）
 //   - 基准内容哈希与稿件当前内容一致（稿件变了则旧建议失效，不得用旧基准覆盖新内容）
-func (s *Service) decideProposal(ctx context.Context, userID, projectID, proposalID store.UUID,
-	approve bool, rejectReason, rejectNote string) (*store.AgentChangeProposal, int, error) {
-	var p store.AgentChangeProposal
-	if err := s.DB.WithContext(ctx).
-		Where("id = ? AND project_id = ?", proposalID, projectID).First(&p).Error; err != nil {
-		return nil, http.StatusNotFound, err
-	}
+//
+// 返回值中的 string 是应用后写入的完整正文（仅 apply 成功时有值），
+// 让前端直接写入缓存，省掉一次 24 KB 回拉与随之而来的预检。
+func (s *Service) decideProposal(ctx context.Context, p *store.AgentChangeProposal, userID store.UUID,
+	approve bool, rejectReason, rejectNote string) (*store.AgentChangeProposal, string, int, error) {
 	if p.Status != ProposalPending {
-		return &p, http.StatusConflict, errors.New("proposal is not pending")
+		return p, "", http.StatusConflict, errors.New("proposal is not pending")
 	}
 
 	now := time.Now().UTC()
@@ -95,19 +94,18 @@ func (s *Service) decideProposal(ctx context.Context, userID, projectID, proposa
 		}
 		if err := s.DB.WithContext(ctx).Model(&store.AgentChangeProposal{}).
 			Where("id = ? AND status = ?", p.ID, ProposalPending).Updates(updates).Error; err != nil {
-			return nil, http.StatusInternalServerError, err
+			return nil, "", http.StatusInternalServerError, err
 		}
 		p.Status, p.RejectReason = ProposalRejected, rejectReason
-		s.closeToolCallOf(ctx, p)
-		return &p, http.StatusOK, nil
+		s.closeToolCallOf(ctx, *p)
+		return p, "", http.StatusOK, nil
 	}
 
 	// 读当前稿件并比对基准版本
-	f, content, err := s.readLatexForProposal(ctx, projectID, p.FilePath)
+	f, content, err := s.readLatexForProposal(ctx, p.ProjectID, p.FilePath)
 	if err != nil {
-		return nil, http.StatusNotFound, err
+		return nil, "", http.StatusNotFound, err
 	}
-	_ = f
 	sum := md5.Sum([]byte(content))
 	// PostgreSQL 的 CHAR 会补空格到列宽；不 trim 会让所有建议在 PG 上恒为 stale。
 	if hex.EncodeToString(sum[:]) != strings.TrimSpace(p.BaseContentHash) {
@@ -116,33 +114,42 @@ func (s *Service) decideProposal(ctx context.Context, userID, projectID, proposa
 			Where("id = ? AND status = ?", p.ID, ProposalPending).
 			Update("status", ProposalStale).Error
 		p.Status = ProposalStale
-		return &p, http.StatusConflict, errors.New("base content changed")
+		return p, "", http.StatusConflict, errors.New("base content changed")
 	}
 	if !strings.Contains(content, p.OldText) {
-		return &p, http.StatusConflict, errors.New("anchor no longer present")
+		return p, "", http.StatusConflict, errors.New("anchor no longer present")
 	}
 	// 兜底：创建时已校验，但历史数据/旧客户端可能绕过；应用前再挡一次，
 	// 绝不允许一条会删掉 \cite/\ref 或破坏公式的建议写进稿件。
 	if err := latexIntegrityError(p.OldText, p.NewText); err != nil {
-		return &p, http.StatusConflict, err
+		return p, "", http.StatusConflict, err
 	}
 	newContent := strings.Replace(content, p.OldText, p.NewText, 1)
 	if s.files == nil {
 		// 不能静默跳过写入后仍标记为已应用——那会让"应用成功"成为谎报。
-		return nil, http.StatusInternalServerError, errors.New("files service unavailable")
+		return nil, "", http.StatusInternalServerError, errors.New("files service unavailable")
 	}
-	if _, err := s.files.UpdateFile(ctx, projectID.UUID, p.FilePath, newContent, userID.UUID); err != nil {
-		return nil, http.StatusInternalServerError, err
+	// 稿件已由归属链路读出：按记录直接写，省掉 verify + find 两次串行查询。
+	if _, err := s.files.UpdateFileRecord(ctx, f, newContent); err != nil {
+		if errors.Is(err, latex.ErrWriteConflict) {
+			// 读到写之间被别的窗口覆盖：这条建议的基准已失效。
+			_ = s.DB.WithContext(ctx).Model(&store.AgentChangeProposal{}).
+				Where("id = ? AND status = ?", p.ID, ProposalPending).
+				Update("status", ProposalStale).Error
+			p.Status = ProposalStale
+			return p, "", http.StatusConflict, errors.New("base content changed")
+		}
+		return nil, "", http.StatusInternalServerError, err
 	}
 
 	if err := s.DB.WithContext(ctx).Model(&store.AgentChangeProposal{}).
 		Where("id = ? AND status = ?", p.ID, ProposalPending).
 		Updates(map[string]any{"status": ProposalApplied, "applied_at": now}).Error; err != nil {
-		return nil, http.StatusInternalServerError, err
+		return nil, "", http.StatusInternalServerError, err
 	}
 	p.Status = ProposalApplied
-	s.closeToolCallOf(ctx, p)
-	return &p, http.StatusOK, nil
+	s.closeToolCallOf(ctx, *p)
+	return p, newContent, http.StatusOK, nil
 }
 
 // closeToolCallOf 建议决策后收敛其工具调用的状态机。
@@ -260,21 +267,18 @@ func (s *Service) listProposals(c *gin.Context) {
 	_ = httpapi.WriteEnvelope(c.Writer, http.StatusOK, httpapi.Success(out, ""))
 }
 
-// ownedProposalProject 校验建议归属（经项目 owner）。
-func (s *Service) ownedProposalProject(ctx context.Context, proposalID, uid store.UUID) (store.UUID, error) {
+// loadOwnedProposal 一次查询取出提案并校验项目归属（提案表无软删，项目表排除已删）。
+func (s *Service) loadOwnedProposal(ctx context.Context, proposalID, uid store.UUID) (*store.AgentChangeProposal, error) {
 	var p store.AgentChangeProposal
-	if err := s.DB.WithContext(ctx).Where("id = ?", proposalID).First(&p).Error; err != nil {
-		return store.UUID{}, err
+	if err := s.DB.WithContext(ctx).
+		Model(&store.AgentChangeProposal{}).
+		Select("agent_change_proposals.*").
+		Joins("JOIN projects ON projects.id = agent_change_proposals.project_id").
+		Where("agent_change_proposals.id = ? AND projects.owner_id = ? AND projects.deleted_at IS NULL", proposalID, uid).
+		First(&p).Error; err != nil {
+		return nil, err
 	}
-	var n int64
-	if err := s.DB.WithContext(ctx).Model(&store.Project{}).
-		Where("id = ? AND owner_id = ?", p.ProjectID, uid).Count(&n).Error; err != nil {
-		return store.UUID{}, err
-	}
-	if n == 0 {
-		return store.UUID{}, errors.New("not owned")
-	}
-	return p.ProjectID, nil
+	return &p, nil
 }
 
 // decideProposalHandler 供 apply / reject 两个路由复用。
@@ -304,12 +308,12 @@ func (s *Service) decideProposalHandler(approve bool) gin.HandlerFunc {
 				return
 			}
 		}
-		projectID, err := s.ownedProposalProject(ctx, proposalID, uid)
+		p, err := s.loadOwnedProposal(ctx, proposalID, uid)
 		if err != nil {
 			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 404, Info: "Proposal not found"})
 			return
 		}
-		p, code, derr := s.decideProposal(ctx, uid, projectID, proposalID, approve, req.ReasonCode, req.Note)
+		decided, written, code, derr := s.decideProposal(ctx, p, uid, approve, req.ReasonCode, req.Note)
 		if derr != nil && code != http.StatusConflict {
 			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: code, Info: "Internal server error"})
 			return
@@ -318,8 +322,13 @@ func (s *Service) decideProposalHandler(approve bool) gin.HandlerFunc {
 		if code == http.StatusConflict {
 			info = "建议已失效（稿件已变化或已处理），请重新生成"
 		}
+		data := gin.H{"status": decided.Status}
+		if written != "" {
+			// 应用后的权威正文：前端直接写缓存，不再回拉整份文件。
+			data["content"] = written
+		}
 		_ = httpapi.WriteEnvelope(c.Writer, code, httpapi.Envelope{
-			Code: code, Data: gin.H{"status": p.Status}, Info: info,
+			Code: code, Data: data, Info: info,
 		})
 	}
 }
@@ -338,14 +347,8 @@ func (s *Service) undoProposal(c *gin.Context) {
 		return
 	}
 	proposalID := store.UUID{UUID: pid}
-	projectID, err := s.ownedProposalProject(ctx, proposalID, uid)
+	p, err := s.loadOwnedProposal(ctx, proposalID, uid)
 	if err != nil {
-		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 404, Info: "Proposal not found"})
-		return
-	}
-	var p store.AgentChangeProposal
-	if err := s.DB.WithContext(ctx).
-		Where("id = ? AND project_id = ?", proposalID, projectID).First(&p).Error; err != nil {
 		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 404, Info: "Proposal not found"})
 		return
 	}
@@ -357,7 +360,7 @@ func (s *Service) undoProposal(c *gin.Context) {
 		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 500, Info: "文件服务不可用，无法撤销"})
 		return
 	}
-	_, content, err := s.readLatexForProposal(ctx, projectID, p.FilePath)
+	f, content, err := s.readLatexForProposal(ctx, p.ProjectID, p.FilePath)
 	if err != nil {
 		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 404, Info: "目标文件不存在或已删除"})
 		return
@@ -370,7 +373,13 @@ func (s *Service) undoProposal(c *gin.Context) {
 		return
 	}
 	restored := strings.Replace(content, p.NewText, p.OldText, 1)
-	if _, err := s.files.UpdateFile(ctx, projectID.UUID, p.FilePath, restored, uid.UUID); err != nil {
+	// 稿件已按归属链路读出（loadOwnedProposal 校验项目 owner），直接写记录。
+	if _, err := s.files.UpdateFileRecord(ctx, f, restored); err != nil {
+		if errors.Is(err, latex.ErrWriteConflict) {
+			httpapi.WriteError(c.Writer, &httpapi.APIError{
+				Code: http.StatusConflict, Info: "稿件刚被其他窗口修改，请刷新后手动回退"})
+			return
+		}
 		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 500, Info: "撤销写入失败，请稍后重试"})
 		return
 	}
@@ -445,7 +454,7 @@ func (s *Service) approveToolCall(c *gin.Context) {
 
 	var p store.AgentChangeProposal
 	if err := s.DB.WithContext(ctx).Where("tool_call_id = ?", tc.ID).First(&p).Error; err == nil {
-		_, code, derr := s.decideProposal(ctx, uid, p.ProjectID, p.ID, approve, "", "")
+		_, _, code, derr := s.decideProposal(ctx, &p, uid, approve, "", "")
 		if derr != nil && code == http.StatusConflict {
 			_ = httpapi.WriteEnvelope(c.Writer, http.StatusConflict, httpapi.Envelope{
 				Code: http.StatusConflict, Data: gin.H{"status": ProposalStale},
