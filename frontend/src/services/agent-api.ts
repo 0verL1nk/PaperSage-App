@@ -293,7 +293,8 @@ export function listProposals(projectId: string, status?: string, config?: ApiRe
 
 export function applyProposal(id: string, config?: ApiRequestConfig) {
   requireSignedInForAI()
-  return postJson<{ status: string }>(AGENT.applyProposal(id), {}, config)
+  // content 是服务端写入后的权威正文，前端直接更新缓存，不再回拉整份文件。
+  return postJson<{ status: string; content?: string }>(AGENT.applyProposal(id), {}, config)
 }
 
 /** 忽略原因可选（用于持续评测）；空串表示未选原因。 */
