@@ -203,7 +203,9 @@ function emptyWritingState(projectId: string, scenario: ProjectScenario): Writin
   }
 }
 
-const MAIN_TEMPLATE = `% !TEX program = xelatex
+// 与服务端 server/internal/latex/templates.go 按场景下发的骨架保持一致。
+const MAIN_TEMPLATES: Record<ProjectScenario, string> = {
+  undergraduate_thesis: `% !TEX program = xelatex
 \\documentclass[UTF8,a4paper,12pt]{ctexart}
 \\usepackage{geometry}
 \\geometry{margin=2.5cm}
@@ -212,10 +214,54 @@ const MAIN_TEMPLATE = `% !TEX program = xelatex
 \\date{\\today}
 \\begin{document}
 \\maketitle
+\\begin{abstract}
+请在这里概述研究背景、研究方法、主要结果与结论。
+\\end{abstract}
+\\noindent\\textbf{关键词：}关键词一；关键词二；关键词三
+\\section{绪论}
+从这里开始撰写。
+\\subsection{研究背景与意义}
+\\subsection{国内外研究现状}
+\\subsection{研究内容与论文结构}
+\\section{相关理论与技术基础}
+\\section{研究方法与设计}
+\\section{实验与结果分析}
+\\section{总结与展望}
+% 参考文献：请替换为真实文献后取消注释
+% \\begin{thebibliography}{9}
+% \\bibitem{ref1} 作者. 题名. 期刊, 年份.
+% \\end{thebibliography}
+\\end{document}
+`,
+  intro_paper: `% !TEX program = xelatex
+\\documentclass[UTF8,a4paper,12pt]{ctexart}
+\\usepackage{geometry}
+\\geometry{margin=2.5cm}
+\\title{论文标题}
+\\author{作者姓名}
+\\date{\\today}
+\\begin{document}
+\\maketitle
+\\begin{abstract}
+请在这里用一段话概括论点、论证思路与结论。
+\\end{abstract}
+\\noindent\\textbf{关键词：}关键词一；关键词二；关键词三
 \\section{引言}
 从这里开始撰写。
+\\section{相关研究}
+\\section{分析与论证}
+\\section{结论}
+% 参考文献：请替换为真实文献后取消注释
+% \\begin{thebibliography}{9}
+% \\bibitem{ref1} 作者. 题名. 期刊, 年份.
+% \\end{thebibliography}
 \\end{document}
-`
+`,
+}
+
+export function guestMainTemplate(scenario: ProjectScenario): string {
+  return MAIN_TEMPLATES[scenario] ?? MAIN_TEMPLATES.undergraduate_thesis
+}
 
 export async function listGuestProjects(groupId?: string, includeDeleted = false): Promise<Project[]> {
   return withStore('projects', 'readonly', async (tx) => {
@@ -241,12 +287,13 @@ export async function createGuestProject(input: { name: string; description?: st
     group_id: null, status: 'active', scenario: input.scenario ?? 'undergraduate_thesis', is_deleted: false,
     deleted_at: null, created_at: createdAt, updated_at: createdAt,
   }
+  const content = guestMainTemplate(project.scenario)
   return withStore(['projects', 'writingStates', 'latexFiles'], 'readwrite', async (tx) => {
     tx.objectStore('projects').add(project)
     tx.objectStore('writingStates').add(emptyWritingState(id, project.scenario))
     tx.objectStore('latexFiles').add({
       id: newId(), projectId: id, file_path: 'main.tex', content_type: 'text/x-tex',
-      size_bytes: MAIN_TEMPLATE.length, last_saved_at: createdAt, content: MAIN_TEMPLATE,
+      size_bytes: content.length, last_saved_at: createdAt, content,
     } satisfies StoredLatexFile)
     return project
   })

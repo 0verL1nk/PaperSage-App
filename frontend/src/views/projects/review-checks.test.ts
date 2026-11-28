@@ -20,6 +20,42 @@ describe('evaluateReviewChecks', () => {
     expect(checks.find((check) => check.id === 'included-files')?.detail).toContain('chapters/method')
   })
 
+  it('flags the legacy English default template', () => {
+    const checks = evaluateReviewChecks([file('main.tex')], String.raw`\documentclass{article}
+\usepackage[utf8]{inputenc}
+\title{New Project}
+\author{}
+\date{\today}
+\begin{document}
+\maketitle
+\section{Introduction}
+Write your content here.
+\end{document}`)
+    const check = checks.find((item) => item.id === 'template-placeholders')
+    expect(check?.status).toBe('warning')
+    expect(check?.detail).toContain('New Project')
+    expect(check?.detail).toContain('Write your content here.')
+  })
+
+  it('passes once the Chinese skeleton placeholders are replaced', () => {
+    const checks = evaluateReviewChecks([file('main.tex')], String.raw`\documentclass{ctexart}
+\begin{document}
+\title{基于大模型的写作辅助系统} \author{张三}
+绪论正文。
+\end{document}`)
+    expect(checks.find((item) => item.id === 'template-placeholders')?.status).toBe('pass')
+  })
+
+  it('does not flag placeholders that only appear in comments', () => {
+    const checks = evaluateReviewChecks([file('main.tex')], String.raw`\documentclass{ctexart}
+\begin{document}
+% \title{论文标题}
+% Write your content here.
+正文。
+\end{document}`)
+    expect(checks.find((item) => item.id === 'template-placeholders')?.status).toBe('pass')
+  })
+
   it('recognizes existing bibliography and chapter files', () => {
     const checks = evaluateReviewChecks([file('main.tex'), file('refs.bib'), file('chapters/method.tex')], String.raw`\documentclass{article}
 \begin{document}

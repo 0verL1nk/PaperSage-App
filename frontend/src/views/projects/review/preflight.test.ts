@@ -111,6 +111,24 @@ describe('runPreflight', () => {
     expect(rules).toContain('template-placeholder')
   })
 
+  it('flags the legacy English default placeholders', () => {
+    const result = runPreflight({
+      files: [
+        { path: 'main.tex', content: text`\documentclass{article}
+\begin{document}
+\title{New Project}
+Write your content here.
+\end{document}` },
+      ],
+    })
+    const details = result.issues
+      .filter((item) => item.rule === 'template-placeholder')
+      .map((item) => item.detail)
+      .join('\n')
+    expect(details).toContain('New Project')
+    expect(details).toContain('Write your content here.')
+  })
+
   it('tags every issue as a deterministic rule', () => {
     const result = runPreflight({ files: [] })
     expect(result.warnings).toContain('项目里还没有 .tex 文件。')
