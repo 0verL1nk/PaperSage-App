@@ -80,7 +80,7 @@ func TestBuildWiresCoreProviders(t *testing.T) {
 	server := httptest.NewServer(app.API)
 	t.Cleanup(server.Close)
 
-	project := "/api/v1/projects/" + pid.UUID.String()
+	project := "/api/v1/projects/" + pid.String()
 	for _, path := range []string{
 		"/api/v1/projects/",
 		"/api/v1/settings",
