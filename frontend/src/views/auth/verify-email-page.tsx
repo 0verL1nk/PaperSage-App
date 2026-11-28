@@ -55,7 +55,7 @@ export function VerifyEmailPage() {
         <p className="mb-8 text-[13px] leading-relaxed text-muted-foreground">
           {state === 'pending' && '请稍候，正在完成验证。'}
           {state === 'success' && guestImportPending && '账号已激活。游客项目仍保存在当前浏览器本机；登录后可以先检查，再确认导入到账号。'}
-          {state === 'success' && !guestImportPending && '你的账号已激活，现在可以使用学校邮箱登录 PaperSage。'}
+          {state === 'success' && !guestImportPending && '你的账号已激活，现在可以登录 PaperSage 了。'}
           {state === 'error' && (message || '验证链接无效或已过期，请重新注册或重发验证邮件。')}
         </p>
         {state !== 'pending' && (

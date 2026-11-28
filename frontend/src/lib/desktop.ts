@@ -11,7 +11,6 @@
 
 import { getDesktopLocalApiBaseUrl, setDesktopLocalApiBaseUrl, setDesktopLocalBackendError } from './env'
 
-import { Call, Events } from '@wailsio/runtime'
 import { toast } from 'sonner'
 
 const DESKTOP_SERVICE_FQN =
@@ -77,6 +76,47 @@ function wailsWindow(): WailsWindow | null {
   return typeof window === 'undefined' ? null : (window as WailsWindow)
 }
 
+type WailsRuntime = typeof import('@wailsio/runtime')
+
+let runtimeLoader: Promise<WailsRuntime | null> | null = null
+
+/**
+ * Imports `@wailsio/runtime` only inside the Wails webview. The package prints
+ * a desktop-only console warning and assigns `window._wails` merely on import,
+ * so a plain browser (the web build) must never load it.
+ */
+function loadWailsRuntime(): Promise<WailsRuntime | null> {
+  if (!wailsWindow()?._wails?.environment) return Promise.resolve(null)
+  runtimeLoader ??= import('@wailsio/runtime').catch(() => null)
+  return runtimeLoader
+}
+
+/** Calls a bound Go service by fully-qualified name; rejects outside the desktop shell. */
+export async function callDesktopBinding<T>(serviceFQN: string, method: string, ...args: unknown[]): Promise<T> {
+  const runtime = await loadWailsRuntime()
+  if (!runtime) throw new Error('仅桌面客户端支持该操作')
+  return (await runtime.Call.ByName(`${serviceFQN}.${method}`, ...args)) as T
+}
+
+/**
+ * Subscribes to a native event through the lazily loaded runtime. The returned
+ * unsubscribe is synchronous: it also cancels a subscription still loading.
+ */
+export function onDesktopEvent<T = unknown>(name: string, handler: (data: T) => void): () => void {
+  if (!isDesktop()) return () => undefined
+  let off: (() => void) | null = null
+  let cancelled = false
+  void loadWailsRuntime().then((runtime) => {
+    if (!runtime || cancelled) return
+    off = runtime.Events.On(name, (event) => handler(event.data as T))
+  })
+  return () => {
+    cancelled = true
+    off?.()
+    off = null
+  }
+}
+
 let desktopConfirmed = false
 
 /** DEV-only preview: `?desktop=1` renders the Wails shell in a plain browser. */
@@ -120,7 +160,7 @@ async function callDesktop<T>(method: string, args: unknown[] = []): Promise<T |
   // letting the runtime package attempt (and log) failing calls.
   if (desktopPreviewEnabled() && !wailsWindow()?._wails) return null
   try {
-    return (await Call.ByName(`${DESKTOP_SERVICE_FQN}.${method}`, ...args)) as T
+    return await callDesktopBinding<T>(DESKTOP_SERVICE_FQN, method, ...args)
   } catch {
     return null
   }
@@ -182,10 +222,10 @@ export function getDesktopService(): DesktopService | null {  if (!isDesktop()) 
     windowToggleFullscreen: async () => {
       await callDesktop('WindowToggleFullscreen')
     },
-    checkForUpdates: async () => (await Call.ByName(`${DESKTOP_SERVICE_FQN}.CheckForUpdates`)) as DesktopUpdate | null,
-    downloadUpdate: async () => { await Call.ByName(`${DESKTOP_SERVICE_FQN}.DownloadUpdate`) },
-    installUpdate: async () => { await Call.ByName(`${DESKTOP_SERVICE_FQN}.InstallUpdate`) },
-    discardUpdate: async () => { await Call.ByName(`${DESKTOP_SERVICE_FQN}.DiscardUpdate`) },
+    checkForUpdates: async () => callDesktopBinding<DesktopUpdate | null>(DESKTOP_SERVICE_FQN, 'CheckForUpdates'),
+    downloadUpdate: async () => { await callDesktopBinding(DESKTOP_SERVICE_FQN, 'DownloadUpdate') },
+    installUpdate: async () => { await callDesktopBinding(DESKTOP_SERVICE_FQN, 'InstallUpdate') },
+    discardUpdate: async () => { await callDesktopBinding(DESKTOP_SERVICE_FQN, 'DiscardUpdate') },
     localBackendError: async () => callDesktop<string>('LocalBackendError'),
     quitApp: async () => {
       await callDesktop('QuitApp')
@@ -206,15 +246,16 @@ export function initDesktop(): Promise<void> {
     // The npm runtime creates `_wails.clientId` in ordinary browsers too; only
     // the Wails webview injects `environment`. Calling without it POSTs
     // /wails/runtime and 405s on the web build.
-    if (!wailsWindow()?._wails?.environment) return
+    const runtime = await loadWailsRuntime()
+    if (!runtime) return
     try {
-      const info = (await Call.ByName(`${DESKTOP_SERVICE_FQN}.AppInfo`)) as DesktopAppInfo
+      const info = (await runtime.Call.ByName(`${DESKTOP_SERVICE_FQN}.AppInfo`)) as DesktopAppInfo
       if (!info?.isDesktop) return
       desktopConfirmed = true
       if (typeof info.localApiBaseUrl === 'string') setDesktopLocalApiBaseUrl(info.localApiBaseUrl)
       let backendError: unknown
       try {
-        backendError = await Call.ByName(`${DESKTOP_SERVICE_FQN}.LocalBackendError`)
+        backendError = await runtime.Call.ByName(`${DESKTOP_SERVICE_FQN}.LocalBackendError`)
       } catch {
         backendError = null
       }
@@ -268,50 +309,37 @@ export async function notifyWhenBackground(title: string, body: string): Promise
 
 /** Subscribes to native file drops. Returns an unsubscribe function. */
 export function onDesktopFilesDropped(handler: (files: string[], target: string) => void): () => void {
-  if (!isDesktop()) return () => undefined
-  const off = Events.On('desktop:files-dropped', (event) => {
-    const data = event.data as { files?: string[]; target?: string } | null
+  return onDesktopEvent<{ files?: string[]; target?: string } | null>('desktop:files-dropped', (data) => {
     handler(Array.isArray(data?.files) ? data.files : [], data?.target ?? '')
   })
-  return typeof off === 'function' ? off : () => undefined
 }
 
 /** Native menu request to open the update dialog. */
 export function onDesktopOpenUpdate(handler: () => void): () => void {
-  if (!isDesktop()) return () => undefined
-  const off = Events.On('desktop:open-update', handler)
-  return typeof off === 'function' ? off : () => undefined
+  return onDesktopEvent('desktop:open-update', () => handler())
 }
 
 /** Subscribes to valid native updater progress events. */
 export function onDesktopUpdateProgress(handler: (progress: { received: number; total: number }) => void): () => void {
-  if (!isDesktop()) return () => undefined
-  const off = Events.On('desktop:update-progress', (event) => {
-    const data = event.data as { received?: unknown; total?: unknown } | null
+  return onDesktopEvent<{ received?: unknown; total?: unknown } | null>('desktop:update-progress', (data) => {
     if (!data || typeof data.received !== 'number' || !Number.isFinite(data.received) || data.received < 0 ||
         typeof data.total !== 'number' || !Number.isFinite(data.total) || data.total < 0) return
     handler({ received: data.received, total: data.total })
   })
-  return typeof off === 'function' ? off : () => undefined
 }
 
 /** Subscribes to updater failures surfaced by the native side. */
 export function onDesktopUpdateError(handler: (message: string) => void): () => void {
-  if (!isDesktop()) return () => undefined
-  const off = Events.On('desktop:update-error', (event) => {
-    const data = event.data as { message?: string } | null
+  return onDesktopEvent<{ message?: string } | null>('desktop:update-error', (data) => {
     if (data?.message) handler(data.message)
   })
-  return typeof off === 'function' ? off : () => undefined
 }
 
 /** Subscribes to papersage:// routes opened while the app is already running. */
 export function onDesktopDeepLink(handler: (path: string) => void): () => void {
-  if (!isDesktop()) return () => undefined
-  const off = Events.On('desktop:deeplink', (event) => {
-    if (typeof event.data === 'string' && event.data) handler(event.data)
+  return onDesktopEvent<string>('desktop:deeplink', (data) => {
+    if (typeof data === 'string' && data) handler(data)
   })
-  return typeof off === 'function' ? off : () => undefined
 }
 
 /** Converts a base64 payload from the native bridge into a File for upload APIs. */

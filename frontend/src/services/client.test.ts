@@ -7,8 +7,6 @@ import { ACCESS_TOKEN_STORAGE_KEY, REFRESH_TOKEN_STORAGE_KEY, getAccessToken, ge
 import { apiClient, getJson, tokenRefresh } from '@/services/client'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
-// client.ts → lib/desktop.ts imports the Wails runtime; keep it inert in jsdom.
-vi.mock('@wailsio/runtime', () => ({ Call: { ByName: vi.fn() }, Events: { On: vi.fn() } }))
 
 const originalAdapter = apiClient.defaults.adapter
 

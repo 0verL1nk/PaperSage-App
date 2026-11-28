@@ -7,10 +7,9 @@ import { Upload, FolderPlus, FolderOpen, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useUploadStore } from '@/store/upload-store'
-import { Events } from '@wailsio/runtime'
 import { useDocuments, useDeleteDocument, useUploadDocument } from '@/services/files-api'
 import { useProjectFolders } from '@/services/folders-api'
-import { base64File, getDesktopService, isDesktop, onDesktopFilesDropped, type DroppedFile } from '@/lib/desktop'
+import { base64File, getDesktopService, isDesktop, onDesktopEvent, onDesktopFilesDropped, type DroppedFile } from '@/lib/desktop'
 import type { ProjectDocument } from '@/types/files'
 import { PANEL_SIZES, MOBILE_BREAKPOINT } from './constants'
 import { FolderTree } from './FolderTree'
@@ -105,8 +104,7 @@ export function UploadingPage() {
   }, [importFiles])
 
   useEffect(() => {
-    if (!isDesktop()) return
-    return Events.On('menu:import-folder', () => void handleImportFolder())
+    return onDesktopEvent('menu:import-folder', () => void handleImportFolder())
   }, [handleImportFolder])
 
   const importRef = useRef(importFiles)

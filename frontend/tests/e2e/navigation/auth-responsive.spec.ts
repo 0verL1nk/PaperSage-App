@@ -56,7 +56,7 @@ test('auth and browser-local guest entry remain usable on narrow phones through 
     await page.getByRole('tab', { name: '注册新账号' }).click()
     const registerButton = page.getByRole('button', { name: '创建我的账号' })
     await registerButton.scrollIntoViewIfNeeded()
-    await expect(page.getByLabel('学校邮箱')).toBeVisible()
+    await expect(page.getByLabel('邮箱', { exact: true })).toBeVisible()
     await expect(registerButton).toBeInViewport()
     expect(await registerButton.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
 

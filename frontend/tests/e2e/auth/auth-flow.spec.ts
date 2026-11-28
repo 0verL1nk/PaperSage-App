@@ -59,7 +59,8 @@ test.describe('Auth flow (real backend)', () => {
 
     await page.goto('/auth')
     await page.getByRole('tab', { name: '注册新账号' }).click()
-    await page.getByRole('textbox', { name: '学校邮箱' }).fill(email)
+    // e2e 后端未配置域名白名单，注册字段使用中性文案「邮箱」。
+    await page.getByRole('textbox', { name: '邮箱', exact: true }).fill(email)
     await page.getByPlaceholder('至少 8 位').fill(password)
     await page.getByPlaceholder('请再次输入密码').fill(password)
     await page.getByRole('button', { name: '创建我的账号' }).click()

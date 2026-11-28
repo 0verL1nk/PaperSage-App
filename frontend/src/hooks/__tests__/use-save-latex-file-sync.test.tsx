@@ -9,10 +9,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/services/latex-api', () => ({ saveLatexFile: mocks.save }))
-vi.mock('@/lib/desktop', () => ({ isDesktop: () => true }))
-vi.mock('@wailsio/runtime', () => ({
-  Call: { ByName: mocks.call },
-  Events: { On: vi.fn() },
+vi.mock('@/lib/desktop', () => ({
+  isDesktop: () => true,
+  callDesktopBinding: (fqn: string, method: string, ...args: unknown[]) => mocks.call(`${fqn}.${method}`, ...args),
+  onDesktopEvent: () => () => undefined,
 }))
 
 import { useAutoSave } from '../use-auto-save'

@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  getEmailDomains,
   loginWithPassword,
   registerWithEmail,
   sendEmailCode,
@@ -69,6 +70,7 @@ describe('AuthPage', () => {
     vi.mocked(registerWithEmail).mockReset()
     vi.mocked(sendEmailCode).mockReset()
     vi.mocked(verifyEmailCode).mockReset()
+    vi.mocked(getEmailDomains).mockReset().mockResolvedValue(['example.edu.cn'])
     vi.mocked(initializeGuestWorkspace).mockReset().mockResolvedValue(undefined)
     useSessionStore.setState({
       accessToken: '',
@@ -226,17 +228,31 @@ describe('AuthPage', () => {
 
   it('shows registration failures in the active registration panel', async () => {
     const user = userEvent.setup()
-    vi.mocked(registerWithEmail).mockRejectedValue(new Error('验证邮件发送失败，请稍后重试；账号已保留，重试注册会重新发送。'))
+    const failure = '验证邮件发送失败。请先核对邮箱地址是否填写正确，或稍后重试；账号已保留，重试注册会重新发送。'
+    vi.mocked(registerWithEmail).mockRejectedValue(new Error(failure))
 
     renderAuthPage()
     await user.click(screen.getByRole('tab', { name: '注册新账号' }))
-    await user.type(screen.getByLabelText('学校邮箱'), 'student@example.edu.cn')
+    await user.type(await screen.findByLabelText('学校邮箱'), 'student@example.edu.cn')
     await user.type(screen.getByLabelText('设置密码'), 'PaperSage123')
     await user.type(screen.getByLabelText('确认密码'), 'PaperSage123')
     await user.click(screen.getByRole('button', { name: '创建我的账号' }))
 
-    expect(await screen.findByText('验证邮件发送失败，请稍后重试；账号已保留，重试注册会重新发送。')).toBeVisible()
+    expect(await screen.findByText(failure)).toBeVisible()
     expect(toastSuccessMock).not.toHaveBeenCalled()
+  })
+
+  it('uses neutral email copy when no school domain whitelist is configured', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getEmailDomains).mockResolvedValue([])
+
+    renderAuthPage()
+    await user.click(screen.getByRole('tab', { name: '注册新账号' }))
+
+    expect(await screen.findByText('使用邮箱注册，验证后即可开始')).toBeVisible()
+    expect(screen.getByLabelText('邮箱')).toHaveAttribute('placeholder', 'your-id@example.com')
+    expect(screen.queryByText('学校邮箱')).not.toBeInTheDocument()
+    expect(screen.queryByText(/目前支持：/)).not.toBeInTheDocument()
   })
 
   it('stores tokens after a successful password login', async () => {

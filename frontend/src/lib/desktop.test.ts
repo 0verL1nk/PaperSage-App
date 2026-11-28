@@ -6,6 +6,7 @@ import {
   isDesktop,
   isSafeExternalUrl,
   notifyWhenBackground,
+  onDesktopEvent,
   onDesktopUpdateProgress,
   openExternalSafe,
 } from './desktop'
@@ -28,6 +29,7 @@ describe('desktop bridge', () => {
     delete (window as TestWindow)._wails
     delete (window as TestWindow).wails
     callByName.mockReset()
+    onEvent.mockReset()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -93,7 +95,7 @@ describe('desktop bridge', () => {
     await expect(service.discardUpdate()).rejects.toThrow('native failure')
   })
 
-  it('forwards valid progress events and unsubscribes', () => {
+  it('forwards valid progress events and unsubscribes', async () => {
     installWailsRuntime()
     let listener!: (event: { data: unknown }) => void
     const unsubscribe = vi.fn()
@@ -104,6 +106,7 @@ describe('desktop bridge', () => {
     })
     const handler = vi.fn()
     const off = onDesktopUpdateProgress(handler)
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledOnce())
 
     listener({ data: { received: 25, total: 100 } })
     listener({ data: { received: 25, total: 0 } })
@@ -125,6 +128,22 @@ describe('desktop bridge', () => {
     const off = onDesktopUpdateProgress(vi.fn())
     expect(onEvent).not.toHaveBeenCalled()
     expect(() => off()).not.toThrow()
+  })
+
+  it('never loads the Wails runtime for subscriptions in a plain browser', async () => {
+    // 加载该包本身就会写 window._wails 并打印 desktop-only 警告，纯 Web 必须不触发。
+    const off = onDesktopEvent('desktop:update-error', vi.fn())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(onEvent).not.toHaveBeenCalled()
+    expect(() => off()).not.toThrow()
+  })
+
+  it('cancels a native subscription that is still loading', async () => {
+    installWailsRuntime()
+    const off = onDesktopEvent('desktop:deeplink', vi.fn())
+    off()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(onEvent).not.toHaveBeenCalled()
   })
 
   it('allows only http, https and mailto links', () => {

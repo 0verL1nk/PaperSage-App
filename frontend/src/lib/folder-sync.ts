@@ -1,7 +1,6 @@
-import { Call, Events } from '@wailsio/runtime'
 import { toast } from 'sonner'
 import { useFolderSyncStore } from '@/store/folder-sync-store'
-import { isDesktop } from './desktop'
+import { callDesktopBinding, isDesktop, onDesktopEvent } from './desktop'
 
 const SYNC_SERVICE_FQN =
   'github.com/0verL1nk/GraduateProject/desktop/internal/services.SyncService'
@@ -36,7 +35,7 @@ export interface SyncWriteResult {
 
 async function callSync<T>(method: string, ...args: unknown[]): Promise<T> {
   if (!isDesktop()) throw new Error('仅桌面客户端支持本地目录同步')
-  return (await Call.ByName(`${SYNC_SERVICE_FQN}.${method}`, ...args)) as T
+  return callDesktopBinding<T>(SYNC_SERVICE_FQN, method, ...args)
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -71,14 +70,10 @@ export const folderSync = {
   markSynced: (projectId: string, rel: string) => callSync<void>('MarkSynced', projectId, rel),
   watch: (projectId: string) => callSync<void>('Watch', projectId),
   unwatch: (projectId: string) => callSync<void>('Unwatch', projectId),
-  onChanges: (handler: (projectId: string, changes: SyncChange[]) => void): (() => void) => {
-    if (!isDesktop()) return () => undefined
-    const off = Events.On('desktop:sync-change', (event) => {
-      const data = event.data as { projectId?: string; changes?: SyncChange[] } | null
+  onChanges: (handler: (projectId: string, changes: SyncChange[]) => void): (() => void) =>
+    onDesktopEvent<{ projectId?: string; changes?: SyncChange[] } | null>('desktop:sync-change', (data) => {
       if (data?.projectId && Array.isArray(data.changes)) handler(data.projectId, data.changes)
-    })
-    return typeof off === 'function' ? off : () => undefined
-  },
+    }),
 }
 
 /**

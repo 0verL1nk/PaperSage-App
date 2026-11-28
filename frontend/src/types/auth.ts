@@ -11,7 +11,7 @@ const accountSchema = z.string().trim().min(1, '请输入用户名或邮箱')
 const emailSchema = z
   .string()
   .trim()
-  .min(1, '请输入学校邮箱')
+  .min(1, '请输入邮箱')
   .email('邮箱格式不正确')
 
 export const loginSchema = z.object({

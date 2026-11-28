@@ -13,7 +13,6 @@ import {
 import { EmptyPreview } from './empty-preview'
 import { CompileProgress, EngineLicenseLinks } from './compile-progress'
 import { toast } from 'sonner'
-import { Events } from '@wailsio/runtime'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import Editor, { useMonaco } from '@monaco-editor/react'
@@ -73,7 +72,7 @@ import {
   type ImportFailure,
   type SkippedImportFile,
 } from '@/lib/project-import'
-import { base64File, getDesktopService, isDesktop, onDesktopFilesDropped } from '@/lib/desktop'
+import { base64File, getDesktopService, isDesktop, onDesktopEvent, onDesktopFilesDropped } from '@/lib/desktop'
 import { useProject } from '@/services/projects-api'
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -860,9 +859,7 @@ export function WritingPage() {
   const exportRef = useRef(handleExportProject)
   exportRef.current = handleExportProject
   useEffect(() => {
-    // In a plain browser @wailsio/runtime would POST /wails/runtime and 405.
-    if (!isDesktop()) return
-    return Events.On('menu:export-project', () => void exportRef.current())
+    return onDesktopEvent('menu:export-project', () => void exportRef.current())
   }, [])
 
   useEffect(() => onDesktopFilesDropped((paths, target) => {

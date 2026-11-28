@@ -88,7 +88,7 @@ function ResendButton({ email, className }: { email: string; className?: string 
         toast.success('已重新发送', { description: '若该邮箱已注册且未验证，验证邮件已重新发送。' })
         setLeft(60)
       })
-      .catch(() => toast.error('发送失败，请稍后再试'))
+      .catch(() => toast.error('发送失败，请核对邮箱地址是否正确，或稍后再试'))
   }
 
   return (
@@ -103,17 +103,22 @@ function ResendButton({ email, className }: { email: string; className?: string 
   )
 }
 
-/** 注册页展示当前允许的邮箱域（公开端点；空 = 不限制时隐藏） */
-function AllowedDomainsHint() {
+/** 注册邮箱域名策略；undefined = 加载中或取失败，空数组 = 不限制。 */
+function useAllowedEmailDomains(): string[] | undefined {
   const { data } = useQuery({
     queryKey: ['auth-email-domains'],
     queryFn: getEmailDomains,
     staleTime: 5 * 60_000,
   })
-  if (!data || data.length === 0) return null
+  return data
+}
+
+/** 展示当前允许的邮箱域；不限制时隐藏。 */
+function AllowedDomainsHint({ domains }: { domains?: string[] }) {
+  if (!domains || domains.length === 0) return null
   return (
     <p className="ml-1 text-[11px] text-muted-foreground/70">
-      目前支持：{data.join('、')}
+      目前支持：{domains.join('、')}
     </p>
   )
 }
@@ -141,6 +146,9 @@ export function AuthPage() {
   const [needsVerify, setNeedsVerify] = useState(false)
   // 注册成功后待验证邮箱（常驻提醒，登录成功即清除）
   const [pendingVerifyEmail, setPendingVerifyEmail] = useState('')
+  // 白名单为空 = 不限制：注册文案保持中性，避免“学校邮箱”与实际策略不符。
+  const allowedEmailDomains = useAllowedEmailDomains()
+  const allowedEmailDomain = allowedEmailDomains?.find(Boolean)?.replace(/^\*\./, '')
   const [showPassword, setShowPassword] = useState(false)
   const [guestStarting, setGuestStarting] = useState(false)
   const [guestError, setGuestError] = useState('')
@@ -328,7 +336,9 @@ export function AuthPage() {
                       ? getApiTarget() === 'online'
                         ? '登录后同步你的文献、稿件与写作进度'
                         : '登录本机工作区，稿件保存在本机'
-                      : '使用学校邮箱注册，验证后即可开始'}
+                      : allowedEmailDomain
+                        ? '使用学校邮箱注册，验证后即可开始'
+                        : '使用邮箱注册，验证后即可开始'}
                   </p>
 
                   <Tabs
@@ -411,13 +421,13 @@ export function AuthPage() {
                                   autoCapitalize="none"
                                   spellCheck={false}
                                   {...codeForm.register('email')}
-                                  placeholder="your-id@example.edu.cn"
+                                  placeholder={allowedEmailDomain ? `your-id@${allowedEmailDomain}` : 'your-id@example.com'}
                                   className={cn(fieldInputClass, 'min-h-12')}
                                 />
                                 {codeForm.formState.errors.email && (
                                   <p className="ml-1 text-[11.5px] text-destructive">{codeForm.formState.errors.email.message}</p>
                                 )}
-                                <AllowedDomainsHint />
+                                <AllowedDomainsHint domains={allowedEmailDomains} />
                               </div>
                               <div className="space-y-1.5">
                                 <Label htmlFor="login-code" className={fieldLabelClass}>验证码</Label>
@@ -548,7 +558,9 @@ export function AuthPage() {
                         )}
                         <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
                           <div className="space-y-1.5">
-                            <Label htmlFor="reg-email" className={fieldLabelClass}>学校邮箱</Label>
+                            <Label htmlFor="reg-email" className={fieldLabelClass}>
+                              {allowedEmailDomain ? '学校邮箱' : '邮箱'}
+                            </Label>
                             <Input
                               id="reg-email"
                               type="email"
@@ -556,13 +568,13 @@ export function AuthPage() {
                               autoCapitalize="none"
                               spellCheck={false}
                               {...registerForm.register('email')}
-                              placeholder="your-id@example.edu.cn"
+                              placeholder={allowedEmailDomain ? `your-id@${allowedEmailDomain}` : 'your-id@example.com'}
                               className={fieldInputClass}
                             />
                             {registerForm.formState.errors.email && (
                               <p className="ml-1 text-[11.5px] text-destructive">{registerForm.formState.errors.email.message}</p>
                             )}
-                            <AllowedDomainsHint />
+                            <AllowedDomainsHint domains={allowedEmailDomains} />
                           </div>
                           <div className="space-y-1.5">
                             <Label htmlFor="reg-password" className={fieldLabelClass}>设置密码</Label>
