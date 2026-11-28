@@ -89,7 +89,7 @@ export function MainLayout({ children }: MainLayoutProps) {
           <div className="lg:hidden flex items-center mr-2">
             <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="icon-sm" className="rounded-md">
+                <Button variant="ghost" aria-label={t('layout.navigationMenu')} className="size-[44px] rounded-md">
                   <Menu className="size-4" />
                 </Button>
               </SheetTrigger>
@@ -190,7 +190,7 @@ export function MainLayout({ children }: MainLayoutProps) {
           <div className="hidden md:mx-2 md:block h-4 w-px bg-border mx-1" />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button aria-label={`${t('account.menu')}: ${accountLabel}`} className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full hover:bg-muted transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <button aria-label={`${t('account.menu')}: ${accountLabel}`} className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full py-1 pl-1 pr-2 transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
                 <div aria-hidden="true" className="flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] font-bold">
                   {isGuest ? t('account.guestAvatar') : avatarInitials(me?.username)}
                 </div>
