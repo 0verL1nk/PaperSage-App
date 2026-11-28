@@ -187,7 +187,8 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [pending, setPending] = useState<{ id: string; action: ActionKind } | null>(null)
-  const { data: artifacts = [], isLoading, error, refetch } = useResearchArtifacts(projectId)
+  // 面板自带加载失败态与重试，不再叠加全局 toast（同 ReviewPage / recheck 面板）。
+  const { data: artifacts = [], isLoading, error, refetch } = useResearchArtifacts(projectId, undefined, { silent: true })
   const create = useCreateResearchArtifact(projectId)
   const addRevision = useAddResearchRevision(projectId)
   const adopt = useAdoptResearchRevision(projectId)
