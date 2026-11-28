@@ -71,8 +71,10 @@ type Service struct {
 	// Norms 提供项目已采用的学术规范；未注入时按「规范库不可用」显式呈现，
 	// 不允许假装「已接入但没有采用」。
 	Norms norms.Provider
-	// diagnosisLimiter 限制编译报错 AI 诊断（一次性真模型调用，成本敏感）。
+// diagnosisLimiter 限制编译报错 AI 诊断（一次性真模型调用，成本敏感）。
 	diagnosisLimiter *ratelimit.Limiter
+	// experimentLimiter 限制实验结果分析的单用户调用频率（一次真实模型调用）。
+	experimentLimiter *ratelimit.Limiter
 }
 
 func NewService(db *gorm.DB, stg storage.Storage, files *latex.FilesService,
@@ -83,7 +85,8 @@ func NewService(db *gorm.DB, stg storage.Storage, files *latex.FilesService,
 		hub: newRunHub(), cancels: map[store.UUID]context.CancelFunc{},
 		retries: map[string]store.UUID{}, startedAt: time.Now().UTC(),
 		runCtx: runCtx, stopRuns: stopRuns,
-		diagnosisLimiter: ratelimit.New(),
+diagnosisLimiter: ratelimit.New(),
+		experimentLimiter:  ratelimit.New(),
 	}
 	_ = s.ReconcileOrphanRuns(context.Background())
 	return s

@@ -22,8 +22,10 @@ func Mount(rg *gin.RouterGroup, authMw gin.HandlerFunc, s *Service) {
 	g := rg.Group("", authMw)
 
 	g.POST("/projects/:project_id/agent/chat", s.chat)
-	// 动态写作建议：停顿/手动检查触发，服务端做去重、限额与结构门禁。
+// 动态写作建议：停顿/手动检查触发，服务端做去重、限额与结构门禁。
 	g.POST("/projects/:project_id/agent/suggestions", s.createSuggestion)
+	// 实验数据表格 → 有据分析草稿（一次同步真模型调用，与 Agent Run 分属两条路径）。
+	g.POST("/projects/:project_id/agent/experiment-analysis", s.experimentAnalysis)
 	g.GET("/projects/:project_id/agent/conversations", s.listConversations)
 	g.POST("/projects/:project_id/agent/conversations", s.createConversation)
 	g.GET("/projects/:project_id/agent/proposals", s.listProposals)
