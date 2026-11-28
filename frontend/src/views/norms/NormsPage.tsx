@@ -257,8 +257,9 @@ function NormsLibrary() {
         )}
 
         <Card className="flex flex-col rounded-2xl border-border/50 shadow-sm lg:min-h-0">
-          <CardHeader className="gap-3 px-4 pb-2 pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* 单列显式 minmax(0,1fr)：否则横滚筛选行的 max-content 会把整列撑出卡片 */}
+          <CardHeader className="grid-cols-[minmax(0,1fr)] gap-3 px-4 pb-2 pt-4">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-sm">{selectedPack ? selectedPack.name : '全部条目'}</CardTitle>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -290,7 +291,7 @@ function NormsLibrary() {
             <CardDescription>
               {editablePack ? '自建规范包，条目可自行增删改。' : '内置规范包只读；点条目可查看出处与版本历史。'}
             </CardDescription>
-            <div className="flex flex-col gap-2">
+            <div className="flex min-w-0 flex-col gap-2">
               <Input
                 value={keyword}
                 onChange={(event) => setKeyword(event.target.value)}
@@ -298,7 +299,7 @@ function NormsLibrary() {
                 aria-label="搜索规范条目"
                 className="min-h-[44px]"
               />
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="按场景筛选">
+              <div className="flex w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="按场景筛选">
                 <Button size="sm" variant={scenario === '' ? 'default' : 'outline'} className="min-h-[44px]" onClick={() => setScenario('')}>全部场景</Button>
                 {SCENARIOS.map((item) => (
                   <Button key={item} size="sm" variant={scenario === item ? 'default' : 'outline'} className="min-h-[44px]" onClick={() => setScenario(item)}>
