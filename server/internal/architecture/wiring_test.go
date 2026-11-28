@@ -28,20 +28,7 @@ import (
 // 说明：非导出字段无法跨包断言，故按架构守门人评审意见走「路由表 + 行为断言」
 // 路线，不给 App 增加仅测试使用的字段。
 func TestBuildWiresCoreProviders(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-
-	cfg := wiringTestConfig(t)
-	app, err := bootstrap.Build(ctx, cfg)
-	require.NoError(t, err)
-	require.NotNil(t, app.API)
-	require.NotNil(t, app.DB)
-	require.NotNil(t, app.Close)
-	// LIFO：先关 DB 再让 agent 收尾会破坏终态落库，所以 DB 关闭要最后注册。
-	if sqlDB, dbErr := app.DB.DB(); dbErr == nil {
-		t.Cleanup(func() { _ = sqlDB.Close() })
-	}
-	t.Cleanup(func() { require.NoError(t, app.Close(context.Background())) })
+	app, cfg := buildWiringApp(t)
 
 	routes := make(map[string]bool, len(app.API.Routes()))
 	for _, route := range app.API.Routes() {
@@ -96,6 +83,26 @@ func TestBuildWiresCoreProviders(t *testing.T) {
 		assert.Equalf(t, http.StatusOK, status, "GET %s 状态码", path)
 		assert.Equalf(t, http.StatusOK, code, "GET %s 业务信封", path)
 	}
+}
+
+// buildWiringApp 跑一次真实 Build（空 AGENT/EMBED/模型目录 + sqlite），注册收尾，
+// 并把所用配置一并返回（调用方需要 SecretKey 等派生测试数据）。
+func buildWiringApp(t *testing.T) (*bootstrap.App, *config.Settings) {
+	t.Helper()
+	cfg := wiringTestConfig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	app, err := bootstrap.Build(ctx, cfg)
+	require.NoError(t, err)
+	require.NotNil(t, app.API)
+	require.NotNil(t, app.DB)
+	require.NotNil(t, app.Close)
+	// LIFO：先关 DB 再让 agent 收尾会破坏终态落库，所以 DB 关闭要最后注册。
+	if sqlDB, dbErr := app.DB.DB(); dbErr == nil {
+		t.Cleanup(func() { _ = sqlDB.Close() })
+	}
+	t.Cleanup(func() { require.NoError(t, app.Close(context.Background())) })
+	return app, cfg
 }
 
 // wiringTestConfig 取生产默认配置，再显式清空模型/嵌入/模型目录与外部存储：
