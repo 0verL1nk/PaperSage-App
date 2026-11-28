@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useLatexFileContent, useLatexFiles } from '@/hooks/use-latex'
+import { useRetrievalMode } from '@/hooks/use-retrieval-mode'
 import { friendlyErrorMessage } from '@/services/errors'
 import { useResearchArtifacts } from '@/services/research-api'
 import { useChatStore } from '@/store/chat-store'
@@ -72,6 +73,7 @@ export function ReviewPage() {
   const passCount = checks.filter((check) => check.status === 'pass').length
 
   const isGuest = useSessionStore((state) => state.isGuest)
+  const retrievalMode = useRetrievalMode()
   const chat = useChatStore()
   const agentSettings = useSettingsStore((state) => state.settings?.agent)
   const fetchSettings = useSettingsStore((state) => state.fetchSettings)
@@ -136,13 +138,13 @@ export function ReviewPage() {
 
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
-      <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-7 lg:p-9">
+      <div className="mx-auto max-w-5xl space-y-[12px] p-[16px] sm:space-y-6 sm:p-7 lg:p-9">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
             <Badge variant="outline" className="mb-3 gap-1.5 rounded-full border-primary/20 bg-primary/5 px-3 py-1 text-primary">
               <FileCheck2 className="size-3.5" /> 项目检查
             </Badge>
-            <h1 className="text-balance text-2xl font-semibold tracking-tight sm:text-3xl">提交前，把容易漏的地方过一遍</h1>
+            <h1 className="text-balance text-xl font-semibold tracking-tight sm:text-3xl">提交前，把容易漏的地方过一遍</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
               先用本地规则检查文件结构，再由 AI 结合项目背景、章节计划、各章正文与资料做跨章节论证审阅。
             </p>
@@ -265,6 +267,12 @@ export function ReviewPage() {
                   ) : null}
                 </div>
               </div>
+            )}
+
+            {!isGuest && retrievalMode === 'keyword' && (
+              <p className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                当前未配置语义检索模型，资料检索按关键词匹配运行；AI 查找资料时按字面关键词命中，可能漏掉换了说法的内容。
+              </p>
             )}
 
             {chat.streaming ? (

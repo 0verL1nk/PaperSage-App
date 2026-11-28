@@ -102,6 +102,8 @@ vi.mock('react-resizable-panels', () => ({
   usePanelRef: () => ({ current: { expand: vi.fn() } }),
 }))
 vi.mock('../ai-panel', () => ({ AiPanel: () => <div data-testid="ai-panel" /> }))
+// AI 面板顶部的研究摘要自带 QueryClient 依赖，与分栏切换无关。
+vi.mock('@/components/domain/AdoptedResearchSummary', () => ({ AdoptedResearchSummary: () => null }))
 vi.mock('../writing-file-tree', () => ({
   WritingFileTree: () => (
     <div data-testid="file-tree">
@@ -112,16 +114,28 @@ vi.mock('../writing-file-tree', () => ({
 }))
 
 import { WritingPage } from '../WritingPage'
+import { WorkspaceChromeProvider } from '@/views/layout/workspace-chrome'
 import { prepareForUpdate } from '@/lib/update-prepare'
 import { compileLatexInBrowser } from '@/lib/latex/swiftlatex-browser-compiler'
 import { createBrowserCompileJob, fetchLatexFileContent, reportBrowserCompileFailure } from '@/services/latex-api'
 import { useCompileStore } from '@/store/compile-store'
 
+// 手机端「编译」主操作挂在 WorkspaceLayout 的顶栏插槽里，单测需要自己提供插槽宿主。
+function renderWritingPage() {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  return render(
+    <WorkspaceChromeProvider primary={host} overflow={null}>
+      <WritingPage />
+    </WorkspaceChromeProvider>,
+  )
+}
+
 describe('WritingPage update preparation', () => {
   it('reports a Ctrl+S failure instead of leaving a rejected promise unhandled', async () => {
     mocks.autoSave.saveNow.mockClear().mockRejectedValueOnce(new Error('save failed'))
     const toastError = vi.spyOn(toast, 'error')
-    const { unmount } = render(<WritingPage />)
+    const { unmount } = renderWritingPage()
     try {
       fireEvent.keyDown(window, { key: 's', ctrlKey: true })
       await waitFor(() => expect(toastError).toHaveBeenCalledWith('保存失败', { description: 'save failed' }))
@@ -133,7 +147,7 @@ describe('WritingPage update preparation', () => {
 
   it('propagates save failures through the update bridge', async () => {
     mocks.autoSave.saveNow.mockClear().mockRejectedValueOnce(new Error('save failed'))
-    const { unmount } = render(<WritingPage />)
+    const { unmount } = renderWritingPage()
 
     await expect(prepareForUpdate()).rejects.toThrow('save failed')
     expect(mocks.autoSave.saveNow).toHaveBeenCalledTimes(1)
@@ -144,7 +158,7 @@ describe('WritingPage update preparation', () => {
   it('registers its save promise while mounted and unregisters on unmount', () => {
     const pending = new Promise<void>(() => {})
     mocks.autoSave.saveNow.mockClear().mockReturnValueOnce(pending)
-    const { unmount } = render(<WritingPage />)
+    const { unmount } = renderWritingPage()
     const waitUntil = vi.fn()
 
     window.dispatchEvent(new CustomEvent('papersage:prepare-update', { detail: { waitUntil } }))
@@ -159,53 +173,43 @@ describe('WritingPage update preparation', () => {
   })
 })
 
-describe('WritingPage mobile sidebar focus', () => {
+describe('WritingPage mobile panes', () => {
   beforeEach(() => {
     window.innerWidth = 390
   })
 
-  it('moves focus into the panel, closes on Escape, and returns focus to the trigger', async () => {
+  it('switches panes from the bottom bar and keeps one pane mounted at a time', async () => {
     const user = userEvent.setup()
-    render(<WritingPage />)
+    renderWritingPage()
 
-    const trigger = screen.getByTestId('writing-tab-files')
-    await user.click(trigger)
+    const bar = screen.getByRole('tablist', { name: '写作视图' })
+    expect(bar).toBeInTheDocument()
+    expect(screen.getByTestId('writing-pane-editor')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByTestId('file-tree')).not.toBeInTheDocument()
 
-    expect(screen.getByRole('dialog', { name: '文件侧栏' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '关闭侧栏' })).toHaveFocus()
+    await user.click(screen.getByTestId('writing-pane-files'))
+    expect(screen.getByTestId('writing-pane-files')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('file-tree')).toBeInTheDocument()
 
-    await user.keyboard('{Escape}')
+    await user.click(screen.getByTestId('writing-pane-ai'))
+    expect(screen.getByTestId('writing-pane-ai')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
+    expect(screen.queryByTestId('file-tree')).not.toBeInTheDocument()
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(trigger).toHaveFocus()
+    await user.click(screen.getByTestId('writing-pane-editor'))
+    expect(screen.getByText('选择一个文件开始编辑')).toBeInTheDocument()
   })
 
-  it('traps Tab and Shift+Tab inside the panel', async () => {
+  it('moves between panes with arrow keys', async () => {
     const user = userEvent.setup()
-    render(<WritingPage />)
-    await user.click(screen.getByTestId('writing-tab-files'))
+    renderWritingPage()
 
-    const close = screen.getByRole('button', { name: '关闭侧栏' })
-    const last = screen.getByLabelText('重命名')
-    expect(close).toHaveFocus()
+    screen.getByTestId('writing-pane-editor').focus()
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByTestId('writing-pane-preview')).toHaveAttribute('aria-selected', 'true')
 
-    last.focus()
-    await user.tab()
-    expect(close).toHaveFocus()
-
-    await user.tab({ shift: true })
-    expect(last).toHaveFocus()
-  })
-
-  it('does not close the panel when Escape is handled by an inline editor', async () => {
-    const user = userEvent.setup()
-    render(<WritingPage />)
-    await user.click(screen.getByTestId('writing-tab-files'))
-
-    screen.getByLabelText('重命名').focus()
-    await user.keyboard('{Escape}')
-
-    expect(screen.getByRole('dialog', { name: '文件侧栏' })).toBeInTheDocument()
+    await user.keyboard('{ArrowLeft}')
+    expect(screen.getByTestId('writing-pane-editor')).toHaveAttribute('aria-selected', 'true')
   })
 })
 
@@ -236,7 +240,7 @@ describe('WritingPage compile recovery', () => {
     vi.mocked(compileLatexInBrowser).mockRejectedValue(
       new Error('pdfLaTeX 浏览器引擎初始化超时：超过 2 分钟仍未就绪，已停止本次编译。'),
     )
-    const { unmount } = render(<WritingPage />)
+    const { unmount } = renderWritingPage()
 
     fireEvent.click(screen.getByTestId('compile-button'))
 
@@ -255,7 +259,7 @@ describe('WritingPage compile recovery', () => {
       new Error('pdfLaTeX 浏览器引擎初始化超时：超过 2 分钟仍未就绪，已停止本次编译。'),
     )
     const toastError = vi.spyOn(toast, 'error')
-    const { unmount } = render(<WritingPage />)
+    const { unmount } = renderWritingPage()
     try {
       await waitFor(() => expect(screen.getByTestId('writing-pane-preview')).toBeInTheDocument())
       fireEvent.click(screen.getByTestId('compile-button'))
@@ -289,7 +293,7 @@ describe('WritingPage LaTeX project import', () => {
       type: 'application/zip',
     })
 
-    render(<WritingPage />)
+    renderWritingPage()
     fireEvent.change(screen.getByLabelText('上传文件或导入 ZIP 工程', { selector: 'input' }), {
       target: { files: [file] },
     })

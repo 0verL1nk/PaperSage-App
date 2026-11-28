@@ -93,8 +93,9 @@ describe('LatexEnvironmentSetup', () => {
     // 资源 profile id 只用于内部缓存管理，界面只显示引擎名。
     expect(await screen.findByText('编译引擎')).toBeInTheDocument()
     expect(screen.queryByText('tl-new')).not.toBeInTheDocument()
-    expect(screen.getByText('2 / 1')).toBeInTheDocument()
-    expect(screen.getByText('1 个 · 1.0 MB')).toBeInTheDocument()
+    // 统计来自异步读取，CI 并发下可能晚于对话框标题一帧，必须等待。
+    expect(await screen.findByText('2 / 1')).toBeInTheDocument()
+    expect(await screen.findByText('1 个 · 1.0 MB')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /清理其他版本/ }))
     fireEvent.click(await screen.findByRole('button', { name: '确认清理' }))

@@ -20,7 +20,7 @@ import (
 
 // TemplateCreator 为项目创建默认 main.tex 模板（由 latex 域注入）。
 // 默认模板是新项目工作区的必需内容，创建失败时项目接口必须返回失败。
-type TemplateCreator func(ctx context.Context, projectID, userID uuid.UUID) error
+type TemplateCreator func(ctx context.Context, projectID, userID uuid.UUID, scenario string) error
 
 // Service 项目域逻辑。
 type Service struct {
@@ -251,7 +251,7 @@ func (s *Service) create(c *gin.Context) {
 	}
 
 	if s.OnCreate != nil && !hasImportKey {
-		if err := s.OnCreate(ctx, p.ID.UUID, uid); err != nil {
+		if err := s.OnCreate(ctx, p.ID.UUID, uid, p.Scenario); err != nil {
 			if cleanupErr := s.DB.WithContext(ctx).Unscoped().Delete(&store.Project{}, "id = ?", p.ID).Error; cleanupErr != nil {
 				log.Printf("project template initialization failed (%v); project cleanup failed (%v)", err, cleanupErr)
 			} else {
