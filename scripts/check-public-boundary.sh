@@ -52,6 +52,8 @@ done < <(git ls-files -z)
 # 显式文件白名单：只收「内容不是本机真实路径」的文件，不按目录名批量放行；
 # 新增条目必须在 PR 里说明为什么它不是泄露。
 abs_path_allowlist=(
+	'scripts/check-public-boundary.sh'                                       # 门禁自身的规则文本（正则与注释里的示例路径）
+	'scripts/test-check-public-boundary.sh'                                  # 自测里的合成违例样例
 	'frontend/src/lib/project-import.test.ts'                                # 路径归一化测试的合成输入（/home/u、C:\Users\u）
 	'frontend/public/latex-engines/wasmtex-dvipdfmx-2026/wasmtex-dvipdfm.js' # Emscripten 虚拟 FS 固定使用 /home/web_user
 	'frontend/public/latex-engines/wasmtex-bibtex-2026-9147f5703951082b/wasmtex-bibtex.js'
