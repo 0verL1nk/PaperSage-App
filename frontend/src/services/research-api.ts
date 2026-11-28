@@ -19,6 +19,10 @@ function requireSignedIn() {
 
 const KEY = 'research-artifacts'
 
+// 操作失败由 ResearchArtifactsPanel 统一提示；关掉 requestApi 的全局 toast，
+// 否则同一次网络失败会同时弹「拒绝失败」和「无法连接到服务器」两条（HELE-22）。
+const MUTATION_REQUEST_CONFIG = { skipGlobalLoading: true } as const
+
 export const researchKeys = {
   list: (projectId: string, kind?: ResearchArtifactKind) => [KEY, projectId, kind ?? 'all'] as const,
 }
@@ -59,7 +63,7 @@ export function useCreateResearchArtifact(projectId: string) {
   return useMutation({
     mutationFn: async (input: CreateResearchArtifactInput) => {
       requireSignedIn()
-      return post<ResearchArtifact>(RESEARCH.create(projectId), input)
+      return post<ResearchArtifact>(RESEARCH.create(projectId), input, MUTATION_REQUEST_CONFIG)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: [KEY, projectId] }),
   })
@@ -70,7 +74,7 @@ export function useAddResearchRevision(projectId: string) {
   return useMutation({
     mutationFn: async ({ artifactId, input }: { artifactId: string; input: AddResearchRevisionInput }) => {
       requireSignedIn()
-      return post<ResearchArtifact>(RESEARCH.addRevision(artifactId), input)
+      return post<ResearchArtifact>(RESEARCH.addRevision(artifactId), input, MUTATION_REQUEST_CONFIG)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: [KEY, projectId] }),
   })
@@ -81,7 +85,7 @@ export function useAdoptResearchRevision(projectId: string) {
   return useMutation({
     mutationFn: async ({ artifactId, revision, expectedRevision }: { artifactId: string; revision: number; expectedRevision: number }) => {
       requireSignedIn()
-      return post<ResearchArtifact>(RESEARCH.adopt(artifactId), { revision, expectedRevision })
+      return post<ResearchArtifact>(RESEARCH.adopt(artifactId), { revision, expectedRevision }, MUTATION_REQUEST_CONFIG)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: [KEY, projectId] }),
   })
@@ -92,7 +96,7 @@ export function useRejectResearchRevision(projectId: string) {
   return useMutation({
     mutationFn: async ({ artifactId, revision, expectedRevision }: { artifactId: string; revision: number; expectedRevision: number }) => {
       requireSignedIn()
-      return post<ResearchArtifact>(RESEARCH.reject(artifactId), { revision, expectedRevision })
+      return post<ResearchArtifact>(RESEARCH.reject(artifactId), { revision, expectedRevision }, MUTATION_REQUEST_CONFIG)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: [KEY, projectId] }),
   })
@@ -103,7 +107,7 @@ export function useDeleteResearchArtifact(projectId: string) {
   return useMutation({
     mutationFn: async (artifactId: string) => {
       requireSignedIn()
-      return deleteFetch(RESEARCH.delete(artifactId))
+      return deleteFetch(RESEARCH.delete(artifactId), MUTATION_REQUEST_CONFIG)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: [KEY, projectId] }),
   })

@@ -76,6 +76,14 @@ describe('unreachable API errors', () => {
     expect(calls[1][1]?.id).toBe(calls[0][1]?.id)
     expect(calls[0][1]?.id).toBe('api-error:服务开小差了，请稍后重试')
   })
+
+  it('leaves the toast to the caller when skipGlobalLoading is set', async () => {
+    failWithNetworkError()
+
+    await expect(getJson('/health', { skipGlobalLoading: true })).rejects.toMatchObject({ kind: 'network' })
+
+    expect(toast.error).not.toHaveBeenCalled()
+  })
 })
 
 describe('hung transport', () => {
