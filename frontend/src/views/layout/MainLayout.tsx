@@ -65,6 +65,10 @@ export function MainLayout({ children }: MainLayoutProps) {
   const location = useLocation()
   const navigate = useNavigate()
   const currentPath = location.pathname
+  const currentPageLabel = currentPath.startsWith('/app/admin')
+    ? 'Admin'
+    : t(mainNavItems.find((item) => item.path === currentPath)?.labelKey
+      ?? (currentPath.startsWith('/app/settings') ? 'nav.settings' : 'nav.projects'))
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [createProjectOpen, setCreateProjectOpen] = useState(false)
   const { data: groups = [] } = useGroups()
@@ -159,6 +163,10 @@ export function MainLayout({ children }: MainLayoutProps) {
             </div>
             <span className="text-sm font-semibold tracking-tight hidden sm:inline">PaperSage</span>
           </Link>
+          {/* 手机端顶栏只留 菜单 / 页面名 / 头像，避免图标堆砌 */}
+          <span className="ml-1 min-w-0 truncate text-sm font-semibold text-foreground md:hidden">
+            {currentPageLabel}
+          </span>
         </div>
 
         {/* Center: Search */}
@@ -174,15 +182,14 @@ export function MainLayout({ children }: MainLayoutProps) {
 
         {/* Right: Actions */}
         <div className="desktop-no-drag flex items-center justify-end gap-1 lg:w-64">
-          <Button variant="ghost" size="icon-sm" className="rounded-full hover:bg-muted md:hidden" aria-label={t('layout.search')}>
-            <Search className="size-4 text-muted-foreground" />
-          </Button>
+          {/* 搜索与通知在手机上没有可用入口（桌面搜索框尚未接线、通知流未上线），
+              不在窄屏占位；游客状态收进头像菜单。 */}
           <GuestModeChip className="rounded-full" />
-          {!isGuest && <ApiTargetToggle />}
-          <Button variant="ghost" size="icon-sm" className="rounded-full hover:bg-muted" aria-label={t('layout.notifications')}>
+          {!isGuest && <div className="hidden md:block"><ApiTargetToggle /></div>}
+          <Button variant="ghost" size="icon-sm" className="hidden rounded-full hover:bg-muted md:inline-flex" aria-label={t('layout.notifications')}>
             <Bell className="size-4 text-muted-foreground" />
           </Button>
-          <div className="h-4 w-px bg-border mx-1 md:mx-2" />
+          <div className="hidden md:mx-2 md:block h-4 w-px bg-border mx-1" />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button aria-label={`${t('account.menu')}: ${accountLabel}`} className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full hover:bg-muted transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring">
