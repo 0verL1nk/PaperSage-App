@@ -115,7 +115,7 @@ async function refreshAccessToken(): Promise<SessionTokens> {
       code: response.data.code,
       info: response.data.info,
       details: response.data,
-    })
+    }, response.status)
   }
 
   const newTokens = mergeRefreshedTokens({
@@ -300,7 +300,7 @@ export function unwrapApiEnvelope<TData>(response: AxiosResponse<ApiEnvelope<TDa
       code: response.data.code,
       info: response.data.info,
       details: response.data,
-    })
+    }, response.status)
   }
 
   return response.data.data

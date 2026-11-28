@@ -12,11 +12,15 @@ const mocks = vi.hoisted(() => ({
     saveNow: vi.fn(async () => {}),
     onChange: vi.fn(),
     switchFile: vi.fn(),
+    getContent: vi.fn(() => ''),
   },
   saveWritingState: { mutate: vi.fn() },
   filesResult: { data: [] as unknown[], error: null, refetch: vi.fn() },
   createLatexFile: vi.fn(async () => ({})),
   uploadLatexFile: vi.fn(async () => ({})),
+  saveLatexFile: vi.fn(async () => {}),
+  deleteLatexFile: vi.fn(async () => {}),
+  refetchFileContent: vi.fn(async () => ({ data: undefined as { content: string } | undefined })),
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -32,7 +36,7 @@ vi.mock('@/hooks/use-latex', () => {
   const mutation = () => ({ mutate: vi.fn(), mutateAsync: vi.fn() })
   return {
     useLatexFiles: () => mocks.filesResult,
-    useLatexFileContent: () => ({ data: undefined, isPending: false }),
+    useLatexFileContent: () => ({ data: undefined, isPending: false, refetch: mocks.refetchFileContent }),
     useSaveLatexFile: mutation,
     useCreateLatexFile: mutation,
     useDeleteLatexFile: mutation,
@@ -92,6 +96,8 @@ vi.mock('@/services/latex-api', () => ({
   BROWSER_COMPILE_HEARTBEAT_MS: 60_000,
   createLatexFile: mocks.createLatexFile,
   uploadLatexFile: mocks.uploadLatexFile,
+  saveLatexFile: mocks.saveLatexFile,
+  deleteLatexFile: mocks.deleteLatexFile,
   cancelCompile: vi.fn(),
   getCompileHistory: vi.fn(),
   createBrowserCompileJob: vi.fn(),
@@ -99,7 +105,7 @@ vi.mock('@/services/latex-api', () => ({
   fetchLatexFileContent: vi.fn(),
   reportBrowserCompileFailure: vi.fn(),
   sendBrowserCompileHeartbeat: vi.fn(),
-  uploadBrowserCompileResult: vi.fn(),
+  uploadBrowserCompileResult: vi.fn(async () => ({ build_id: 'build-1', status: 'success' })),
 }))
 vi.mock('@/services/api-routes', () => ({
   LATEX: { outputZip: () => '/output.zip', fileContent: () => '/content' },
@@ -291,23 +297,35 @@ describe('WritingPage compile recovery', () => {
 describe('WritingPage LaTeX project import', () => {
   beforeEach(() => {
     window.innerWidth = 1024
+    window.localStorage.clear()
     mocks.createLatexFile.mockClear()
     mocks.uploadLatexFile.mockClear()
+    mocks.saveLatexFile.mockClear()
+    mocks.deleteLatexFile.mockClear()
+    mocks.refetchFileContent.mockClear()
     mocks.filesResult.refetch.mockClear()
   })
+
+  afterEach(() => {
+    mocks.filesResult.data = []
+    window.localStorage.clear()
+  })
+
+  async function importZip(zip: JSZip, name = 'thesis.zip') {
+    const file = new File([await zip.generateAsync({ type: 'arraybuffer' })], name, {
+      type: 'application/zip',
+    })
+    renderWritingPage()
+    fireEvent.change(screen.getByLabelText('上传文件或导入 ZIP 工程', { selector: 'input' }), {
+      target: { files: [file] },
+    })
+  }
 
   it('unpacks an uploaded ZIP into nested project paths', async () => {
     const zip = new JSZip()
     zip.file('thesis.tex', '\\documentclass{book}')
     zip.file('body/ch1_intro.tex', 'chapter one')
-    const file = new File([await zip.generateAsync({ type: 'arraybuffer' })], 'hithesis.zip', {
-      type: 'application/zip',
-    })
-
-    renderWritingPage()
-    fireEvent.change(screen.getByLabelText('上传文件或导入 ZIP 工程', { selector: 'input' }), {
-      target: { files: [file] },
-    })
+    await importZip(zip, 'hithesis.zip')
 
     await waitFor(() => expect(mocks.filesResult.refetch).toHaveBeenCalled())
     expect(mocks.createLatexFile).toHaveBeenCalledWith('project-1', 'thesis.tex', '\\documentclass{book}')
@@ -327,5 +345,52 @@ describe('WritingPage LaTeX project import', () => {
       unmount()
       useSessionStore.setState({ isGuest: false })
     }
+  })
+
+  it('asks before replacing same-name files and overwrites the template main.tex on request', async () => {
+    mocks.filesResult.data = [{
+      id: 'file-main', file_path: 'main.tex', content_type: 'text/x-tex', size_bytes: 10, last_saved_at: '2026-01-01T00:00:00Z',
+    }]
+    const template = '\\documentclass{ctexbook}\n\\begin{document}模板正文\\end{document}'
+    const zip = new JSZip()
+    zip.file('main.tex', template)
+    zip.file('body/ch1.tex', 'chapter one')
+    await importZip(zip)
+
+    expect(await screen.findByText('导入的模板与项目现有文件重名', undefined, { timeout: 5_000 })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /覆盖同名文件/ }))
+
+    await waitFor(() => expect(mocks.saveLatexFile).toHaveBeenCalledWith('project-1', 'main.tex', template))
+    expect(mocks.createLatexFile).toHaveBeenCalledWith('project-1', 'body/ch1.tex', 'chapter one')
+    expect(mocks.createLatexFile).not.toHaveBeenCalledWith('project-1', 'main.tex', expect.anything())
+    // 模板入口就是 main.tex，不再追问编译入口。
+    expect(screen.queryByText('检测到模板的编译入口')).not.toBeInTheDocument()
+  })
+
+  it('offers to make the template root the compile entry and compiles it with the detected engine', async () => {
+    mocks.filesResult.data = [{
+      id: 'file-main', file_path: 'main.tex', content_type: 'text/x-tex', size_bytes: 10, last_saved_at: '2026-01-01T00:00:00Z',
+    }]
+    const zip = new JSZip()
+    zip.file('thesis.tex', '\\documentclass{ctexbook}\n\\begin{document}中文模板\\end{document}')
+    zip.file('body/ch1.tex', 'chapter one')
+    await importZip(zip)
+
+    expect(await screen.findByText('检测到模板的编译入口', undefined, { timeout: 5_000 })).toBeInTheDocument()
+    // refetchFiles 在真实环境会带回新导入的 thesis.tex；测试里手动补上列表。
+    mocks.filesResult.data = [
+      ...(mocks.filesResult.data as unknown[]),
+      { id: 'file-thesis', file_path: 'thesis.tex', content_type: 'text/x-tex', size_bytes: 10, last_saved_at: '2026-01-01T00:00:00Z' },
+    ]
+    fireEvent.click(screen.getByRole('button', { name: '用它编译' }))
+
+    expect(await screen.findByText('入口 thesis.tex', undefined, { timeout: 5_000 })).toBeInTheDocument()
+    vi.mocked(fetchLatexFileContent).mockResolvedValue({ path: 'main.tex', content: '\\documentclass{article}' })
+    vi.mocked(createBrowserCompileJob).mockResolvedValue({ job_id: 'job-1', status: 'running' })
+    vi.mocked(compileLatexInBrowser).mockResolvedValue({ pdf: new Uint8Array([37, 80, 68, 70]), log: 'ok' })
+
+    fireEvent.click(screen.getByTestId('compile-button'))
+
+    await waitFor(() => expect(createBrowserCompileJob).toHaveBeenCalledWith('project-1', 'thesis.tex', 'xelatex'))
   })
 })

@@ -2,7 +2,8 @@ import { toast } from 'sonner'
 
 import { isDesktop, notifyWhenBackground } from '@/lib/desktop'
 import browserEngineManifest from '@/lib/latex/browser-engine-manifest.json'
-import { classifyCompileFailure } from '@/lib/latex/compile-error'
+import { classifyCompileFailure, isLatexAuxiliaryFile } from '@/lib/latex/compile-error'
+import { MAX_DIAGNOSTIC_MESSAGE_CHARS } from '@/lib/latex/diagnostic-redaction'
 import { redactDiagnosticLog, redactDiagnosticMessage } from '@/lib/latex/diagnostic-redaction'
 import { compileLatexInBrowser } from '@/lib/latex/swiftlatex-browser-compiler'
 import type { BrowserLatexFile, BrowserLatexProgress } from '@/lib/latex/swiftlatex-browser-compiler'
@@ -117,6 +118,48 @@ interface DiagnosticContext {
   message: string
 }
 
+/** 失败子步骤会把原因包一层（如「准备编译时读取文件 X 失败」）；诊断要拿回原始错误。 */
+function diagnosticOrigin(error: unknown): unknown {
+  let current: unknown = error
+  let apiError: FrontendApiError | null = null
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    if (current instanceof FrontendApiError && !apiError) apiError = current
+    if (!current.cause || current.cause === current) break
+    current = current.cause
+  }
+  return apiError ?? current
+}
+
+function diagnosticHttpStatus(error: unknown): number | null {
+  const origin = diagnosticOrigin(error)
+  return origin instanceof FrontendApiError ? origin.status ?? null : null
+}
+
+/** 面向用户的兜底文案会丢掉后端原因；诊断保留原始 info、返回码与 HTTP 状态（HELE-63）。 */
+function diagnosticErrorMessage(
+  kind: ReturnType<typeof classifyCompileFailure>,
+  message: string,
+  error: unknown,
+): string {
+  const base = redactDiagnosticMessage(kind, message)
+  const origin = diagnosticOrigin(error)
+  if (!(origin instanceof FrontendApiError)) return base
+  const details = [
+    origin.info,
+    origin.kind === 'backend' && typeof origin.code === 'number' ? `后端返回码 ${origin.code}` : '',
+    typeof origin.status === 'number' ? `HTTP ${origin.status}` : '',
+  ].filter(Boolean).join('；')
+  if (!details || base.includes(details)) return base
+  return Array.from(`${base}（原始错误：${details}）`).slice(0, MAX_DIAGNOSTIC_MESSAGE_CHARS).join('')
+}
+
+/** 5xx / 后端返回码 ≥500 属于服务不可用，比 unknown 更能指导排查。 */
+function isServerFailure(error: unknown): boolean {
+  const origin = diagnosticOrigin(error)
+  if (!(origin instanceof FrontendApiError)) return false
+  return (origin.status ?? 0) >= 500 || (origin.kind === 'backend' && (origin.code ?? 0) >= 500)
+}
+
 /**
  * 异步上报脱敏诊断：不 await、失败静默，绝不干扰主编译错误展示。
  * 用户主动取消不算故障，调用方不会走到这里。
@@ -130,8 +173,10 @@ async function reportFailureDiagnostic(context: DiagnosticContext): Promise<void
   patch(projectId, { diagnosticStatus: 'pending', diagnosticId: null })
 
   const state = useCompileStore.getState().projects[projectId]
+  // 404/缺失只说明 TeX 探测了可选文件，辅助文件每遍都会重新生成：都不算资源故障（HELE-63）。
   const resources = Object.values(state?.resources ?? {})
-    .filter((resource) => resource.state === 'missing' || resource.state === 'failed' || resource.state === 'cacheWarning')
+    .filter((resource) => resource.state === 'failed' || resource.state === 'cacheWarning')
+    .filter((resource) => !isLatexAuxiliaryFile(resource.name))
     .slice(0, 20)
     .map((resource) => ({
       kind: resource.kind,
@@ -140,8 +185,9 @@ async function reportFailureDiagnostic(context: DiagnosticContext): Promise<void
       status: resource.status,
       error: resource.error,
     }))
-  const hasMissingResource = resources.some((resource) => resource.state === 'missing' || resource.status === 404)
-  const failureKind = classifyCompileFailure(context.message, context.message, hasMissingResource)
+  const hasBlockingResourceFailure = resources.some((resource) => resource.state === 'failed')
+  let failureKind = classifyCompileFailure(context.message, context.message, hasBlockingResourceFailure)
+  if (failureKind === 'unknown' && isServerFailure(context.error)) failureKind = 'service'
   const payload: CompileDiagnosticPayload = {
     compile_job_id: state?.jobId ?? undefined,
     project_id: context.isGuest ? undefined : projectId,
@@ -152,8 +198,8 @@ async function reportFailureDiagnostic(context: DiagnosticContext): Promise<void
     failure_kind: failureKind,
     failure_stage: context.stage,
     duration_ms: Math.max(0, Math.round(nowMs() - context.startedAt)),
-    http_status: context.error instanceof FrontendApiError ? context.error.status ?? null : null,
-    error_message: redactDiagnosticMessage(failureKind, context.message),
+    http_status: diagnosticHttpStatus(context.error),
+    error_message: diagnosticErrorMessage(failureKind, context.message, context.error),
     log_excerpt: failureKind === 'latex' ? redactDiagnosticLog(context.message, context.projectFiles) : '',
     failed_resources: resources,
     client_env: collectClientEnv(),

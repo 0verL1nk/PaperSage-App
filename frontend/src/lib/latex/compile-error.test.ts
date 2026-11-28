@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyCompileFailure, compileFailureMessage, compileRawLogText } from './compile-error'
+import { classifyCompileFailure, compileFailureMessage, compileRawLogText, isLatexAuxiliaryFile } from './compile-error'
 
 describe('classifyCompileFailure', () => {
   it('把 catalog/S3 404 归为资源缺失', () => {
@@ -31,6 +31,34 @@ describe('classifyCompileFailure', () => {
   it('日志里的 catalog/timeout 字样不能把 LaTeX 错误误判为资源或服务问题', () => {
     expect(classifyCompileFailure('LaTeX Error: Undefined control sequence.', 'loading catalog timeout')).toBe('latex')
     expect(classifyCompileFailure('engine crashed', '! Emergency stop.')).toBe('latex')
+  })
+
+  it('可选文件 404 探测不能盖过真实的 LaTeX 语法错误（HELE-63）', () => {
+    // 首遍编译 main.aux 必然 404，旧实现据此把 \undefinedcommandxyz 误报成资源未准备好。
+    expect(classifyCompileFailure(
+      '! Undefined control sequence.\nl.12 \\undefinedcommandxyz',
+      '(./main.aux)',
+      true,
+    )).toBe('latex')
+    expect(classifyCompileFailure('LaTeX 引擎没有生成输出文件', '! LaTeX Error: Environment foo undefined.', true)).toBe('latex')
+  })
+
+  it('真没有 LaTeX 错误签名时，资源故障标记才生效', () => {
+    expect(classifyCompileFailure('engine crashed', '', true)).toBe('resource')
+  })
+})
+
+describe('isLatexAuxiliaryFile', () => {
+  it('识别 TeX 每遍编译会重新生成的辅助文件', () => {
+    for (const name of ['main.aux', 'chapters/ch1.toc', 'thesis.lof', 'refs.bbl', 'main.fdb_latexmk', 'a.synctex.gz']) {
+      expect(isLatexAuxiliaryFile(name)).toBe(true)
+    }
+  })
+
+  it('宏包、字体和正文源码不算辅助文件', () => {
+    for (const name of ['ctex.sty', 'main.tex', 'chapters/ch1.tex', 'sourcehan.otf', 'refs.bib']) {
+      expect(isLatexAuxiliaryFile(name)).toBe(false)
+    }
   })
 })
 
