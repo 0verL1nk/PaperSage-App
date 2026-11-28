@@ -21,6 +21,7 @@ chmod +x "$work/bin/gh"
 
 export PATH="$work/bin:$PATH"
 export GITHUB_REPOSITORY="example/repo" GH_TOKEN="fake" GITHUB_BASE_REF="main"
+export PR_GUARD_RETRY_DELAY=0 # 自测不等待重试
 
 write_event() {
 	jq -n --arg body "$1" \

@@ -51,13 +51,14 @@ head_sha="$(jq -r '.pull_request.head.sha // ""' "$event_file")"
 [[ -n "$base_sha" && -n "$head_sha" ]] ||
 	fail "事件里没有 pull_request.base.sha / head.sha；本脚本只适用于 pull_request 事件。"
 
+retry_delay="${PR_GUARD_RETRY_DELAY:-2}" # 自测里设为 0，省掉重试等待
 behind=""
 for attempt in 1 2 3; do
 	if behind="$(gh api "repos/${repo}/compare/${base_sha}...${head_sha}" --jq '.behind_by')"; then
 		break
 	fi
 	behind=""
-	if ((attempt < 3)); then sleep 2; fi
+	if ((attempt < 3)); then sleep "$retry_delay"; fi
 done
 [[ "$behind" =~ ^[0-9]+$ ]] ||
 	fail "无法确认分支是否落后于 ${base_ref}（GitHub API 调用失败）；请稍后重跑 pr-guard，不允许在无法确认时放行。"
