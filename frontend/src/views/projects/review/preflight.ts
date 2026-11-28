@@ -6,6 +6,8 @@
  * 界面必须显示「规则 · 非 AI」；语义判断一律交给真实模型。
  */
 
+import { TEMPLATE_PLACEHOLDERS } from '../review-checks'
+
 export type PreflightSeverity = 'blocking' | 'serious' | 'suggestion'
 
 export type PreflightIssue = {
@@ -48,8 +50,6 @@ const BIBITEM_RE = /\\bibitem(?:\[[^\]]*\])?\s*\{([^}]+)\}/g
 const INCLUDE_RE = /\\(?:input|include|subfile)\s*\{([^}]+)\}/g
 const ENVIRONMENT_RE = /\\begin\{(figure|table)\*?\}([\s\S]*?)\\end\{\1\*?\}/g
 const PLACEHOLDER_RE = /\b(?:TODO|FIXME|XXX)\b/g
-
-const TEMPLATE_PLACEHOLDERS = ['论文标题', '作者姓名', '从这里开始撰写']
 
 /** 与后端 latex.StripLatexComments 相同规则：% 未被奇数个反斜杠转义时开始注释。 */
 export function stripLatexComments(source: string): string {

@@ -35,7 +35,7 @@ func createProject(t *testing.T, ts *testutil.TestServer, name string) map[strin
 
 func TestProjectCreationFailsAndRollsBackWhenDefaultTemplateFails(t *testing.T) {
 	ts := testutil.New(t)
-	ts.ProjectService.OnCreate = func(context.Context, uuid.UUID, uuid.UUID) error {
+	ts.ProjectService.OnCreate = func(context.Context, uuid.UUID, uuid.UUID, string) error {
 		return errors.New("object storage unavailable")
 	}
 	body, err := json.Marshal(map[string]any{"name": "缺少模板不能成功"})

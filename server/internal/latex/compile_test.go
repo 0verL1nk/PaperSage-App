@@ -336,7 +336,7 @@ func TestCompileSuccessFlow(t *testing.T) {
 	require.Len(t, res, 1)
 	r0 := res[0].(map[string]any)
 	assert.Equal(t, "main.tex", r0["path"])
-	assert.Contains(t, r0["content"], `\documentclass{article}`)
+	assert.Contains(t, r0["content"], `\documentclass[UTF8,a4paper,12pt]{ctexart}`)
 
 	// history
 	resp = ts.Do(t, http.MethodGet, base+"/compile/history", nil)

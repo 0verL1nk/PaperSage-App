@@ -2,6 +2,15 @@ import type { LatexFileItem } from '@/services/latex-api'
 
 export type ReviewCheckStatus = 'pass' | 'warning' | 'action'
 
+/** 默认模板占位文字：中文骨架 + 历史英文模板（改动前创建的项目仍是英文骨架）。 */
+export const TEMPLATE_PLACEHOLDERS = [
+  '论文标题',
+  '作者姓名',
+  '从这里开始撰写',
+  'New Project',
+  'Write your content here.',
+]
+
 export type ReviewCheck = {
   id: string
   title: string
@@ -46,12 +55,14 @@ export function evaluateReviewChecks(files: LatexFileItem[], mainContent: string
       : `缺少${[!hasClass && '\\documentclass', !hasBegin && '\\begin{document}', !hasEnd && '\\end{document}'].filter(Boolean).join('、')}。`,
   })
 
-  const placeholders = ['论文标题', '作者姓名', '从这里开始撰写'].filter((placeholder) => mainContent.includes(placeholder))
+  const placeholders = TEMPLATE_PLACEHOLDERS.filter((placeholder) => content.includes(placeholder))
   checks.push({
     id: 'template-placeholders',
     title: '模板占位文字',
     status: placeholders.length ? 'warning' : 'pass',
-    detail: placeholders.length ? `仍有默认内容：${placeholders.join('、')}。` : '没有发现默认模板中的标题、作者或正文提示。',
+    detail: placeholders.length
+      ? `仍有默认模板内容未替换：「${placeholders.join('」、「')}」。`
+      : '没有发现默认模板中的标题、作者或正文提示。',
   })
 
   const citations = [...content.matchAll(/\\(?:cite|parencite|textcite|autocite)(?:\[[^\]]*\]){0,2}\s*\{([^}]+)\}/g)]

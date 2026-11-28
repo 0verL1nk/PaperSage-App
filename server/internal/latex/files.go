@@ -768,29 +768,3 @@ func (s *FilesService) createHandler(projectID, uid func(*gin.Context) uuid.UUID
 		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(toFileResponse(f), ""))
 	}
 }
-
-// DefaultTemplate 是项目创建时的 main.tex 模板（对齐 projects.py 内嵌字符串）。
-const DefaultTemplate = `\documentclass{article}
-\usepackage[utf8]{inputenc}
-
-\title{New Project}
-\author{}
-\date{\today}
-
-\begin{document}
-
-\maketitle
-
-\section{Introduction}
-
-Write your content here.
-
-\end{document}`
-
-// CreateTemplate 实现 projects 域的模板钩子（4.3 接线）。
-func CreateTemplate(files *FilesService) func(ctx context.Context, projectID, userID uuid.UUID) error {
-	return func(ctx context.Context, projectID, userID uuid.UUID) error {
-		_, err := files.CreateFile(ctx, projectID, "main.tex", DefaultTemplate, userID)
-		return err
-	}
-}
