@@ -19,6 +19,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/latex/texlive"
 )
@@ -110,8 +111,27 @@ type Derived struct {
 type Bundle struct {
 	Profile Profile
 	Lookups map[string]Lookup
-	Index   map[string][]texlive.TexliveProvenance
 	files   fs.FS
+
+	// tlpdbXZ 是已通过 SHA512/尺寸校验的原始 tlpdb；解压与索引推迟到首次
+	// Index()（首个资源请求或离线 Verify），启动路径不再为 21MB 文本付 2–4s。
+	tlpdbXZ   []byte
+	indexOnce sync.Once
+	index     map[string][]texlive.TexliveProvenance
+	indexErr  error
+}
+
+// Index 解压并索引内嵌 tlpdb，首次调用后复用同一份索引（失败也缓存）。
+func (b *Bundle) Index() (map[string][]texlive.TexliveProvenance, error) {
+	b.indexOnce.Do(func() {
+		database, err := texlive.ParseTlpdbXZ(b.tlpdbXZ)
+		if err != nil {
+			b.indexErr = err
+			return
+		}
+		b.index, _ = texlive.BuildTexliveIndex(database, b.Profile.LicenseOverrides)
+	})
+	return b.index, b.indexErr
 }
 
 // Load reads and structurally validates one profile directory.
@@ -155,16 +175,11 @@ func LoadFS(fsys fs.FS) (*Bundle, error) {
 	if hex.EncodeToString(digest[:]) != profile.Tlpdb.SHA512 || int64(len(tlpdb)) != profile.Tlpdb.Size {
 		return nil, errors.New("tlpdb bytes do not match profile.json")
 	}
-	database, err := texlive.ParseTlpdbXZ(tlpdb)
-	if err != nil {
-		return nil, err
-	}
-	index, _ := texlive.BuildTexliveIndex(database, profile.LicenseOverrides)
 	lookups, err := loadLookups(fsys, "lookups.json.gz", profile.Lookups.SHA256)
 	if err != nil {
 		return nil, err
 	}
-	return &Bundle{Profile: profile, Lookups: lookups, Index: index, files: fsys}, nil
+	return &Bundle{Profile: profile, Lookups: lookups, tlpdbXZ: tlpdb, files: fsys}, nil
 }
 
 func loadLookups(fsys fs.FS, name, expectedSHA256 string) (map[string]Lookup, error) {
@@ -216,6 +231,9 @@ func (b *Bundle) ReadDerived(sha256Hex string) ([]byte, error) {
 // required resources. An empty result means the profile is publishable.
 func (b *Bundle) Verify() []string {
 	var findings []string
+	if _, err := b.Index(); err != nil {
+		findings = append(findings, "tlpdb.xz: "+err.Error())
+	}
 	if len(b.Profile.FormatSuffixes) == 0 {
 		findings = append(findings, "profile.json has no format_suffixes")
 	}
@@ -273,15 +291,19 @@ func (b *Bundle) verifyRequired(required QualifiedResource) string {
 // Resolve returns the provenance a lookup resolves to, mirroring the runtime
 // order: an explicit source path first, then the unique filename index entry.
 func (b *Bundle) Resolve(entry QualifiedResource) (texlive.TexliveProvenance, bool) {
+	index, err := b.Index()
+	if err != nil {
+		return texlive.TexliveProvenance{}, false
+	}
 	if lookup, ok := b.Lookups[lookupKey(Lookup{Kind: entry.Kind, Format: entry.Format, Name: entry.Name})]; ok && lookup.Source != "" {
-		for _, record := range b.Index[baseName(lookup.Source)] {
+		for _, record := range index[baseName(lookup.Source)] {
 			if record.SourcePath == lookup.Source {
 				return record, true
 			}
 		}
 		return texlive.TexliveProvenance{}, false
 	}
-	records := b.Index[entry.Name]
+	records := index[entry.Name]
 	if len(records) != 1 {
 		return texlive.TexliveProvenance{}, false
 	}
