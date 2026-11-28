@@ -12,7 +12,7 @@ export function EmptyPreview({ onCompile, disabled }: { onCompile: () => void; d
       icon={FileText}
       className="mx-auto min-h-[480px] w-full max-w-[420px] justify-center"
       action={
-        <Button size="sm" className="h-8 gap-1.5" onClick={onCompile} disabled={disabled}>
+        <Button className="h-[44px] gap-1.5 px-4 text-[13px] lg:h-8 lg:px-3 lg:text-sm" onClick={onCompile} disabled={disabled}>
           <Play size={13} className="fill-current" />
           编译当前项目
         </Button>

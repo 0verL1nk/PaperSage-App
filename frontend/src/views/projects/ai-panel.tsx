@@ -258,9 +258,9 @@ export function AiPanel({ projectId, mode = 'default' }: {
         ) : serverFallback?.configured ? (
           <span
             className="block max-w-[150px] truncate whitespace-nowrap text-[11px] text-muted-foreground"
-            title={`服务端默认模型：${serverFallback.model}`}
+            title="当前使用服务端统一配置的默认模型"
           >
-            服务端默认 · {serverFallback.model}
+            默认模型
           </span>
         ) : undefined}
       />
@@ -320,7 +320,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
                       '我还没确定选题，想从兴趣方向开始梳理。',
                       '我有一个初步想法，帮我判断怎么形成研究问题。',
                       '我有任务书或导师要求，想一起拆解。',
-                    ].map((prompt) => <Button key={prompt} variant="outline" size="sm" disabled={chat.restoring || chat.restoreFailed || chat.streaming || chat.cancelling || savingModel || !hasModel} className="h-auto min-h-9 whitespace-normal rounded-xl px-3 py-2 text-left text-[11px]" onClick={() => void send(prompt)}>{prompt}</Button>)}
+                    ].map((prompt) => <Button key={prompt} variant="outline" size="sm" disabled={chat.restoring || chat.restoreFailed || chat.streaming || chat.cancelling || savingModel || !hasModel} className="h-auto min-h-9 w-full min-w-0 whitespace-normal break-words rounded-xl px-3 py-2 text-left text-[11px] sm:w-auto" onClick={() => void send(prompt)}>{prompt}</Button>)}
                   </div>
                 )}
                 {mode === 'review' && (
@@ -329,7 +329,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
                       '解释当前检查结果，告诉我先改哪一项。',
                       '哪些问题是因为材料不足？还需要补什么？',
                       '帮我把需要处理的问题按优先级排序。',
-                    ].map((prompt) => <Button key={prompt} variant="outline" size="sm" disabled={chat.restoring || chat.restoreFailed || chat.streaming || chat.cancelling || savingModel || !hasModel} className="h-auto min-h-9 whitespace-normal rounded-xl px-3 py-2 text-left text-[11px]" onClick={() => void send(prompt)}>{prompt}</Button>)}
+                    ].map((prompt) => <Button key={prompt} variant="outline" size="sm" disabled={chat.restoring || chat.restoreFailed || chat.streaming || chat.cancelling || savingModel || !hasModel} className="h-auto min-h-9 w-full min-w-0 whitespace-normal break-words rounded-xl px-3 py-2 text-left text-[11px] sm:w-auto" onClick={() => void send(prompt)}>{prompt}</Button>)}
                   </div>
                 )}
               </div>

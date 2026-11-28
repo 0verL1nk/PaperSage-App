@@ -50,9 +50,8 @@ export function ProjectCard({ project, onClick }: ProjectCardProps) {
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon-sm"
                   aria-label={`${project.name} 的更多操作`}
-                  className="relative z-20 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  className="relative z-20 size-[44px] rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive lg:size-7"
                 >
                   <MoreHorizontal className="size-4" />
                 </Button>

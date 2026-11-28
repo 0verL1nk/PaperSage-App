@@ -77,7 +77,7 @@ export function ProjectListPage() {
           <p className="text-sm text-muted-foreground">管理你的论文项目、资料与写作进度</p>
         </div>
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="sm" asChild className="min-h-11 px-3 text-muted-foreground hover:text-foreground">
+          <Button variant="ghost" size="sm" asChild className="min-h-[44px] px-3 text-muted-foreground hover:text-foreground">
             <Link to="/app/trash">
               <Trash2 className="mr-2 h-4 w-4" />
               回收站
@@ -85,7 +85,7 @@ export function ProjectListPage() {
           </Button>
           {/* 空状态已有「创建第一个项目」主按钮，避免两个入口互相抢焦点 */}
           {projects.length > 0 && (
-            <Button variant="default" size="sm" onClick={() => setIsCreateDialogOpen(true)} className="min-h-11 px-4">
+            <Button variant="default" size="sm" onClick={() => setIsCreateDialogOpen(true)} className="min-h-[44px] px-4">
               <Plus className="mr-2 h-4 w-4" />
               新建项目
             </Button>
@@ -134,7 +134,7 @@ export function ProjectListPage() {
           <p className="mb-8 max-w-[280px] text-sm text-muted-foreground leading-relaxed">
             还没有项目。新建一个，从选题开始整理。
           </p>
-          <Button variant="default" onClick={() => setIsCreateDialogOpen(true)} className="min-h-11">
+          <Button variant="default" onClick={() => setIsCreateDialogOpen(true)} className="min-h-[44px]">
             <Plus className="mr-2 h-4 w-4" />
             创建第一个项目
           </Button>
