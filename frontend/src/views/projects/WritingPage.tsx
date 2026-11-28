@@ -25,8 +25,8 @@ import type { AgentChangeProposal } from '@/services/agent-api'
 import { useWritingSuggestion } from '@/hooks/use-writing-suggestion'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { MentorCommentRail } from './mentor-comment-rail'
-import { MentorCommentCard } from './mentor-comment-card'
+import { WritingCommentRail } from './writing-comment-rail'
+import { WritingCommentCard } from './writing-comment-card'
 import { Document, Page, pdfjs } from 'react-pdf'
 import { pdfDocumentOptions } from '@/lib/pdf/pdf-js'
 import * as Resizable from 'react-resizable-panels'
@@ -365,7 +365,7 @@ export function WritingPage() {
       if (event.key === 'Escape') closePopover()
     }
     const onPointer = (event: MouseEvent) => {
-      const element = document.getElementById('mentor-comment-popover')
+      const element = document.getElementById('writing-comment-popover')
       if (element && event.target instanceof Node && element.contains(event.target)) return
       closePopover()
     }
@@ -445,8 +445,8 @@ export function WritingPage() {
         decorations.push({
           range,
           options: {
-            inlineClassName: `mentor-anchor mentor-anchor--${proposal.suggestionKind ?? 'default'}${proposal.id === activeProposalId ? ' is-active' : ''}${proposal.id === flashProposalId ? ' is-flash' : ''}`,
-            glyphMarginClassName: 'mentor-glyph',
+            inlineClassName: `writing-anchor writing-anchor--${proposal.suggestionKind ?? 'default'}${proposal.id === activeProposalId ? ' is-active' : ''}${proposal.id === flashProposalId ? ' is-flash' : ''}`,
+            glyphMarginClassName: 'writing-glyph',
             glyphMarginHoverMessage: { value: '写作批注' },
             // NeverGrowsWhenTypingAtEdges：在锚点边缘输入时不扩张高亮。
             stickiness: 1,
@@ -459,7 +459,7 @@ export function WritingPage() {
   }, [activeFilePath, activeProposalId, editorContent, flashProposalId, isEditable, writingSuggestion.visible])
 
   const commentsRail = (onClose?: () => void) => (
-    <MentorCommentRail
+    <WritingCommentRail
       proposals={writingSuggestion.visible}
       activeId={activeProposalId}
       anchorOf={anchorOf}
@@ -1413,9 +1413,9 @@ export function WritingPage() {
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className={cn('ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground', isMobile ? 'h-8' : 'min-h-[44px] sm:min-h-9')}>
-                      <label htmlFor="mentor-auto-comment" className="cursor-pointer">自动批注</label>
+                      <label htmlFor="writing-auto-comment" className="cursor-pointer">自动批注</label>
                       <Switch
-                        id="mentor-auto-comment"
+                        id="writing-auto-comment"
                         checked={writingSuggestion.autoCheck}
                         onCheckedChange={writingSuggestion.setAutoCheck}
                         disabled={!isEditable || isGuest}
@@ -1706,7 +1706,7 @@ export function WritingPage() {
       </div>
       {popover && !isWide && popoverCurrent && createPortal(
         <div
-          id="mentor-comment-popover"
+          id="writing-comment-popover"
           ref={popoverRef}
           role="dialog"
           aria-modal="false"
@@ -1759,7 +1759,7 @@ export function WritingPage() {
               </button>
             </div>
           </div>
-          <MentorCommentCard
+          <WritingCommentCard
             proposal={popoverCurrent}
             active={false}
             locatable={anchorOf(popoverCurrent).locatable}

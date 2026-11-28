@@ -6,9 +6,9 @@ import { cn } from '@/lib/utils'
 import type { AgentChangeProposal } from '@/services/agent-api'
 import type { AnchorLocation } from '@/lib/latex/proposal-anchor'
 import type { SuggestionNotice } from '@/hooks/use-writing-suggestion'
-import { MentorCommentCard } from './mentor-comment-card'
+import { WritingCommentCard } from './writing-comment-card'
 
-export interface MentorCommentRailProps {
+export interface WritingCommentRailProps {
   proposals: AgentChangeProposal[]
   activeId: string | null
   anchorOf: (proposal: AgentChangeProposal) => AnchorLocation
@@ -27,10 +27,10 @@ export interface MentorCommentRailProps {
 }
 
 /** 写作批注栏：桌面右栏 / 窄屏抽屉 / 移动 Sheet 共用同一份内容。 */
-export function MentorCommentRail({
+export function WritingCommentRail({
   proposals, activeId, anchorOf, notice, checking, isLoading, isError, onRetry,
   onActivate, onApply, onReject, onUndo, onRecheck, onClose, className,
-}: MentorCommentRailProps) {
+}: WritingCommentRailProps) {
   const pending = proposals
     .filter((proposal) => proposal.status === 'pending')
     .sort((a, b) => {
@@ -116,7 +116,7 @@ export function MentorCommentRail({
           <section key={section}>
             <h3 className="bg-muted/20 px-3 py-1 text-[10px] text-muted-foreground">{section}</h3>
             {items.map((proposal) => (
-              <MentorCommentCard
+              <WritingCommentCard
                 key={proposal.id}
                 proposal={proposal}
                 active={activeId === proposal.id}
@@ -135,7 +135,7 @@ export function MentorCommentRail({
           <section>
             <h3 className="bg-muted/20 px-3 py-1 text-[10px] text-muted-foreground">已处理</h3>
             {processed.map((proposal) => (
-              <MentorCommentCard
+              <WritingCommentCard
                 key={proposal.id}
                 proposal={proposal}
                 active={activeId === proposal.id}

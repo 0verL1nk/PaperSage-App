@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { MentorCommentRail } from './mentor-comment-rail'
+import { WritingCommentRail } from './writing-comment-rail'
 import type { AgentChangeProposal } from '@/services/agent-api'
 
 const base: AgentChangeProposal = {
@@ -31,10 +31,10 @@ function railProps(proposals: AgentChangeProposal[]) {
   }
 }
 
-describe('MentorCommentRail', () => {
+describe('WritingCommentRail', () => {
   it('groups pending comments by section and shows processed separately', () => {
     render(
-      <MentorCommentRail
+      <WritingCommentRail
         {...railProps([
           base,
           { ...base, id: 'b', sectionPath: '绪论 / 研究方法', reason: '方法部分需要补采样范围。' },
@@ -52,14 +52,14 @@ describe('MentorCommentRail', () => {
 
   it('activates a comment when its body is clicked', () => {
     const props = railProps([base])
-    render(<MentorCommentRail {...props} />)
+    render(<WritingCommentRail {...props} />)
     fireEvent.click(screen.getByRole('button', { name: /定位到这条批注/ }))
     expect(props.onActivate).toHaveBeenCalledWith('a')
   })
 
   it('shows the empty state and closes from the header', () => {
     const props = railProps([])
-    render(<MentorCommentRail {...props} />)
+    render(<WritingCommentRail {...props} />)
     expect(screen.getByText('还没有写作批注')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '收起写作批注' }))
     expect(props.onClose).toHaveBeenCalled()

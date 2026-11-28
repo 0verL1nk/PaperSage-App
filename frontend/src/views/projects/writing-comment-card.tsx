@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { friendlyErrorMessage } from '@/services/errors'
 import type { AgentChangeProposal } from '@/services/agent-api'
 import {
   BasisDetails,
@@ -14,13 +15,13 @@ import {
 import { proposalBasis } from './suggestion-display'
 
 const REJECT_REASONS = [
-  { code: 'too_vague', label: '太泛' },
+  { code: 'too_vague', label: '不够具体' },
   { code: 'out_of_context', label: '不符合语境' },
   { code: 'no_change_needed', label: '无需修改' },
   { code: 'other', label: '其他' },
 ] as const
 
-export interface MentorCommentCardProps {
+export interface WritingCommentCardProps {
   proposal: AgentChangeProposal
   active: boolean
   locatable: boolean
@@ -32,9 +33,9 @@ export interface MentorCommentCardProps {
 }
 
 /** 写作批注卡：首屏只留「类型 + 评语 + 查看修改 + 依据摘要 + 采纳/忽略」。 */
-export function MentorCommentCard({
+export function WritingCommentCard({
   proposal, active, locatable, onActivate, onApply, onReject, onUndo, onRecheck,
-}: MentorCommentCardProps) {
+}: WritingCommentCardProps) {
   const [busy, setBusy] = useState(false)
   const [reasonExpanded, setReasonExpanded] = useState(false)
   const [showDiff, setShowDiff] = useState(false)
@@ -54,7 +55,7 @@ export function MentorCommentCard({
     try {
       await action()
     } catch (err) {
-      setError(err instanceof Error ? err.message : '操作失败，请稍后再试。')
+      setError(friendlyErrorMessage(err))
     } finally {
       setBusy(false)
     }
