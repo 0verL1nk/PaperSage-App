@@ -64,7 +64,7 @@ export interface ProposalNormRef {
 
 /** 三源依据：evidence（材料原文）/norm（已采用规范）/plan（已采用章节计划缺口）。 */
 export interface ProposalBasis {
-  type: 'evidence' | 'norm' | 'plan'
+  type: 'evidence' | 'norm' | 'plan' | 'paragraph'
   stance: 'supports' | 'uncertain'
   note?: string
   evidenceId?: string

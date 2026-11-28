@@ -343,7 +343,7 @@ function NormsLibrary() {
                         <div className="min-w-0">
                           <p className="text-sm font-medium leading-5">{entry.title}</p>
                           <p className="mt-1 text-xs text-muted-foreground">
-                            {entry.packName} · {entry.code} · {entry.category}
+                            {entry.packName} · {entry.category}
                           </p>
                         </div>
                         <Badge variant={entry.binding === 'must' ? 'default' : 'outline'} className="font-normal">
@@ -452,7 +452,7 @@ function EntryDetailSheet({
         ) : entry ? (
           <>
             <p className="text-xs text-muted-foreground">
-              {entry.packName} · {entry.code} · 当前 v{entry.version} · {entry.category} · {bindingLabel(entry.binding)}
+              {entry.packName} · {entry.category} · {bindingLabel(entry.binding)}
             </p>
             <p className="whitespace-pre-wrap text-sm leading-6">{entry.ruleText}</p>
             {entry.rationale && <p className="text-xs leading-5 text-muted-foreground">为什么：{entry.rationale}</p>}

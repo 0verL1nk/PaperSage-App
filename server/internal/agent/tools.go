@@ -587,7 +587,7 @@ func newProposeEditTool(db *gorm.DB, stg storage.Storage, provider norms.Provide
 
 	description := "提出对某个 LaTeX 源文件的修改建议（不直接改稿，用户确认后才应用）。用户提出任何改稿请求（包括“给个建议”“帮我改”“润色这段”）都必须调用本工具，不要用回复里的代码块代替建议卡。需给出目标文件路径、要替换的原文片段、替换后的新文与理由。old_text 必须与文件当前内容逐字一致，否则会被拒绝——不确定时先 read_latex_file。"
 	if strict != nil {
-		description = "对当前焦点段落提出一条可应用的修改建议（不直接改稿）。必须给出：逐字取自焦点段落的 old_text、替换后的 new_text、具体理由、suggestion_kind、confidence=high、以及至少一条真实依据 basis（材料原文 evidence / 已采用规范 norm / 已采用章节计划缺口 plan）。涉及事实、背景、方法、对比的改动先用 search_evidence 检索并引用 evidence_id；段落确实触及规范时才引用 norm；不得为了“有依据”硬挂规范。禁止纯同义词替换、禁止删除 \\cite/\\ref/\\label 或公式、禁止泛泛点评。本段没有值得改的问题时调用 skip_suggestion，不要硬凑建议。"
+		description = "对当前焦点段落提出一条可应用的修改建议（不直接改稿）。必须给出：逐字取自焦点段落的 old_text、替换后的 new_text、具体理由、suggestion_kind、confidence=high、以及至少一条真实依据 basis（材料原文 evidence / 已采用规范 norm / 已采用章节计划缺口 plan / 段落原文 paragraph，quote 需逐字取自本段）。涉及事实、背景、方法、对比的改动先用 search_evidence 检索并引用 evidence_id；段落确实触及规范时才引用 norm；不得为了“有依据”硬挂规范。禁止纯同义词替换、禁止删除 \\cite/\\ref/\\label 或公式、禁止泛泛点评。本段没有值得改的问题时调用 skip_suggestion，不要硬凑建议。"
 	}
 	return utils.InferTool(
 		"propose_edit",

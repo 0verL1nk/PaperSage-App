@@ -85,19 +85,32 @@ func TestResolveProposalBasisEvidenceOwnership(t *testing.T) {
 
 	ctx := context.Background()
 	inputs := []proposalBasisInput{{Type: BasisEvidence, EvidenceID: evidence.ID.String(), Stance: StanceSupports}}
-	basis, err := resolveProposalBasis(ctx, db, norms.Unavailable{}, pid, runID, inputs, nil)
+	basis, err := resolveProposalBasis(ctx, db, norms.Unavailable{}, pid, runID, inputs, nil, "")
 	require.NoError(t, err)
 	require.Len(t, basis, 1)
 	assert.Equal(t, "文献A", basis[0].SourceName)
 	assert.Equal(t, quote, basis[0].Quote)
 
 	// 跨 Run 的 evidence_id 不可冒用
-	_, err = resolveProposalBasis(ctx, db, norms.Unavailable{}, pid, otherRun, inputs, nil)
+	_, err = resolveProposalBasis(ctx, db, norms.Unavailable{}, pid, otherRun, inputs, nil, "")
 	assert.Error(t, err)
 
 	// 没有已采用计划时不能引用 plan 依据
 	_, err = resolveProposalBasis(ctx, db, norms.Unavailable{}, pid, runID, []proposalBasisInput{
 		{Type: BasisPlan, SectionID: "ch1", Gap: "缺口", Stance: StanceSupports},
-	}, nil)
+	}, nil, "")
+	assert.Error(t, err)
+
+	// paragraph 依据必须逐字出现在焦点段落里：段内自证的问题（如数据自相矛盾）不需要外部材料
+	focus := "调查了 120 名学生，其中 130 名学生完成了问卷。"
+	pbasis, err := resolveProposalBasis(ctx, db, norms.Unavailable{}, pid, runID, []proposalBasisInput{
+		{Type: BasisParagraph, Quote: "130 名学生完成了问卷", Stance: StanceSupports},
+	}, nil, focus)
+	require.NoError(t, err)
+	require.Len(t, pbasis, 1)
+	assert.Equal(t, "130 名学生完成了问卷", pbasis[0].Quote)
+	_, err = resolveProposalBasis(ctx, db, norms.Unavailable{}, pid, runID, []proposalBasisInput{
+		{Type: BasisParagraph, Quote: "本段没有的句子", Stance: StanceSupports},
+	}, nil, focus)
 	assert.Error(t, err)
 }
