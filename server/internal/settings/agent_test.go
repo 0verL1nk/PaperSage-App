@@ -155,7 +155,7 @@ func TestAgentTestEndpointRejectsPrivateBaseURL(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
-	assert.Contains(t, string(raw), "private or loopback")
+	assert.Contains(t, string(raw), "不能指向本机或内网")
 }
 
 func TestAgentTestEndpointRequiresAuth(t *testing.T) {
