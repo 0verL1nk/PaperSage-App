@@ -48,3 +48,5 @@ make build-server  # 构建前端并打包为 Go 二进制
 ## 验证
 
 按改动范围运行对应命令。`make check` 和 `make test` 的实际目标定义在根 `Makefile`；E2E 用 `cd frontend && pnpm test:e2e`，需按 E2E 文档准备后端和依赖服务。不要将类型检查当成功能测试。
+
+缺陷修复类 PR 必须在描述的「## 防复发」章节写明本次新增的 Lint / 静态检查 / 回归测试；确实不适合静态化的，写「不适用」并说明原因（CI `pr-guard` 会校验该章节）。
