@@ -1,7 +1,7 @@
 name: Quality
 
-# 开源工程规范门禁：PR 标题、防复发章节、文档断链、依赖许可证。
-# 四个 job 都远短于 E2E 的 7 分钟关键路径，并行跑不会拉长 PR 总时长，
+# 开源工程规范门禁：PR 标题、防复发章节、公开仓边界、文档断链、依赖许可证。
+# 六个 job 都远短于 E2E 的 7 分钟关键路径，并行跑不会拉长 PR 总时长，
 # 因此不做 paths 过滤——过滤本身还要额外引一个 paths-filter action。
 on:
   pull_request:
@@ -58,6 +58,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/check-pr-guard.sh
+
+  boundary:
+    name: boundary
+    # 只对公开仓本体运行。fork PR 与 Dependabot PR 按 GitHub 规则拿不到 secrets，
+    # 跑了只会因缺少 PRIVATE_DENYLIST 永久红，所以在 job 级跳过；同仓 PR / push 不做豁免。
+    if: >-
+      github.repository == '0verL1nk/PaperSage-App' &&
+      (github.event_name != 'pull_request' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      # 需要完整工作树：git ls-files / git grep 扫描全部被跟踪文件，不能用 sparse-checkout。
+      - name: Self-test boundary script
+        run: bash scripts/test-check-public-boundary.sh
+      - name: Check public repo boundary
+        env:
+          # 敏感词表只从 secret 读，绝不写进仓库；未配置时 --require-denylist 直接失败。
+          PRIVATE_DENYLIST: ${{ secrets.PRIVATE_DENYLIST }}
+        run: bash scripts/check-public-boundary.sh --require-denylist
 
   release-checks:
     name: release-checks
