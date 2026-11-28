@@ -20,11 +20,14 @@ fi
 
 body="$(jq -r '.pull_request.body // ""' "$event_file")"
 
-grep -qE '^##[[:space:]]*防复发' <<<"$body" ||
+# 只认准确的二级标题「## 防复发」，允许尾随空格与 Markdown 闭合井号（如「## 防复发 ##」）。
+# 不能写成前缀匹配：那会把「## 防复发说明」也算作已填写。
+heading_re='^##[[:space:]]+防复发([[:space:]]+#+)?[[:space:]]*$'
+grep -qE "$heading_re" <<<"$body" ||
 	fail "PR 描述缺少「## 防复发」章节：请按 .github/PULL_REQUEST_TEMPLATE.md 补上——写明本次新增了哪条 Lint / 静态检查 / 回归测试；不适合静态化的写「不适用」并说明原因。"
 
 # 取标题行到下一个二级标题之间的正文。
-section="$(awk '/^##[[:space:]]*防复发/ { inside = 1; next } inside && /^##[[:space:]]/ { exit } inside { print }' <<<"$body")"
+section="$(awk -v re="$heading_re" '$0 ~ re { inside = 1; next } inside && /^##[[:space:]]/ { exit } inside { print }' <<<"$body")"
 
 # 去掉 HTML 注释（含模板里的多行提示）、行首列表符号和所有空白后统计可见字符。
 visible="$(printf '%s' "$section" | jq -Rrs '

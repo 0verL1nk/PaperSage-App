@@ -65,6 +65,11 @@ write_event '## 防复发
 无'
 expect_fail "只写「无」不讲原因"
 
+write_event '## 防复发说明
+
+新增了回归测试。'
+expect_fail "「## 防复发说明」不是指定标题"
+
 write_event '## 防复发
 
 不适用：本次只改 CI 配置，没有可静态化的业务规则。
@@ -73,6 +78,11 @@ write_event '## 防复发
 
 - [x] 跑过检查'
 FAKE_BEHIND=0 expect_pass "填写了原因（后面还有下一个章节）"
+
+write_event '## 防复发 ##
+
+新增了回归测试。'
+FAKE_BEHIND=0 expect_pass "二级标题带 Markdown 闭合井号"
 
 write_event '## 防复发
 
