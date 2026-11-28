@@ -18,14 +18,14 @@ CREATE TABLE `agent_runs` (
   `model_provider` varchar(64) NOT NULL DEFAULT '',
   `model_name` varchar(128) NOT NULL DEFAULT '',
   `prompt_version` varchar(32) NOT NULL DEFAULT '',
-  -- chat：用户对话；auto/manual：写作过程中的动态建议 Run（隐藏会话）。
+-- chat：用户对话；auto/manual：写作过程中的动态建议 Run（隐藏会话）。
   `trigger` varchar(20) NOT NULL DEFAULT 'chat',
   -- 建议 Run 的焦点快照（文件/章节/段落/选区与段落 hash），重试可复用。
   `focus_json` json DEFAULT NULL,
+  -- 发起 Run 的产品入口（chat / cross_chapter_review）：由入口显式传值，
+  -- 不从用户输入猜测；模型调用计量见 ai_model_calls。
+  `feature_kind` varchar(32) NOT NULL DEFAULT 'chat',
   `temperature` decimal(4,2) DEFAULT NULL,
-  `input_tokens` int NOT NULL DEFAULT '0',
-  `output_tokens` int NOT NULL DEFAULT '0',
-  `latency_ms` bigint NOT NULL DEFAULT '0',
   `last_sequence` bigint NOT NULL DEFAULT '0',
   `error_json` json DEFAULT NULL,
   `started_at` datetime(6) DEFAULT NULL,
