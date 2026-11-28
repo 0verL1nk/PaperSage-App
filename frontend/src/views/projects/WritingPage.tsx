@@ -8,8 +8,13 @@ import { useSaveWritingState, useWritingState } from '@/services/writing-state-a
 import {
   Play, Download, Sparkles, Loader2, Square, History, RefreshCw,
   Plus, Upload, Files, Monitor, ZoomIn, ZoomOut, Maximize, AlertCircle,
+<<<<<<< HEAD
   Check, Cloud, CloudUpload, FolderPlus, FolderSync, AlertTriangle,
   HardDrive, X, MessageSquare, ChevronLeft, ChevronRight, Crosshair, Wand2,
+=======
+  Check, Copy, Cloud, CloudUpload, FolderPlus, FolderSync, AlertTriangle,
+  HardDrive, ExternalLink, X, Table2,
+>>>>>>> 8f7a541 (feat(writing): 实验数据对话框与有据分析面板接入写作页)
 } from 'lucide-react'
 import { getSynctexNavigation, type PdfLocation } from '@/lib/synctex/synctex-index'
 import {
@@ -77,6 +82,7 @@ import { LatexEnvironmentSetup } from '@/components/domain/latex-environment-set
 import { FolderSyncDialog } from '@/components/domain/folder-sync-dialog'
 import { classifyCompileFailure, compileFailureMessage, isLatexAuxiliaryFile } from '@/lib/latex/compile-error'
 import { createLatexFile, deleteLatexFile, fetchLatexFileBytes, fetchLatexFileContent, saveLatexFile, uploadLatexFile } from '@/services/latex-api'
+import { ExperimentTableDialog } from './experiment-table-dialog'
 import { cancelProjectCompile, retryBrowserUpload, startCompile } from '@/lib/compile-manager'
 import { isCompileActive, useCompileStore, type ProjectCompileState } from '@/store/compile-store'
 import {
@@ -305,8 +311,9 @@ export function WritingPage() {
   const [editorContent, setEditorContent] = useState('')
   const [isLatexSetupOpen, setIsLatexSetupOpen] = useState(false)
   const [isFolderSyncOpen, setIsFolderSyncOpen] = useState(false)
-  const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
+const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const [versionSaveFailed, setVersionSaveFailed] = useState(false)
+  const [isExperimentOpen, setIsExperimentOpen] = useState(false)
   const handleCompileRef = useRef<((rootFile?: string) => void) | null>(null)
 
   // Refs
@@ -882,6 +889,38 @@ export function WritingPage() {
     // 只有用户开启自动批注时才会真正排延迟检查。
     writingSuggestion.notifyActivity()
   }
+
+  // 实验表格/分析插入：优先走 Monaco 编辑栈（保留 Ctrl+Z）；移动端编辑器
+  // 未挂载时退回同一自动保存路径，不新增第二条写盘链路。
+  const handleInsertExperiment = useCallback((text: string) => {
+    const snippet = `\n\n${text}\n\n`
+    const editor = editorRef.current
+    try {
+      const model = editor?.getModel()
+      const position = editor?.getPosition()
+      if (editor && model && position) {
+        editor.executeEdits('experiment-table', [{
+          range: {
+            startLineNumber: position.lineNumber, startColumn: position.column,
+            endLineNumber: position.lineNumber, endColumn: position.column,
+          },
+          text: snippet,
+          forceMoveMarkers: true,
+        }])
+        editor.pushUndoStop()
+        editor.focus()
+      } else {
+        const next = `${autoSave.getContent()}${snippet}`
+        setEditorContent(next)
+        autoSave.onChange(next)
+      }
+    } catch {
+      const next = `${autoSave.getContent()}${snippet}`
+      setEditorContent(next)
+      autoSave.onChange(next)
+    }
+    toast.success('已插入当前文件', { description: '插入后可继续编辑，Ctrl+Z 可撤销。' })
+  }, [autoSave])
 
   const handleSelectFile = useCallback((filePath: string) => {
     // 手动切文件时取消尚未完成的报错跳行，避免稍后把用户强行拉回别的文件。
@@ -1616,6 +1655,17 @@ export function WritingPage() {
       <Button
         variant="ghost"
         size="icon-sm"
+        aria-label="实验数据表格与分析"
+        title="从实验数据生成 booktabs 表格与分析草稿"
+        className="rounded-md text-muted-foreground hover:text-foreground"
+        onClick={() => setIsExperimentOpen(true)}
+        disabled={!isEditable}
+      >
+        <Table2 size={14} />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
         aria-label="初始化浏览器 LaTeX 环境"
         title="初始化浏览器 LaTeX 环境"
         className="rounded-md text-muted-foreground hover:text-foreground"
@@ -1964,7 +2014,7 @@ export function WritingPage() {
                   <Editor
                     height="100%" language={getLanguageByExt(activeFilePath)} theme={editorDark ? 'vs-dark' : 'vs'}
                     value={editorContent} onChange={handleEditorChange}
-                    onMount={(editor) => {
+onMount={(editor) => {
                       editorRef.current = editor
                       decorationsRef.current = editor.createDecorationsCollection([])
                       // 手机端切页签会重挂编辑器；通知装饰 effect 重新落锚点。
@@ -2464,6 +2514,15 @@ export function WritingPage() {
         document.body,
       )}
       <LatexEnvironmentSetup open={isLatexSetupOpen} onOpenChange={setIsLatexSetupOpen} disabled={isCompiling} />
+      <ExperimentTableDialog
+        open={isExperimentOpen}
+        onOpenChange={setIsExperimentOpen}
+        projectId={projectId}
+        activeFilePath={activeFilePath}
+        canInsert={Boolean(activeFilePath && isEditable)}
+        onInsert={handleInsertExperiment}
+        onBeforeGenerate={() => autoSave.saveNow()}
+      />
       {isFolderSyncOpen && (
         <FolderSyncDialog
           open
