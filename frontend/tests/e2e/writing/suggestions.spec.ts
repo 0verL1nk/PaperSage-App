@@ -264,7 +264,7 @@ test('桌面 1280：折叠后点底栏计数或正文锚点都能重新打开批
   await expect(page.getByText(PROPOSAL.reason)).toBeVisible()
 })
 
-test('移动 320：键盘打开浮层后焦点进入并可 Tab 循环，触控目标不小于 44px', async ({ page }) => {
+test('移动 320：批注分栏键盘可达，行内锚点浮层焦点循环且触控不小于 44px', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 320, height: 640 })
   const longReason = '这一段需要交代研究问题如何从材料中导出，并说明为什么现有文献不足以支撑当前论断，同时补充数据来源与采样范围；还需要说明该段与章节计划中研究目标的对应关系。'
@@ -273,9 +273,22 @@ test('移动 320：键盘打开浮层后焦点进入并可 Tab 循环，触控�
   await page.goto(WRITING_URL)
   await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 30_000 })
 
-  const count = page.getByRole('button', { name: /批注\s*1/ })
-  await count.focus()
+  // 底部「批注」分栏键盘可达，且触控高度不小于 44px。
+  const commentsTab = page.getByTestId('writing-pane-comments')
+  await commentsTab.focus()
   await page.keyboard.press('Enter')
+  await expect(commentsTab).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByText('1 条待处理')).toBeVisible()
+  const tabBox = await commentsTab.boundingBox()
+  expect(tabBox).not.toBeNull()
+  expect(tabBox!.height).toBeGreaterThanOrEqual(44)
+
+  // 回到编辑，点正文锚点打开浮层。
+  await page.getByTestId('writing-pane-editor').click()
+  await expect(page.locator('.monaco-editor').first()).toBeVisible()
+  const editorBox = await page.locator('.monaco-editor').first().boundingBox()
+  expect(editorBox).not.toBeNull()
+  await page.mouse.click(editorBox!.x + 80, editorBox!.y + 32)
   const dialog = page.getByRole('dialog', { name: '写作批注' })
   await expect(dialog).toBeVisible()
   await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('#mentor-comment-popover')))).toBe(true)
