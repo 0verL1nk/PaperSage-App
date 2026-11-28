@@ -24,13 +24,10 @@ function isTransportFailure(error: unknown): boolean {
 }
 
 function unreachableDescription(): string {
-  const baseUrl =
-    getOptionalApiBaseUrl() ||
-    (typeof window !== 'undefined' ? window.location.origin : '当前地址')
-  const hint = isDesktop()
-    ? '请检查网络连接；若持续失败，请在 设置 → 关于 中确认 API 地址。'
+  // 不展示内部 API 域名：用户只需要知道「连不上、怎么办」。
+  return isDesktop()
+    ? '请检查网络连接；若持续失败，请在 设置 → 关于 中确认服务地址。'
     : '请检查网络连接后重试。'
-  return `无法访问 ${baseUrl}，${hint}`
 }
 
 export type ApiRequestConfig<TData = unknown> = AxiosRequestConfig<TData> & {

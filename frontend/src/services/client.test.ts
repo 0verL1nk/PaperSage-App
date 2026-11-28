@@ -47,8 +47,8 @@ describe('unreachable API errors', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0][0]).toBe('无法连接到服务器')
     expect(calls[0][1]?.id).toBe('api-unreachable')
-    expect(calls[0][1]?.description).toContain('无法访问')
     expect(calls[0][1]?.description).toContain('请检查网络')
+    expect(calls[0][1]?.description).not.toContain('http')
   })
 
   it('reuses the same toast id on repeated failures so outage retries do not stack', async () => {

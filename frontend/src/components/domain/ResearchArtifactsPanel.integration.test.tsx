@@ -13,6 +13,15 @@ import { ResearchArtifactsPanel } from './ResearchArtifactsPanel'
 
 // client.ts → lib/desktop.ts 会 import Wails runtime；jsdom 里保持惰性。
 vi.mock('@wailsio/runtime', () => ({ Call: { ByName: vi.fn() }, Events: { On: vi.fn() } }))
+// services 链路会带进 react-pdf/pdfjs，jsdom 没有 DOMMatrix（同 PreparePage.test）。
+vi.mock('react-pdf', () => ({
+  pdfjs: {
+    getDocument: vi.fn(),
+    GlobalWorkerOptions: {},
+    PDFDataRangeTransport: class PDFDataRangeTransport {},
+    version: '5.4.296',
+  },
+}))
 
 const artifact: ResearchArtifact = {
   id: 'a1', projectId: 'p1', kind: 'chapter_plan', state: 'active',
@@ -60,7 +69,7 @@ describe('ResearchArtifactsPanel 失败提示不重复', () => {
     )
 
     fireEvent.click(await screen.findByText('章节计划（1 节）'))
-    fireEvent.click(screen.getByRole('button', { name: '拒绝' }))
+    fireEvent.click(screen.getByRole('button', { name: '忽略' }))
 
     await waitFor(() => {
       expect(view.container.querySelectorAll('[data-sonner-toast]')).toHaveLength(1)
@@ -69,7 +78,7 @@ describe('ResearchArtifactsPanel 失败提示不重复', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     const toasts = view.container.querySelectorAll('[data-sonner-toast]')
     expect(toasts).toHaveLength(1)
-    expect(toasts[0].textContent).toContain('拒绝失败')
+    expect(toasts[0].textContent).toContain('忽略失败')
     expect(toasts[0].textContent).not.toContain('无法连接到服务器')
   })
 })
