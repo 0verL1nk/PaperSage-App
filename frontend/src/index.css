@@ -87,6 +87,14 @@
   --sidebar-ring: oklch(0.734 0.106 70);
   --shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.10);
   --shadow-strong: 0 24px 60px -32px rgba(15, 23, 42, 0.28);
+
+  /* 手机端布局硬预算的唯一真源。根字号是 15px，rem 类会漂移（HELE-54），一律写 px。 */
+  --mobile-topbar: 48px;
+  --mobile-stage-nav: 44px;
+  --mobile-pane-bar: 52px;
+  --mobile-edit-hint: 24px;
+  --mobile-page-x: 16px;
+  --mobile-card-gap: 12px;
 }
 
 * {
@@ -481,6 +489,11 @@ html.desktop-client body {
   &::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* 手机端底部栏：背景延伸进 iOS Home Indicator 安全区（需 viewport-fit=cover）。 */
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 /* 独立滚动的窄栏需要让用户看见「下面还有内容」（如写作准备页左栏）。 */

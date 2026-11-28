@@ -113,7 +113,10 @@ export function DataTable({ data, actions, totalCount, onClearFilters, onRowSele
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground">
                   {totalCount === 0 ? (
-                    <span>还没有资料，点击右上角「上传」添加 {ACCEPTED_FORMATS_LABEL} 文件。</span>
+                    // 表格比手机视口宽：sticky 让空态文案钉在可见区域左缘，不被裁掉。
+                    <span className="sticky left-0 block w-[min(calc(100vw-2rem),100%)] whitespace-normal leading-6">
+                      还没有资料，点击右上角「上传」添加 {ACCEPTED_FORMATS_LABEL} 文件。
+                    </span>
                   ) : (
                     <div className="flex flex-col items-center gap-1.5">
                       <span>没有匹配的结果</span>
@@ -132,7 +135,7 @@ export function DataTable({ data, actions, totalCount, onClearFilters, onRowSele
       {/* Pagination */}
       <div className="flex items-center justify-between px-4 py-3 border-t border-border/30">
         <span className="text-[11px] text-muted-foreground">
-          {table.getFilteredRowModel().rows.length} 篇文档
+          {table.getFilteredRowModel().rows.length} 份资料
         </span>
         <div className="flex items-center gap-1.5">
           <Button

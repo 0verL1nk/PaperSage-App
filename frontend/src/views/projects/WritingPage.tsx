@@ -89,6 +89,10 @@ function toPdfFile(source: PdfRangeSource | { data: Uint8Array }) {
   return source as Parameters<typeof Document>[0]['file']
 }
 import { WritingFileTree, type FileTreeHandle } from './writing-file-tree'
+import { WritingPaneBar, type WritingPane } from './writing-pane-bar'
+import { useIsMobile, useIsWide } from '@/hooks/use-compact-layout'
+import { WorkspaceTopBarAction, WorkspaceTopBarMenu } from '@/views/layout/workspace-chrome'
+import { useWorkspaceChrome } from '@/views/layout/workspace-chrome-context'
 
 pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`
 import 'react-pdf/dist/Page/AnnotationLayer.css'
@@ -194,8 +198,9 @@ export function WritingPage() {
   useEffect(() => {
     window.localStorage.setItem('papersage.writing-tab', activeTab)
   }, [activeTab])
-  // 大屏（≥1280）四栏；窄屏批注走抽屉/Sheet，不挤压编辑区。
-  const [isWide, setIsWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1280)
+  // 大屏（≥1280）四栏；手机（<1024）底部五分栏；中间档批注走浮层，不挤压编辑区。
+  const isMobile = useIsMobile()
+  const isWide = useIsWide()
   // 面板布局持久化：库 v4 移除了 autoSaveId，用 defaultLayout + onLayoutChanged 等价实现。
   // 四栏与三栏布局项数不同，分开存储，避免旧布局错位。
   const [savedLayout] = useState<Resizable.Layout | null>(() => {
@@ -207,8 +212,7 @@ export function WritingPage() {
       return null
     }
   })
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
-  const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor')
+  const [mobileView, setMobileView] = useState<WritingPane>('editor')
   const [popover, setPopover] = useState<{ proposalId: string; x: number; y: number } | null>(null)
   const [commentsOpen, setCommentsOpen] = useState(false)
   const autoLayoutAppliedRef = useRef<string | null>(null)
@@ -223,7 +227,6 @@ export function WritingPage() {
   const [numPages, setNumPages] = useState(0)
   const [displayScale, setDisplayScale] = useState(0.9)
   const [renderScale, setRenderScale] = useState(0.9)
-  const [isMobile, setIsMobile] = useState(false)
   const [editorContent, setEditorContent] = useState('')
   const [isLatexSetupOpen, setIsLatexSetupOpen] = useState(false)
   const [isFolderSyncOpen, setIsFolderSyncOpen] = useState(false)
@@ -234,7 +237,6 @@ export function WritingPage() {
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null)
   const decorationsRef = useRef<MonacoEditor.IEditorDecorationsCollection | null>(null)
   const cursorOffsetRef = useRef(0)
-  const mobileSidebarRef = useRef<HTMLDivElement>(null)
   const previewContainerRef = useRef<HTMLDivElement>(null)
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const renderDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -253,6 +255,7 @@ export function WritingPage() {
     return () => mq.removeEventListener('change', on)
   }, [theme])
   const { confirm, ConfirmDialog: DeleteConfirmDialog } = useConfirmDialog()
+  const { closeOverflow } = useWorkspaceChrome()
 
   // Data hooks
   const { data: files = [], error: filesError, refetch: refetchFiles } = useLatexFiles(projectId)
@@ -314,12 +317,17 @@ export function WritingPage() {
       setCommentsOpen(true)
       return
     }
+    // 手机端批注是底部栏的一个面板，不再用覆盖式浮层。
+    if (isMobile) {
+      setMobileView('comments')
+      return
+    }
     const pending = writingSuggestion.visible.filter(
       (item) => item.status === 'pending' && item.filePath === activeFilePathRef.current,
     )
     const target = pending.find((item) => item.id === activeProposalId) ?? pending[0]
     if (target) openPopover(target.id)
-  }, [activeProposalId, isWide, openPopover, writingSuggestion.visible])
+  }, [activeProposalId, isMobile, isWide, openPopover, writingSuggestion.visible])
   const closeComments = useCallback(() => {
     if (isWide) setCommentsOpen(false)
   }, [isWide])
@@ -570,66 +578,6 @@ export function WritingPage() {
     }
   }, [files, autoSave])
 
-  // 响应式：<1024 移动 Sheet；1024–1279 批注抽屉；≥1280 四栏。
-  useEffect(() => {
-    const check = () => {
-      setIsMobile(window.innerWidth < 1024)
-      setIsWide(window.innerWidth >= 1280)
-    }
-    check()
-    window.addEventListener('resize', check)
-    return () => window.removeEventListener('resize', check)
-  }, [])
-
-  // Mobile sidebar overlay: move focus in, keep Tab inside, close on Escape,
-  // and return focus to the tab button that opened it.
-  useEffect(() => {
-    if (!isMobile || !mobileSidebarOpen) return
-    const panel = mobileSidebarRef.current
-    if (!panel) return
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const focusable = () => Array.from(panel.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ))
-    focusable()[0]?.focus()
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        // 内联重命名/新建表单自己消费 Escape；这里不能再把整个侧栏关掉。
-        const target = event.target as HTMLElement | null
-        const editable = target?.closest('input, textarea, select, [contenteditable="true"]')
-        if (editable) return
-        event.preventDefault()
-        setMobileSidebarOpen(false)
-        return
-      }
-      if (event.key !== 'Tab') return
-      const items = focusable()
-      if (items.length === 0) return
-      const first = items[0]
-      const last = items[items.length - 1]
-      const active = document.activeElement
-      const wrap = event.shiftKey
-        ? active === first || active === panel
-        : active === last || active === panel
-      if (wrap) {
-        event.preventDefault()
-        ;(event.shiftKey ? last : first).focus()
-      }
-    }
-    // aria-modal：焦点被点到左侧活动栏时拉回面板，避免 Escape/Tab 失效。
-    const handleFocusIn = (event: FocusEvent) => {
-      if (panel.contains(event.target as Node)) return
-      focusable()[0]?.focus()
-    }
-    panel.addEventListener('keydown', handleKeyDown)
-    document.addEventListener('focusin', handleFocusIn)
-    return () => {
-      panel.removeEventListener('keydown', handleKeyDown)
-      document.removeEventListener('focusin', handleFocusIn)
-      previouslyFocused?.focus()
-    }
-  }, [isMobile, mobileSidebarOpen])
-
   // Sync editor with loaded file content (skip if user has local edits)
   useEffect(() => {
     if (fileContent?.content !== undefined) {
@@ -696,7 +644,7 @@ export function WritingPage() {
     activeFilePathRef.current = filePath
     setActiveFilePath(filePath)
     setEditorContent(autoSave.getContent())
-    if (isMobile) setMobilePane('editor')
+    if (isMobile) setMobileView('editor')
   }, [autoSave, isMobile])
 
   const filesRef = useRef(files)
@@ -937,7 +885,7 @@ export function WritingPage() {
       return
     }
     // 手机端编辑与预览分屏：编译开始后直接停在进度视图，避免用户以为没点上。
-    if (isMobile) setMobilePane('preview')
+    if (isMobile) setMobileView('preview')
   }
 
   handleCompileRef.current = handleCompile
@@ -952,7 +900,7 @@ export function WritingPage() {
     if (isGuest) {
       setCompileHistory([])
       setCompileHistoryTotal(0)
-      setCompileHistoryError('游客模式的编译记录只保留在本次会话中，登录后可查看历史编译')
+      setCompileHistoryError('游客模式的编译记录不会保存，登录后可查看历史编译')
       return
     }
     setIsCompileHistoryLoading(true)
@@ -1086,7 +1034,7 @@ export function WritingPage() {
   const compileRawLog = compileRawLogText(compileError, compileLogs)
 
   // 手机端默认停在「编辑」页，失败卡片在「预览」面板里；不提示的话学生看不到任何变化。
-  const compileFailureVisible = !isMobile || mobilePane === 'preview'
+  const compileFailureVisible = !isMobile || mobileView === 'preview'
   const showCompileFailureBadge = Boolean(compileError) && !isCompiling && !compileFailureVisible
   const notifiedCompileErrorRef = useRef<string | null>(null)
   useEffect(() => {
@@ -1096,7 +1044,7 @@ export function WritingPage() {
     toast.error('编译失败', {
       description: compileFailureText,
       duration: 10_000,
-      action: { label: '查看原因', onClick: () => setMobilePane('preview') },
+      action: { label: '查看原因', onClick: () => setMobileView('preview') },
     })
   }, [compileError, compileFailureText, isCompiling, compileFailureVisible])
 
@@ -1106,8 +1054,7 @@ export function WritingPage() {
         <SelectTrigger
           aria-label="选择 LaTeX 编译器"
           className={cn(
-            'h-7 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:border-border hover:bg-muted/60 focus-visible:border-ring',
-            isMobile ? 'w-[100px]' : 'w-[112px]',
+            'h-7 w-[112px] border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:border-border hover:bg-muted/60 focus-visible:border-ring',
           )}
         >
           <SelectValue>{compilerLabel}</SelectValue>
@@ -1164,7 +1111,7 @@ export function WritingPage() {
         data-testid="compile-button"
         aria-label={isCompiling ? '编译中' : '编译'}
         title={compilerSupported ? '编译当前项目' : '浏览器暂不支持 LuaLaTeX，请切换到 pdfLaTeX 或 XeLaTeX'}
-        className={cn('gap-1.5 px-2.5 text-xs', isMobile ? 'h-11' : 'h-8')}
+        className="h-8 gap-1.5 px-2.5 text-xs"
         onClick={() => void handleCompile()}
         disabled={isCompiling || !compilerSupported}
       >
@@ -1178,7 +1125,7 @@ export function WritingPage() {
           data-testid="cancel-browser-compile"
           aria-label="取消浏览器编译"
           title="停止浏览器引擎并取消编译任务"
-          className={cn('gap-1.5 px-2 text-xs text-muted-foreground hover:text-destructive', isMobile ? 'h-11' : 'h-7')}
+          className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-destructive"
           onClick={() => void cancelProjectCompile(projectId)}
         >
           <Square size={12} className="fill-current" />
@@ -1187,6 +1134,87 @@ export function WritingPage() {
       )}
     </>
   )
+
+  // 手机端顶栏只放「编译」一个主操作；编译器、排版组件等低频项进 ⋯ 面板。
+  const mobileChrome = isMobile ? (
+    <>
+      <WorkspaceTopBarAction>
+        <Button
+          variant="default"
+          size="sm"
+          data-topbar-control
+          data-testid="compile-button"
+          aria-label={isCompiling ? '编译中' : '编译'}
+          title={compilerSupported ? '编译当前项目' : '浏览器暂不支持 LuaLaTeX，请切换到 pdfLaTeX 或 XeLaTeX'}
+          className="relative h-[36px] gap-1 rounded-lg px-2.5 text-xs after:absolute after:-inset-y-1 after:content-['']"
+          onClick={() => void handleCompile()}
+          disabled={isCompiling || !compilerSupported}
+        >
+          {isCompiling ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} className="fill-current" />}
+          <span>{isCompiling ? '编译中' : '编译'}</span>
+        </Button>
+      </WorkspaceTopBarAction>
+      <WorkspaceTopBarMenu>
+        <p className="px-3 pb-1 pt-2 text-[11px] font-semibold text-muted-foreground">编译器</p>
+        {COMPILER_OPTIONS.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            disabled={!option.supported}
+            aria-pressed={compiler === option.value}
+            onClick={() => {
+              setCompiler(option.value)
+              closeOverflow()
+            }}
+            className="flex h-[52px] items-center gap-3 rounded-xl px-3 text-sm disabled:opacity-40"
+          >
+            <span className="flex-1 text-left">{option.label}</span>
+            {!option.supported && <span className="text-xs text-muted-foreground">暂不可用</span>}
+            {compiler === option.value && <Check className="size-4 text-primary" />}
+          </button>
+        ))}
+        <div className="my-1 h-px bg-border/50" />
+        <button
+          type="button"
+          onClick={() => {
+            closeOverflow()
+            setIsLatexSetupOpen(true)
+          }}
+          className="flex h-[52px] items-center gap-3 rounded-xl px-3 text-sm text-muted-foreground"
+        >
+          <HardDrive className="size-4 shrink-0" />
+          <span className="flex-1 text-left">准备排版组件</span>
+        </button>
+        {isDesktop() && (
+          <button
+            type="button"
+            onClick={() => {
+              closeOverflow()
+              void handleExportProject()
+            }}
+            disabled={isExportingProject}
+            className="flex h-[52px] items-center gap-3 rounded-xl px-3 text-sm text-muted-foreground"
+          >
+            <Download className="size-4 shrink-0" />
+            <span className="flex-1 text-left">导出项目</span>
+          </button>
+        )}
+        {isDesktop() && (
+          <button
+            type="button"
+            onClick={() => {
+              closeOverflow()
+              setIsFolderSyncOpen(true)
+            }}
+            className="flex h-[52px] items-center gap-3 rounded-xl px-3 text-sm text-muted-foreground"
+          >
+            <FolderSync className="size-4 shrink-0" />
+            <span className="flex-1 text-left">本地目录同步</span>
+          </button>
+        )}
+      </WorkspaceTopBarMenu>
+    </>
+  ) : null
 
   const sidebarBody = activeTab === 'files' ? (
     <div
@@ -1223,10 +1251,7 @@ export function WritingPage() {
           ref={fileTreeRef}
           files={files}
           activeFilePath={activeFilePath}
-          onSelect={(path) => {
-            handleSelectFile(path)
-            if (isMobile) setMobileSidebarOpen(false)
-          }}
+          onSelect={handleSelectFile}
           onDeleteFile={handleDeleteFile}
           onDeleteFolder={handleDeleteFolder}
           onCreateFile={handleTreeCreateFile}
@@ -1246,70 +1271,14 @@ export function WritingPage() {
 
   return (
     <div className="relative flex h-full w-full bg-background overflow-hidden select-none font-sans">
-      {/* Activity Bar */}
-      <aside className="flex-none w-12 border-r border-border/40 bg-muted/20 flex flex-col items-center py-4 gap-4 z-30">
-        <TabButton testId="writing-tab-files" label="文件侧栏" icon={<Files size={20} />} active={activeTab === 'files'} onClick={() => { setActiveTab('files'); if (isMobile) setMobileSidebarOpen(true); else sidebarPanel.current?.expand() }} />
-        <TabButton testId="writing-tab-ai" label="AI 助手侧栏" icon={<Sparkles size={20} />} active={activeTab === 'ai'} onClick={() => { setActiveTab('ai'); if (isMobile) setMobileSidebarOpen(true); else sidebarPanel.current?.expand() }} />
+      {mobileChrome}
+      {/* Activity Bar：桌面端保留；手机端改用底部五分栏 */}
+      <aside className="hidden flex-none w-12 border-r border-border/40 bg-muted/20 flex-col items-center py-4 gap-4 z-30 lg:flex">
+        <TabButton testId="writing-tab-files" label="文件侧栏" icon={<Files size={20} />} active={activeTab === 'files'} onClick={() => { setActiveTab('files'); sidebarPanel.current?.expand() }} />
+        <TabButton testId="writing-tab-ai" label="AI 助手侧栏" icon={<Sparkles size={20} />} active={activeTab === 'ai'} onClick={() => { setActiveTab('ai'); sidebarPanel.current?.expand() }} />
       </aside>
 
-      {isMobile && mobileSidebarOpen && (
-        <div
-          ref={mobileSidebarRef}
-          role="dialog"
-          aria-modal="true"
-          aria-label={activeTab === 'files' ? '文件侧栏' : 'AI 助手侧栏'}
-          className="absolute inset-y-0 left-12 right-0 z-40 flex flex-col bg-card shadow-xl"
-        >
-          <div className="h-12 flex-none flex items-center justify-between border-b border-border/40 px-4">
-            <span className="text-sm font-semibold">{activeTab === 'files' ? '文件' : 'AI 助手'}</span>
-            <Button variant="ghost" size="icon-sm" className="h-11 w-11" aria-label="关闭侧栏" onClick={() => setMobileSidebarOpen(false)}>
-              <X className="size-4" />
-            </Button>
-          </div>
-          <div className="flex-1 min-h-0 overflow-hidden">{sidebarBody}</div>
-        </div>
-      )}
-
       <div className="flex-1 min-w-0 flex flex-col">
-        {isMobile && (
-          <div className="min-h-11 flex-none flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border/40 bg-muted/10 px-2 py-1">
-            <div role="tablist" aria-label="写作视图" className="flex shrink-0 rounded-lg bg-muted/60 p-0.5">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobilePane === 'editor'}
-                data-testid="writing-pane-editor"
-                onClick={() => setMobilePane('editor')}
-                className={cn('inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors', mobilePane === 'editor' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground')}
-              >
-                编辑
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobilePane === 'preview'}
-                data-testid="writing-pane-preview"
-                onClick={() => setMobilePane('preview')}
-                className={cn('inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors', mobilePane === 'preview' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground')}
-              >
-                预览
-                {isBrowserCompiling && (
-                  <>
-                    <span className="ml-1 inline-block size-2 shrink-0 animate-pulse rounded-full bg-primary" aria-hidden="true" />
-                    <span className="sr-only">（编译中，点此查看进度）</span>
-                  </>
-                )}
-                {showCompileFailureBadge && (
-                  <>
-                    <span className="ml-1 inline-block size-2 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
-                    <span className="sr-only">（编译失败，点此查看原因）</span>
-                  </>
-                )}
-              </button>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">{compileToolbar}</div>
-          </div>
-        )}
         <div className="flex-1 min-h-0">
         <Resizable.Group
           orientation="horizontal"
@@ -1336,13 +1305,23 @@ export function WritingPage() {
           )}
 
           {/* Editor Panel */}
-          {(!isMobile || mobilePane === 'editor') && (
+          {isMobile && (mobileView === 'files' || mobileView === 'ai') && (
+            <Resizable.Panel id="sidebar-pane" defaultSize={100} minSize={25}>
+              <aside className="h-full bg-card flex flex-col overflow-hidden">{sidebarBody}</aside>
+            </Resizable.Panel>
+          )}
+
+          {(!isMobile || mobileView === 'editor') && (
           <Resizable.Panel id="editor" defaultSize={isMobile ? 100 : isWide ? 38 : 42} minSize={25}>
             <section className="h-full flex flex-col min-w-0 bg-background relative select-text border-r">
-              <div className="h-10 border-b border-border/40 flex-none flex items-center justify-between px-4 bg-muted/10">
+              {/* 手机端 24px 轻提示（文件名 + 保存态），不单独占一层工具条 */}
+              <div className={cn(
+                'flex flex-none items-center justify-between border-b border-border/40 bg-muted/10',
+                isMobile ? 'h-[24px] px-3' : 'h-10 px-4',
+              )}>
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="text-[10px] font-bold text-muted-foreground truncate max-w-[200px]">
+                    <span className={cn('truncate text-muted-foreground', isMobile ? 'max-w-[65vw] text-[10px] font-medium' : 'max-w-[200px] text-[10px] font-bold')}>
                       {activeFilePath || '无文件'}
                     </span>
                     <SavingStatus isSaving={saveMutation.isPending} />
@@ -1403,11 +1382,14 @@ export function WritingPage() {
                 )}
               </div>
 
-              <div className="flex min-h-[44px] flex-none flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/40 bg-muted/10 px-2 py-1">
+              <div className={cn(
+                'flex flex-none items-center border-t border-border/40 bg-muted/10',
+                isMobile ? 'h-[40px] gap-1.5 px-2' : 'min-h-[44px] flex-wrap gap-x-2 gap-y-1 px-2 py-1',
+              )}>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="min-h-[44px] gap-1.5 px-2 text-[11px] sm:h-9 sm:min-h-9"
+                  className={cn('gap-1.5 px-2 text-[11px]', isMobile ? 'h-8' : 'min-h-[44px] sm:h-9 sm:min-h-9')}
                   disabled={!isEditable || isGuest || writingSuggestion.checking}
                   onClick={() => {
                     if (isWide) openComments()
@@ -1420,7 +1402,7 @@ export function WritingPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="min-h-[44px] gap-1 px-2 text-[11px] text-muted-foreground sm:h-9 sm:min-h-9"
+                  className={cn('gap-1 px-2 text-[11px] text-muted-foreground', isMobile ? 'h-8' : 'min-h-[44px] sm:h-9 sm:min-h-9')}
                   onClick={openComments}
                 >
                   <MessageSquare size={13} />
@@ -1430,7 +1412,7 @@ export function WritingPage() {
                 <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <span className="ml-auto flex min-h-[44px] items-center gap-1.5 text-[11px] text-muted-foreground sm:min-h-9">
+                    <span className={cn('ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground', isMobile ? 'h-8' : 'min-h-[44px] sm:min-h-9')}>
                       <label htmlFor="mentor-auto-comment" className="cursor-pointer">自动批注</label>
                       <Switch
                         id="mentor-auto-comment"
@@ -1463,7 +1445,13 @@ export function WritingPage() {
           )}
 
           {/* Preview Panel */}
-          {(!isMobile || mobilePane === 'preview') && (
+          {isMobile && mobileView === 'comments' && (
+            <Resizable.Panel id="comments" defaultSize={100} minSize={20}>
+              <aside className="h-full border-border/40">{commentsRail()}</aside>
+            </Resizable.Panel>
+          )}
+
+          {(!isMobile || mobileView === 'preview') && (
           <Resizable.Panel id="preview" defaultSize={isMobile ? 100 : isWide ? 26 : 40} minSize={20}>
             <aside className="h-full border-l border-border/40 bg-muted/20 flex flex-col relative min-w-0">
               <div className="h-10 border-b border-border/40 flex-none flex items-center justify-between px-4 bg-card/50">
@@ -1592,7 +1580,7 @@ export function WritingPage() {
                       variant="outline"
                       size="sm"
                       data-testid="retry-browser-upload"
-                      className={cn('mt-3 gap-2', isMobile ? 'h-11' : 'h-8')}
+                      className={cn('mt-3 gap-2', isMobile ? 'h-[44px]' : 'h-8')}
                       onClick={() => void retryBrowserUpload(projectId)}
                       disabled={isRetryingBrowserUpload}
                     >
@@ -1648,7 +1636,7 @@ export function WritingPage() {
                         variant="outline"
                         size="sm"
                         data-testid="reinit-latex-resources"
-                        className={cn('mt-3 gap-2', isMobile ? 'h-11' : 'h-8')}
+                        className={cn('mt-3 gap-2', isMobile ? 'h-[44px]' : 'h-8')}
                         onClick={() => setIsLatexSetupOpen(true)}
                         disabled={isCompiling}
                       >
@@ -1660,7 +1648,7 @@ export function WritingPage() {
                         variant="outline"
                         size="sm"
                         data-testid="retry-browser-compile"
-                        className={cn('mt-3 gap-2', isMobile ? 'h-11' : 'h-8')}
+                        className={cn('mt-3 gap-2', isMobile ? 'h-[44px]' : 'h-8')}
                         onClick={() => void handleCompile()}
                         disabled={isCompiling}
                       >
@@ -1703,6 +1691,18 @@ export function WritingPage() {
           )}
         </Resizable.Group>
         </div>
+        {isMobile && (
+          <WritingPaneBar
+            value={mobileView}
+            onChange={(pane) => {
+              setMobileView(pane)
+              if (pane === 'files' || pane === 'ai') setActiveTab(pane)
+            }}
+            commentCount={writingSuggestion.pendingCount}
+            compiling={isBrowserCompiling}
+            compileFailed={showCompileFailureBadge}
+          />
+        )}
       </div>
       {popover && !isWide && popoverCurrent && createPortal(
         <div

@@ -262,7 +262,7 @@ test.describe('AI 对话可靠性与体验', () => {
       onCreateRun: (body, attempt) => {
         versions.push(body.expectedThreadVersion)
         if (attempt === 1) {
-          return { status: 409, body: { code: 409, info: '会话已更新', data: { threadVersion: 3 } } }
+          return { status: 409, body: { code: 409, info: '这段对话在另一个页面被修改，请刷新后重试', data: { threadVersion: 3 } } }
         }
         return null
       },
@@ -273,7 +273,7 @@ test.describe('AI 对话可靠性与体验', () => {
     await page.getByPlaceholder('问点什么…').fill('继续')
     await page.getByPlaceholder('问点什么…').press('Enter')
 
-    await expect(page.getByText('会话已更新')).toBeVisible()
+    await expect(page.getByText('这段对话在另一个页面被修改，请刷新后重试')).toBeVisible()
     await page.getByRole('button', { name: /重试/ }).first().click()
 
     await expect(page.getByText('好的')).toBeVisible()
@@ -316,13 +316,17 @@ test.describe('AI 对话可靠性与体验', () => {
     await page.getByTestId('writing-tab-ai').click()
 
     await expect(page.getByText('历史回答')).toBeVisible()
-    await expect(page.getByText('read_document')).toBeVisible()
+    // 工具卡标题是中文动作名，原始英文名只在展开的「技术细节」里出现。
+    await expect(page.getByText('阅读资料')).toBeVisible()
+    await expect(page.getByText('read_document')).toHaveCount(0)
     await expect(page.getByText('成功')).toBeVisible()
     await expect(page.getByTestId('sidebar').getByText('查看修改')).toBeVisible()
     await expect(page.getByText('main.tex', { exact: true }).first()).toBeVisible()
     // 旧实现会把工具卡显示成「工具 / completed」并丢掉建议卡
     await expect(page.getByText('工具', { exact: true })).toHaveCount(0)
     await expect(page.getByText('completed', { exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: /阅读资料/ }).click()
+    await expect(page.getByText('技术细节：read_document')).toBeVisible()
   })
 
   test('取消显示正在停止，成功后显示已停止', async ({ page }) => {

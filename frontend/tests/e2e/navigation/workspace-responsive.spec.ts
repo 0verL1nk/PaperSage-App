@@ -68,10 +68,10 @@ test('project workspace stages, writing editor, and reference library fit phone/
     { name: 'desktop', width: 1440, height: 900 },
   ]
   const pages = [
-    { path: 'prepare', heading: '和研究顾问一起理清思路' },
-    { path: 'review', heading: '提交前，把容易漏的地方过一遍' },
-    { path: 'uploading', heading: '参考文献' },
-    { path: 'writing', heading: '文件' },
+    { path: 'prepare', heading: '和研究顾问一起理清思路', stage: '写作准备' },
+    { path: 'review', heading: '提交前，把容易漏的地方过一遍', stage: '检查完善' },
+    { path: 'uploading', heading: '资料库', stage: '资料库' },
+    { path: 'writing', heading: '文件', stage: '论文撰写' },
   ]
 
   for (const route of pages) {
@@ -87,20 +87,34 @@ test('project workspace stages, writing editor, and reference library fit phone/
 
       const geometry = await page.evaluate(() => {
         const header = document.querySelector('header')?.getBoundingClientRect()
-        const nav = document.querySelector('nav.lg\\:hidden')?.getBoundingClientRect()
+        const nav = document.querySelector('[data-mobile-stage-nav]')?.getBoundingClientRect()
         const main = document.querySelector('main')?.getBoundingClientRect()
         const editor = document.querySelector('.monaco-editor')?.getBoundingClientRect()
+        // 顶部固定区只统计真正绘制的层（display:none 的不算）
+        const chrome = [...document.querySelectorAll('[data-mobile-chrome]')]
+          .filter((element) => element.getClientRects().length)
+          .map((element) => Number(element.getBoundingClientRect().height.toFixed(1)))
+        const controls = [...document.querySelectorAll('[data-topbar-control]')]
+          .filter((element) => element.getClientRects().length)
+          .map((element) => Number(element.getBoundingClientRect().height.toFixed(1)))
         return {
           headerBottom: header?.bottom ?? 0,
           navBottom: nav?.bottom ?? 0,
           mainTop: main?.top ?? 0,
           editorRight: editor?.right ?? 0,
           editorExists: Boolean(editor),
+          chromeTotal: Number(chrome.reduce((sum, value) => sum + value, 0).toFixed(1)),
+          controlHeights: [...new Set(controls)],
         }
       })
       expect(geometry.mainTop, `${route.path} main should start below fixed workspace chrome at ${viewport.name}`).toBeGreaterThanOrEqual(Math.max(geometry.headerBottom, geometry.navBottom))
       if (route.path === 'writing' && geometry.editorExists) {
         expect(geometry.editorRight, `editor should stay within viewport at ${viewport.name}`).toBeLessThanOrEqual(viewport.width + 1)
+      }
+      if (viewport.width < 1024) {
+        // HELE-79 硬红线：手机端顶部固定区 ≤ 96px，同行控件视觉等高。
+        expect(geometry.chromeTotal, `${route.path} mobile top chrome must stay within 96px at ${viewport.name}`).toBeLessThanOrEqual(96)
+        expect(geometry.controlHeights.length, `${route.path} top bar controls must share one visual height at ${viewport.name}`).toBe(1)
       }
       if (route.path === 'prepare' && viewport.width < 1024) {
         const tablist = page.getByRole('tablist', { name: '研究准备视图' })
@@ -111,15 +125,40 @@ test('project workspace stages, writing editor, and reference library fit phone/
         await expect(page.getByRole('region', { name: '研究准备对话' })).toBeHidden()
         await page.getByRole('tab', { name: '研究顾问' }).click()
       }
-      if (viewport.width < 768) {
-        const activeTab = page.locator('nav').getByRole('button', { name: route.path === 'prepare' ? '写作准备' : route.path === 'review' ? '检查完善' : route.path === 'uploading' ? '资料库' : '论文撰写' })
+      if (viewport.width < 1024 && route.path === 'writing') {
+        // 写作页改为单焦点工作台：没有第二层阶段导航，底部五分栏常驻。
+        await expect(page.locator('[data-mobile-stage-nav]')).toHaveCount(0)
+        const paneBar = page.locator('[data-pane-bar]')
+        await expect(paneBar).toBeVisible()
+        await expect(page.getByRole('tablist', { name: '写作视图' })).toBeVisible()
+        // 52px 是按钮视觉高度；1px 上边框让整条栏为 53px（安全区另计）。
+        expect(await page.getByTestId('writing-pane-editor').evaluate((element) => element.getBoundingClientRect().height)).toBe(52)
+        expect(await paneBar.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(53)
+        await expect(page.getByTestId('writing-pane-editor')).toHaveAttribute('aria-selected', 'true')
+        await page.getByTestId('writing-pane-preview').click()
+        await expect(page.getByTestId('writing-pane-preview')).toHaveAttribute('aria-selected', 'true')
+        await page.getByTestId('writing-pane-editor').click()
+        if (viewport.width === 320) {
+          for (const pane of ['files', 'editor', 'preview', 'ai', 'comments']) {
+            const tab = page.getByTestId(`writing-pane-${pane}`)
+            await expect(tab).toBeVisible()
+            expect(
+              await tab.evaluate((element) => element.getBoundingClientRect().right),
+              `${pane} pane must fit within the 320px viewport`,
+            ).toBeLessThanOrEqual(320)
+          }
+        }
+      }
+      if (viewport.width < 1024 && route.path !== 'writing') {
+        const stageNav = page.locator('[data-mobile-stage-nav]')
+        const activeTab = stageNav.getByRole('button', { name: route.stage })
         await expect(activeTab).toBeVisible()
         await expect(activeTab).toHaveAttribute('aria-current', 'page')
         expect(await activeTab.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
         if (viewport.width === 320) {
-          // 四个阶段入口必须在 320px 一屏内全部可见（HELE-66 阻断项）
+          // 四个阶段入口必须在 320px 一屏内全部可见，且不横滚（HELE-66 / HELE-79）
           for (const label of ['写作准备', '论文撰写', '检查完善', '资料库']) {
-            const tab = page.locator('nav.lg\\:hidden').getByRole('button', { name: label })
+            const tab = stageNav.getByRole('button', { name: label })
             await expect(tab).toBeVisible()
             expect(
               await tab.evaluate((element) => element.getBoundingClientRect().right),

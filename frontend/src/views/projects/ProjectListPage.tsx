@@ -31,7 +31,7 @@ export function ProjectListPage() {
 
   if (isLoading) {
     return (
-      <div className="p-8 md:p-12 max-w-7xl mx-auto space-y-8">
+      <div className="p-[16px] sm:p-8 md:p-12 max-w-7xl mx-auto space-y-8">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-3">
             <Skeleton className="h-10 w-40 rounded-lg" />
@@ -69,11 +69,11 @@ export function ProjectListPage() {
   }
 
   return (
-    <div className="p-8 md:p-12 max-w-7xl mx-auto space-y-10 pb-24">
+    <div className="p-[16px] sm:p-8 md:p-12 max-w-7xl mx-auto space-y-6 sm:space-y-10 pb-24">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
         <div className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground">所有项目</h1>
+          <h1 className="text-xl sm:text-3xl font-semibold tracking-tight text-foreground">所有项目</h1>
           <p className="text-sm text-muted-foreground">管理你的论文项目、资料与写作进度</p>
         </div>
         <div className="flex items-center gap-3">
@@ -83,10 +83,13 @@ export function ProjectListPage() {
               回收站
             </Link>
           </Button>
-          <Button variant="default" size="sm" onClick={() => setIsCreateDialogOpen(true)} className="min-h-11 px-4">
-            <Plus className="mr-2 h-4 w-4" />
-            新建项目
-          </Button>
+          {/* 空状态已有「创建第一个项目」主按钮，避免两个入口互相抢焦点 */}
+          {projects.length > 0 && (
+            <Button variant="default" size="sm" onClick={() => setIsCreateDialogOpen(true)} className="min-h-11 px-4">
+              <Plus className="mr-2 h-4 w-4" />
+              新建项目
+            </Button>
+          )}
         </div>
       </div>
 
@@ -137,7 +140,7 @@ export function ProjectListPage() {
           </Button>
         </div>
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 animate-in fade-in duration-500">
+        <div className="grid gap-[12px] sm:gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 animate-in fade-in duration-500">
           {projects.map((project) => (
             <ProjectCard
               key={project.id}

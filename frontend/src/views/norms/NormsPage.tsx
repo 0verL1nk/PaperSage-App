@@ -37,6 +37,7 @@ import {
   type NormScenario,
 } from '@/types/norms'
 import { cn } from '@/lib/utils'
+import { useIsMobile } from '@/hooks/use-compact-layout'
 import { useSessionStore } from '@/store'
 
 const SCENARIOS: NormScenario[] = ['undergraduate_thesis', 'intro_paper', 'all']
@@ -65,7 +66,7 @@ export function NormsPage() {
 
 function GuestNormsGate() {
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-4 p-3 sm:p-5">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-[12px] p-[16px] sm:gap-4 sm:p-5">
       <NormsPageHeader
         action={
           <Button className="min-h-11" disabled title="登录后可新建规范包">
@@ -95,7 +96,7 @@ function NormsPageHeader({ action }: { action: ReactNode }) {
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">学术规范</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">规范库</h1>
+        <h1 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">规范库</h1>
         <p className="mt-1 text-sm text-muted-foreground">内置规范开箱可用；自建包里的条目可以自己增删改。</p>
       </div>
       {action}
@@ -109,6 +110,7 @@ function newPackKey() {
 }
 
 function NormsLibrary() {
+  const isMobile = useIsMobile()
   const packs = useNormPacks()
   const [packId, setPackId] = useState('')
   const [keyword, setKeyword] = useState('')
@@ -196,8 +198,34 @@ function NormsLibrary() {
     )
   }
 
+  // 手机端用一行横向 pill 替代 240px 高的规范包卡片；两种布局共用同一份列表内容。
+  const packOptions = packs.isLoading ? (
+    <p role="status" className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground">
+      <LoaderCircle className="size-3.5 animate-spin" />正在读取…
+    </p>
+  ) : packs.error ? (
+    <div role="alert" className="space-y-2 px-2 py-3 text-xs text-muted-foreground">
+      <p>读取失败：{friendlyErrorMessage(packs.error)}</p>
+      <Button size="sm" variant="outline" className="min-h-11" onClick={() => void packs.refetch()}>重试</Button>
+    </div>
+  ) : (
+    <>
+      <PackButton compact={isMobile} active={packId === ''} onClick={() => setPackId('')} name="全部规范包" meta="内置与自建" />
+      {(packs.data ?? []).map((pack) => (
+        <PackButton
+          key={pack.id}
+          compact={isMobile}
+          active={packId === pack.id}
+          onClick={() => setPackId(pack.id)}
+          name={pack.name}
+          meta={`${pack.isBuiltin ? '内置' : '自建'} · ${pack.entryCount} 条 · ${scenarioLabel(pack.scenario)}`}
+        />
+      ))}
+    </>
+  )
+
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 overflow-y-auto p-3 sm:p-5 lg:h-full lg:min-h-0 lg:overflow-hidden">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-[12px] overflow-y-auto p-[16px] sm:gap-4 sm:p-5 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <NormsPageHeader
         action={
           <Button className="min-h-11" onClick={() => setPackDraft({ key: newPackKey(), name: '', scenario: 'undergraduate_thesis' })}>
@@ -212,37 +240,21 @@ function NormsLibrary() {
         </p>
       )}
 
-      <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <Card className="max-h-64 overflow-y-auto rounded-2xl border-border/50 shadow-sm lg:max-h-none lg:min-h-0">
-          <CardHeader className="px-4 pb-2 pt-4">
-            <CardTitle className="flex items-center gap-2 text-sm"><BookMarked className="size-4 text-primary" />规范包</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1 px-2 pb-4">
-            {packs.isLoading ? (
-              <p role="status" className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground">
-                <LoaderCircle className="size-3.5 animate-spin" />正在读取…
-              </p>
-            ) : packs.error ? (
-              <div role="alert" className="space-y-2 px-2 py-3 text-xs text-muted-foreground">
-                <p>读取失败：{friendlyErrorMessage(packs.error)}</p>
-                <Button size="sm" variant="outline" className="min-h-11" onClick={() => void packs.refetch()}>重试</Button>
-              </div>
-            ) : (
-              <>
-                <PackButton active={packId === ''} onClick={() => setPackId('')} name="全部规范包" meta="内置与自建" />
-                {(packs.data ?? []).map((pack) => (
-                  <PackButton
-                    key={pack.id}
-                    active={packId === pack.id}
-                    onClick={() => setPackId(pack.id)}
-                    name={pack.name}
-                    meta={`${pack.isBuiltin ? '内置' : '自建'} · ${pack.entryCount} 条 · ${scenarioLabel(pack.scenario)}`}
-                  />
-                ))}
-              </>
-            )}
-          </CardContent>
-        </Card>
+      <div className="grid gap-[12px] sm:gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[260px_minmax(0,1fr)]">
+        {isMobile ? (
+          <div role="group" aria-label="规范包" className="-mx-1 flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar px-1">
+            {packOptions}
+          </div>
+        ) : (
+          <Card className="max-h-64 overflow-y-auto rounded-2xl border-border/50 shadow-sm lg:max-h-none lg:min-h-0">
+            <CardHeader className="px-4 pb-2 pt-4">
+              <CardTitle className="flex items-center gap-2 text-sm"><BookMarked className="size-4 text-primary" />规范包</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-1 px-2 pb-4">
+              {packOptions}
+            </CardContent>
+          </Card>
+        )}
 
         <Card className="flex flex-col rounded-2xl border-border/50 shadow-sm lg:min-h-0">
           <CardHeader className="gap-3 px-4 pb-2 pt-4">
@@ -330,7 +342,7 @@ function NormsLibrary() {
                         <div className="min-w-0">
                           <p className="text-sm font-medium leading-5">{entry.title}</p>
                           <p className="mt-1 text-xs text-muted-foreground">
-                            {entry.packName} · {entry.code} · v{entry.version} · {entry.category}
+                            {entry.packName} · {entry.code} · {entry.category}
                           </p>
                         </div>
                         <Badge variant={entry.binding === 'must' ? 'default' : 'outline'} className="font-normal">
@@ -385,18 +397,22 @@ function NormsLibrary() {
   )
 }
 
-function PackButton({ active, name, meta, onClick }: { active: boolean; name: string; meta: string; onClick: () => void }) {
+function PackButton({ active, name, meta, onClick, compact = false }: { active: boolean; name: string; meta: string; onClick: () => void; compact?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={compact ? active : undefined}
       className={cn(
-        'min-h-11 w-full rounded-lg px-3 py-2 text-left transition-colors',
+        compact
+          ? 'h-[44px] shrink-0 whitespace-nowrap rounded-full border px-3 text-sm transition-colors'
+          : 'min-h-11 w-full rounded-lg px-3 py-2 text-left transition-colors',
         active ? 'bg-primary/10 text-primary' : 'hover:bg-muted/60',
+        compact && (active ? 'border-primary/30' : 'border-border/50'),
       )}
     >
-      <span className="block truncate text-sm font-medium">{name}</span>
-      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{meta}</span>
+      <span className={compact ? 'font-medium' : 'block truncate text-sm font-medium'}>{name}</span>
+      {!compact && <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{meta}</span>}
     </button>
   )
 }
