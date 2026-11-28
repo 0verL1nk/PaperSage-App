@@ -8,13 +8,9 @@ import { useSaveWritingState, useWritingState } from '@/services/writing-state-a
 import {
   Play, Download, Sparkles, Loader2, Square, History, RefreshCw,
   Plus, Upload, Files, Monitor, ZoomIn, ZoomOut, Maximize, AlertCircle,
-<<<<<<< HEAD
-  Check, Cloud, CloudUpload, FolderPlus, FolderSync, AlertTriangle,
+Check, Cloud, CloudUpload, FolderPlus, FolderSync, AlertTriangle,
   HardDrive, X, MessageSquare, ChevronLeft, ChevronRight, Crosshair, Wand2,
-=======
-  Check, Copy, Cloud, CloudUpload, FolderPlus, FolderSync, AlertTriangle,
-  HardDrive, ExternalLink, X, Table2,
->>>>>>> 8f7a541 (feat(writing): 实验数据对话框与有据分析面板接入写作页)
+  Table2,
 } from 'lucide-react'
 import { getSynctexNavigation, type PdfLocation } from '@/lib/synctex/synctex-index'
 import {
