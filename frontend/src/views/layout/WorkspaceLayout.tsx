@@ -81,9 +81,8 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
           <div className="desktop-no-drag flex min-w-0 flex-1 items-center gap-1 lg:gap-3">
             <Button
               variant="ghost"
-              size="icon-sm"
               data-topbar-control
-              className="relative size-[36px] shrink-0 rounded-full text-muted-foreground transition-transform after:absolute after:-inset-1 after:content-[''] hover:scale-110 active:scale-95 lg:size-7"
+              className="relative size-[44px] shrink-0 rounded-full text-muted-foreground transition-transform hover:scale-110 active:scale-95 lg:size-7"
               onClick={() => navigate({ to: '/app/projects' })}
               aria-label={t('nav.backToProjects')}
             >
@@ -111,7 +110,7 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
                 data-topbar-control
                 onClick={() => setIsStageMenuOpen(true)}
                 aria-label={`${projectName}，切换阶段`}
-                className="flex h-[36px] min-w-0 items-center gap-1 rounded-lg px-2 text-foreground transition-colors hover:bg-muted/60"
+                className="flex h-[44px] min-w-0 items-center gap-1 rounded-lg px-2 text-foreground transition-colors hover:bg-muted/60"
               >
                 <span className="max-w-[52vw] truncate text-[13px] font-medium">{projectName}</span>
                 <ChevronDown className="size-3.5 shrink-0 opacity-50" />
@@ -172,11 +171,10 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
             <div ref={setPrimarySlot} className="flex items-center" />
             <Button
               variant="ghost"
-              size="icon-sm"
               data-topbar-control
               aria-label="更多"
               onClick={() => setIsMoreMenuOpen(true)}
-              className="relative size-[36px] shrink-0 rounded-full text-muted-foreground after:absolute after:-inset-1 after:content-['']"
+              className="relative size-[44px] shrink-0 rounded-full text-muted-foreground"
             >
               <MoreHorizontal className="size-4" />
             </Button>

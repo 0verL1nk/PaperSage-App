@@ -318,10 +318,9 @@ export function UploadingPage() {
           <WorkspaceTopBarAction>
             <Button
               variant="default"
-              size="sm"
               data-topbar-control
               aria-label="上传"
-              className="h-[36px] gap-1 rounded-lg px-2.5 text-xs"
+              className="h-[44px] gap-1 rounded-lg px-2.5 text-xs"
               onClick={() => setUploadOpen(true)}
             >
               <Upload size={13} />

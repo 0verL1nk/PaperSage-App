@@ -19,7 +19,8 @@ const writingState = {
 let persistedWritingState = { ...writingState }
 
 test('project workspace stages, writing editor, and reference library fit phone/tablet/desktop viewports', async ({ page }) => {
-  test.setTimeout(120_000)
+  // 4 页 × 5 视口 + 每档写作页面板切换与触控实测，120s 不够。
+  test.setTimeout(300_000)
   const unmockedApiRequests: string[] = []
   await page.route('**/api/**', async (route) => {
     unmockedApiRequests.push(route.request().url())
@@ -48,7 +49,8 @@ test('project workspace stages, writing editor, and reference library fit phone/
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ code: 200, data: { settings: { ui: {}, editor: {}, agent: { providers: [], active_provider_id: '' } } } }),
+      // 服务端兜底已配置：与生产一致，AI 面板才会渲染建议胶囊（S1 回归断言依赖它）
+      body: JSON.stringify({ code: 200, data: { settings: { ui: {}, editor: {}, agent: { providers: [], active_provider_id: '', server_fallback: { configured: true, model: 'test-default' } } } } }),
     })
   })
   await seedAuthTokens(page)
@@ -115,6 +117,8 @@ test('project workspace stages, writing editor, and reference library fit phone/
         // HELE-79 硬红线：手机端顶部固定区 ≤ 96px，同行控件视觉等高。
         expect(geometry.chromeTotal, `${route.path} mobile top chrome must stay within 96px at ${viewport.name}`).toBeLessThanOrEqual(96)
         expect(geometry.controlHeights.length, `${route.path} top bar controls must share one visual height at ${viewport.name}`).toBe(1)
+        // 体验走查：顶栏控件必须同时是 ≥44px 的触控目标（伪元素扩热区不算）
+        expect(Math.min(...geometry.controlHeights), `${route.path} top bar touch targets at ${viewport.name}`).toBeGreaterThanOrEqual(44)
       }
       if (route.path === 'prepare' && viewport.width < 1024) {
         const tablist = page.getByRole('tablist', { name: '研究准备视图' })
@@ -137,6 +141,20 @@ test('project workspace stages, writing editor, and reference library fit phone/
         await expect(page.getByTestId('writing-pane-editor')).toHaveAttribute('aria-selected', 'true')
         await page.getByTestId('writing-pane-preview').click()
         await expect(page.getByTestId('writing-pane-preview')).toHaveAttribute('aria-selected', 'true')
+        if (viewport.width === 320) {
+          // 体验走查：预览空态主按钮与工具条图标必须 ≥44px 触控目标（最窄视口实测一次）
+          const emptyCompile = page.getByRole('button', { name: '编译当前项目' })
+          await expect(emptyCompile).toBeVisible()
+          expect(await emptyCompile.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+          for (const label of ['编译历史', '缩小预览', '放大预览', '适应宽度']) {
+            const control = page.getByRole('button', { name: label })
+            await expect(control).toBeVisible()
+            expect(
+              await control.evaluate((element) => element.getBoundingClientRect().height),
+              `${label} touch target at ${viewport.name}`,
+            ).toBeGreaterThanOrEqual(44)
+          }
+        }
         await page.getByTestId('writing-pane-editor').click()
         if (viewport.width === 320) {
           for (const pane of ['files', 'editor', 'preview', 'ai', 'comments']) {
@@ -172,6 +190,19 @@ test('project workspace stages, writing editor, and reference library fit phone/
           await expect(activeTab).toHaveAttribute('aria-current', 'page')
           await page.keyboard.press('Tab')
           expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BUTTON')
+
+          // S1 回归：建议胶囊必须整体落在卡片内，不能按 max-content 撑出后被 overflow:hidden 裁掉
+          const suggestion = page.getByRole('button', { name: /我有一个初步想法/ })
+          await expect(suggestion).toBeVisible()
+          const suggestionGeometry = await suggestion.evaluate((element) => {
+            const rect = element.getBoundingClientRect()
+            const parent = element.parentElement?.getBoundingClientRect()
+            return { right: rect.right, parentRight: parent?.right ?? 0, viewport: window.innerWidth }
+          })
+          expect(
+            suggestionGeometry.right,
+            `AI suggestion must stay inside its card at 320px (right=${suggestionGeometry.right}, card=${suggestionGeometry.parentRight})`,
+          ).toBeLessThanOrEqual(Math.min(suggestionGeometry.parentRight, suggestionGeometry.viewport) + 1)
         }
       }
     }

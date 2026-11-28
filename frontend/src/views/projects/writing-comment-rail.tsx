@@ -108,7 +108,7 @@ export function WritingCommentRail({
           <StateBlock
             compact
             title="还没有写作批注"
-            description="把光标放在正文段落里，点上方「批注本段」。"
+            description="先切到「编辑」，把光标放在正文段落里，再点编辑区下方的「批注本段」。"
           />
         )}
 

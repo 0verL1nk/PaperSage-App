@@ -69,7 +69,7 @@ function GuestNormsGate() {
     <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-[12px] p-[16px] sm:gap-4 sm:p-5">
       <NormsPageHeader
         action={
-          <Button className="min-h-11" disabled title="登录后可新建规范包">
+          <Button className="min-h-[44px]" disabled title="登录后可新建规范包">
             <Plus className="size-4" />新建规范包
           </Button>
         }
@@ -82,7 +82,7 @@ function GuestNormsGate() {
           <p className="max-w-sm text-sm leading-6 text-muted-foreground">
             规范库保存在云端账号里。登录后可以查看内置规范、创建自己的规范包，并在写作准备与检查完善中采用。
           </p>
-          <Button asChild className="min-h-11">
+          <Button asChild className="min-h-[44px]">
             <Link to="/auth">去登录</Link>
           </Button>
         </CardContent>
@@ -206,7 +206,7 @@ function NormsLibrary() {
   ) : packs.error ? (
     <div role="alert" className="space-y-2 px-2 py-3 text-xs text-muted-foreground">
       <p>读取失败：{friendlyErrorMessage(packs.error)}</p>
-      <Button size="sm" variant="outline" className="min-h-11" onClick={() => void packs.refetch()}>重试</Button>
+      <Button size="sm" variant="outline" className="min-h-[44px]" onClick={() => void packs.refetch()}>重试</Button>
     </div>
   ) : (
     <>
@@ -228,7 +228,7 @@ function NormsLibrary() {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-[12px] overflow-y-auto p-[16px] sm:gap-4 sm:p-5 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <NormsPageHeader
         action={
-          <Button className="min-h-11" onClick={() => setPackDraft({ key: newPackKey(), name: '', scenario: 'undergraduate_thesis' })}>
+          <Button className="min-h-[44px]" onClick={() => setPackDraft({ key: newPackKey(), name: '', scenario: 'undergraduate_thesis' })}>
             <Plus className="size-4" />新建规范包
           </Button>
         }
@@ -263,7 +263,7 @@ function NormsLibrary() {
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
-                  className="min-h-11"
+                  className="min-h-[44px]"
                   disabled={!editablePack}
                   title={editablePack ? undefined : '内置规范只读；先新建自己的规范包再添加条目'}
                   onClick={startCreate}
@@ -274,7 +274,7 @@ function NormsLibrary() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="min-h-11"
+                    className="min-h-[44px]"
                     disabled={deletePack.isPending}
                     onClick={() => {
                       if (window.confirm(`删除规范包「${selectedPack.name}」？包内条目会一并删除；已被项目采用的包不能删除。`)) {
@@ -296,12 +296,12 @@ function NormsLibrary() {
                 onChange={(event) => setKeyword(event.target.value)}
                 placeholder="搜标题、编号或出处"
                 aria-label="搜索规范条目"
-                className="min-h-11"
+                className="min-h-[44px]"
               />
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="按场景筛选">
-                <Button size="sm" variant={scenario === '' ? 'default' : 'outline'} className="min-h-11" onClick={() => setScenario('')}>全部场景</Button>
+              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="按场景筛选">
+                <Button size="sm" variant={scenario === '' ? 'default' : 'outline'} className="min-h-[44px]" onClick={() => setScenario('')}>全部场景</Button>
                 {SCENARIOS.map((item) => (
-                  <Button key={item} size="sm" variant={scenario === item ? 'default' : 'outline'} className="min-h-11" onClick={() => setScenario(item)}>
+                  <Button key={item} size="sm" variant={scenario === item ? 'default' : 'outline'} className="min-h-[44px]" onClick={() => setScenario(item)}>
                     {scenarioLabel(item)}
                   </Button>
                 ))}
@@ -317,7 +317,7 @@ function NormsLibrary() {
             ) : entries.error ? (
               <div role="alert" className="space-y-2 py-6 text-sm text-muted-foreground">
                 <p className="flex items-center gap-2"><TriangleAlert className="size-4" />读取失败：{friendlyErrorMessage(entries.error)}</p>
-                <Button size="sm" variant="outline" className="min-h-11" onClick={() => void entries.refetch()}>
+                <Button size="sm" variant="outline" className="min-h-[44px]" onClick={() => void entries.refetch()}>
                   <RefreshCw className="size-4" />重试
                 </Button>
               </div>
@@ -336,7 +336,7 @@ function NormsLibrary() {
                     <button
                       type="button"
                       onClick={() => setDetailId(entry.id)}
-                      className="min-h-11 w-full rounded-xl border border-border/60 p-3 text-left transition-colors hover:bg-muted/40"
+                      className="min-h-[44px] w-full rounded-xl border border-border/60 p-3 text-left transition-colors hover:bg-muted/40"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -406,7 +406,7 @@ function PackButton({ active, name, meta, onClick, compact = false }: { active: 
       className={cn(
         compact
           ? 'h-[44px] shrink-0 whitespace-nowrap rounded-full border px-3 text-sm transition-colors'
-          : 'min-h-11 w-full rounded-lg px-3 py-2 text-left transition-colors',
+          : 'min-h-[44px] w-full rounded-lg px-3 py-2 text-left transition-colors',
         active ? 'bg-primary/10 text-primary' : 'hover:bg-muted/60',
         compact && (active ? 'border-primary/30' : 'border-border/50'),
       )}
@@ -446,7 +446,7 @@ function EntryDetailSheet({
         ) : detail.error ? (
           <div role="alert" className="space-y-2 text-sm text-muted-foreground">
             <p>读取失败：{friendlyErrorMessage(detail.error)}</p>
-            <Button size="sm" variant="outline" className="min-h-11" onClick={() => void detail.refetch()}>重试</Button>
+            <Button size="sm" variant="outline" className="min-h-[44px]" onClick={() => void detail.refetch()}>重试</Button>
           </div>
         ) : entry ? (
           <>
@@ -475,10 +475,10 @@ function EntryDetailSheet({
             </div>
             {!entry.isBuiltin && (
               <div className="flex flex-wrap gap-2 pt-2">
-                <Button size="sm" className="min-h-11" onClick={() => onEdit(entry)}>
+                <Button size="sm" className="min-h-[44px]" onClick={() => onEdit(entry)}>
                   <Pencil className="size-4" />编辑
                 </Button>
-                <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => onDelete(entry.id)}>
+                <Button size="sm" variant="outline" className="min-h-[44px]" disabled={busy} onClick={() => onDelete(entry.id)}>
                   <Trash2 className="size-4" />删除
                 </Button>
               </div>
@@ -508,7 +508,7 @@ function Field({ label, value, onChange, placeholder, textarea, required }: Fiel
       {textarea ? (
         <Textarea className="mt-1 min-h-24" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <Input className="mt-1 min-h-11" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
+        <Input className="mt-1 min-h-[44px]" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
       )}
     </label>
   )
@@ -551,7 +551,7 @@ function EntryEditor({
                   key={binding}
                   size="sm"
                   variant={draft.binding === binding ? 'default' : 'outline'}
-                  className="min-h-11"
+                  className="min-h-[44px]"
                   onClick={() => set('binding', binding)}
                 >
                   {bindingLabel(binding)}
@@ -581,8 +581,8 @@ function EntryEditor({
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" className="min-h-11" onClick={onCancel}>取消</Button>
-          <Button className="min-h-11" disabled={busy} onClick={onSubmit}>{busy ? '保存中…' : '保存'}</Button>
+          <Button variant="outline" className="min-h-[44px]" onClick={onCancel}>取消</Button>
+          <Button className="min-h-[44px]" disabled={busy} onClick={onSubmit}>{busy ? '保存中…' : '保存'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -621,7 +621,7 @@ function PackEditor({
                   key={item}
                   size="sm"
                   variant={draft.scenario === item ? 'default' : 'outline'}
-                  className="min-h-11"
+                  className="min-h-[44px]"
                   onClick={() => onChange({ ...draft, scenario: item })}
                 >
                   {scenarioLabel(item)}
@@ -636,8 +636,8 @@ function PackEditor({
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" className="min-h-11" onClick={onCancel}>取消</Button>
-          <Button className="min-h-11" disabled={busy || !draft.name.trim()} onClick={onSubmit}>
+          <Button variant="outline" className="min-h-[44px]" onClick={onCancel}>取消</Button>
+          <Button className="min-h-[44px]" disabled={busy || !draft.name.trim()} onClick={onSubmit}>
             {busy ? '创建中…' : '创建'}
           </Button>
         </DialogFooter>

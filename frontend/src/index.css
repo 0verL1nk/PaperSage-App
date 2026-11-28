@@ -404,6 +404,11 @@ select {
   }
 
   @media (prefers-reduced-motion: reduce) {
+    /* 编译中脉冲点等循环动画统一降级 */
+    .animate-pulse {
+      animation: none;
+    }
+
     .auth-mesh,
     .auth-mesh-reverse,
     .auth-aurora,

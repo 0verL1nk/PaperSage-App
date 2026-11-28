@@ -75,7 +75,9 @@ describe('AI panel server fallback', () => {
     })
     render(<AiPanel projectId="p" />)
     expect(screen.queryByText('尚未配置 AI 模型')).not.toBeInTheDocument()
-    expect(screen.getByText('服务端默认 · deepseek-v4.1-flash')).toBeInTheDocument()
+    // 面向学生只显示「默认模型」，不暴露内部模型名
+    expect(screen.getByText('默认模型')).toBeInTheDocument()
+    expect(screen.queryByText(/deepseek/)).not.toBeInTheDocument()
     expect(screen.getByPlaceholderText('问点什么…')).toBeInTheDocument()
   })
 
