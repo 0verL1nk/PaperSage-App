@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -128,19 +129,19 @@ func MountCompile(rg *gin.RouterGroup, authMw gin.HandlerFunc, svc *Service, que
 			if c.Request.MultipartForm != nil {
 				_ = c.Request.MultipartForm.RemoveAll()
 			}
-			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 400, Info: "Browser result upload is invalid or too large"})
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 400, Info: "上传的编译结果无效或文件过大，请重新编译后再试"})
 			return
 		}
 		defer func() { _ = c.Request.MultipartForm.RemoveAll() }()
 		pdfFile, _, err := c.Request.FormFile("pdf")
 		if err != nil {
-			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 400, Info: "Browser result is missing its PDF"})
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 400, Info: "浏览器编译没有生成 PDF，请重新编译后再试"})
 			return
 		}
 		defer func() { _ = pdfFile.Close() }()
 		pdf, err := io.ReadAll(io.LimitReader(pdfFile, maxBrowserPDFBytes+1))
 		if err != nil || !isStructurallyValidBrowserPDF(pdf) {
-			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 400, Info: "Browser result must be a valid PDF under 100 MiB"})
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 400, Info: "浏览器编译结果不是有效的 PDF（需小于 100 MB），请重新编译"})
 			return
 		}
 		logs := c.Request.FormValue("logs")
@@ -222,7 +223,7 @@ func MountCompile(rg *gin.RouterGroup, authMw gin.HandlerFunc, svc *Service, que
 		}
 		alive, err := queue.TouchBrowserJob(c.Request.Context(), jobID, pid, auth.CurrentUser(c).ID.UUID)
 		if err != nil {
-			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 500, Info: "Unable to record compile heartbeat"})
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 500, Info: "编译状态更新失败，请刷新页面后重新编译"})
 			return
 		}
 		if !alive {
@@ -343,7 +344,8 @@ func MountCompile(rg *gin.RouterGroup, authMw gin.HandlerFunc, svc *Service, que
 		}
 		texcount, err := svc.Client.Wordcount(c.Request.Context(), pidStr, file, image)
 		if err != nil {
-			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 502, Info: fmt.Sprintf("无法获取编译输出: %v", err)})
+			slog.Error("latex: wordcount failed", "project", pidStr, "error", err)
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 502, Info: "暂时无法读取字数统计，请稍后重试"})
 			return
 		}
 		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(gin.H{"texcount": texcount}, ""))
@@ -366,7 +368,8 @@ func MountCompile(rg *gin.RouterGroup, authMw gin.HandlerFunc, svc *Service, que
 		}
 		pdf, err := svc.Client.SyncFromCode(c.Request.Context(), pidStr, req.File, req.Line, req.Column)
 		if err != nil {
-			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 502, Info: fmt.Sprintf("无法获取编译输出: %v", err)})
+			slog.Error("latex: sync from code failed", "project", pidStr, "error", err)
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 502, Info: "暂时无法定位稿件位置，请稍后重试"})
 			return
 		}
 		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(gin.H{"pdf": pdf}, ""))
@@ -389,7 +392,8 @@ func MountCompile(rg *gin.RouterGroup, authMw gin.HandlerFunc, svc *Service, que
 		}
 		code, err := svc.Client.SyncFromPDF(c.Request.Context(), pidStr, req.Page, req.H, req.V)
 		if err != nil {
-			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 502, Info: fmt.Sprintf("无法获取编译输出: %v", err)})
+			slog.Error("latex: sync from pdf failed", "project", pidStr, "error", err)
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 502, Info: "暂时无法定位 PDF 位置，请稍后重试"})
 			return
 		}
 		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(gin.H{"code": code}, ""))
@@ -430,7 +434,8 @@ func MountCompile(rg *gin.RouterGroup, authMw gin.HandlerFunc, svc *Service, que
 		}
 		code, body, err := svc.Client.GetOutputZip(c.Request.Context(), pidStr, c.Param("build_id"))
 		if err != nil {
-			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 502, Info: fmt.Sprintf("无法获取编译输出: %v", err)})
+			slog.Error("latex: fetch output zip failed", "project", pidStr, "error", err)
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 502, Info: "暂时无法获取编译结果，请稍后重试"})
 			return
 		}
 		c.Header("Content-Type", "application/zip")

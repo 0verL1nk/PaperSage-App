@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"regexp"
@@ -934,11 +935,17 @@ func Mount(rg *gin.RouterGroup, authMw gin.HandlerFunc, s *Service) {
 		result, err := s.TestAgentConnection(c.Request.Context(), req)
 		if errors.Is(err, netguard.ErrInvalidBaseURL) {
 			// 用户填错地址属于请求问题，不能报成网关错误。
-			httpapi.WriteError(c.Writer, httpapi.BadRequest(err.Error()))
+			httpapi.WriteError(c.Writer, httpapi.BadRequest("服务地址不可用，请填写以 http:// 或 https:// 开头的完整地址，且不能指向本机或内网"))
 			return
 		}
 		if err != nil {
-			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: http.StatusBadGateway, Info: err.Error()})
+			var httpErr providerHTTPError
+			if errors.As(err, &httpErr) {
+				httpapi.WriteError(c.Writer, &httpapi.APIError{Code: http.StatusBadGateway, Info: fmt.Sprintf("服务商返回 %d，请检查 API Key 与模型权限后重试", httpErr.status)})
+				return
+			}
+			slog.Error("settings: agent connection test failed", "error", err)
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: http.StatusBadGateway, Info: "连接失败，请检查服务地址、密钥和网络后重试"})
 			return
 		}
 		_ = httpapi.WriteEnvelope(c.Writer, http.StatusOK, httpapi.Success(result, ""))
