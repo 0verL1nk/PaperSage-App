@@ -211,7 +211,7 @@ export function UploadingPage() {
     <div className="flex flex-col h-full w-full" data-file-drop-target="references" data-drop-target="references">
       {/* Header — 手机端单行 48px：文件夹入口留在行内，上传收到工作区顶栏 */}
       <div className="flex h-[48px] shrink-0 items-center justify-between gap-2 border-b border-border/40 px-[16px] backdrop-blur-xl bg-background/80 lg:h-auto lg:px-5 lg:py-3">
-        <h2 className="min-w-0 truncate text-sm font-semibold text-foreground/90">参考文献</h2>
+        <h2 className="min-w-0 truncate text-sm font-semibold text-foreground/90">资料库</h2>
         <div className="flex shrink-0 items-center gap-2">
           {isDesktop() && (
             <Button
@@ -351,7 +351,7 @@ export function UploadingPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-border/40">
-              <h3 className="text-sm font-semibold">上传文档</h3>
+              <h3 className="text-sm font-semibold">上传资料</h3>
               <button
                 type="button"
                 onClick={() => setUploadOpen(false)}
