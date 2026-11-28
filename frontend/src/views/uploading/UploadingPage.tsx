@@ -6,13 +6,16 @@ import * as Resizable from 'react-resizable-panels'
 import { Upload, FolderPlus, FolderOpen, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useUploadStore } from '@/store/upload-store'
 import { Events } from '@wailsio/runtime'
 import { useDocuments, useDeleteDocument, useUploadDocument } from '@/services/files-api'
 import { useProjectFolders } from '@/services/folders-api'
 import { base64File, getDesktopService, isDesktop, onDesktopFilesDropped, type DroppedFile } from '@/lib/desktop'
+import { useIsMobile } from '@/hooks/use-compact-layout'
+import { WorkspaceTopBarAction } from '@/views/layout/workspace-chrome'
 import type { ProjectDocument } from '@/types/files'
-import { PANEL_SIZES, MOBILE_BREAKPOINT } from './constants'
+import { PANEL_SIZES } from './constants'
 import { FolderTree } from './FolderTree'
 import { DataTable } from './DataTable'
 import { FilterBar } from './FilterBar'
@@ -23,21 +26,9 @@ import { MoveDocumentDialog } from './MoveDocumentDialog'
 import { EditRemarkDialog } from './EditRemarkDialog'
 import { CreateFolderDialog } from './CreateFolderDialog'
 
-/** Hook to detect mobile viewport. */
-function useIsMobile() {
-  const [isMobile, setIsMobile] = useState(
-    typeof window !== 'undefined' ? window.innerWidth < MOBILE_BREAKPOINT : false,
-  )
-  useEffect(() => {
-    const handler = () => setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
-    window.addEventListener('resize', handler)
-    return () => window.removeEventListener('resize', handler)
-  }, [])
-  return isMobile
-}
-
 export function UploadingPage() {
   const { projectId = '' } = useParams({ strict: false })
+  const isMobile = useIsMobile()
 
   const [typeFilter, setTypeFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -53,6 +44,7 @@ export function UploadingPage() {
   const [moveOpen, setMoveOpen] = useState(false)
   const [remarkOpen, setRemarkOpen] = useState(false)
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
+  const [folderSheetOpen, setFolderSheetOpen] = useState(false)
   const [moveDocIds, setMoveDocIds] = useState<string[]>([])
   const [remarkDocs, setRemarkDocs] = useState<ProjectDocument[]>([])
 
@@ -217,10 +209,10 @@ export function UploadingPage() {
 
   const tableContent = (
     <div className="flex flex-col h-full w-full" data-file-drop-target="references" data-drop-target="references">
-      {/* Header */}
-      <div className="flex items-center justify-between px-5 py-3 border-b border-border/40 backdrop-blur-xl bg-background/80">
-        <h2 className="text-sm font-semibold text-foreground/90">参考文献</h2>
-        <div className="flex items-center gap-2">
+      {/* Header — 手机端单行 48px：文件夹入口留在行内，上传收到工作区顶栏 */}
+      <div className="flex h-[48px] shrink-0 items-center justify-between gap-2 border-b border-border/40 px-[16px] backdrop-blur-xl bg-background/80 lg:h-auto lg:px-5 lg:py-3">
+        <h2 className="min-w-0 truncate text-sm font-semibold text-foreground/90">参考文献</h2>
+        <div className="flex shrink-0 items-center gap-2">
           {isDesktop() && (
             <Button
               size="sm"
@@ -232,12 +224,20 @@ export function UploadingPage() {
               <FolderOpen size={13} /> {importing ? '导入中…' : '导入文件夹'}
             </Button>
           )}
-          <Button size="sm" variant="ghost" className="h-7 text-xs gap-1.5 text-amber-700 dark:text-amber-400" onClick={() => setCreateFolderOpen(true)}>
-            <FolderPlus size={13} /> 文件夹
-          </Button>
-          <Button size="sm" className="h-8 text-xs gap-1.5 rounded-full" onClick={() => setUploadOpen(true)}>
-            <Upload size={13} /> 上传
-          </Button>
+          {isMobile ? (
+            <Button size="sm" variant="ghost" className="h-9 text-xs gap-1.5" onClick={() => setFolderSheetOpen(true)}>
+              <FolderOpen size={13} /> 文件夹
+            </Button>
+          ) : (
+            <Button size="sm" variant="ghost" className="h-7 text-xs gap-1.5 text-amber-700 dark:text-amber-400" onClick={() => setCreateFolderOpen(true)}>
+              <FolderPlus size={13} /> 文件夹
+            </Button>
+          )}
+          {!isMobile && (
+            <Button size="sm" className="h-8 text-xs gap-1.5 rounded-full" onClick={() => setUploadOpen(true)}>
+              <Upload size={13} /> 上传
+            </Button>
+          )}
         </div>
       </div>
 
@@ -277,14 +277,11 @@ export function UploadingPage() {
     </aside>
   ) : null
 
-  const isMobile = useIsMobile()
-
   return (
     <div className="flex h-full w-full bg-background overflow-hidden">
       {isMobile ? (
-        /* Mobile: stacked layout */
+        /* Mobile: table first; folder tree lives in a left sheet */
         <div className="flex flex-col h-full w-full">
-          <div className="h-48 shrink-0 border-b border-border/30 overflow-hidden">{folderTreePanel}</div>
           <div className="flex-1 min-h-0">{tableContent}</div>
           {previewPanel && <div className="h-96 shrink-0 border-t border-border/30">{previewPanel}</div>}
         </div>
@@ -314,6 +311,31 @@ export function UploadingPage() {
             {tableContent}
           </Resizable.Panel>
         </Resizable.Group>
+      )}
+
+      {isMobile && (
+        <>
+          <WorkspaceTopBarAction>
+            <Button
+              variant="default"
+              size="sm"
+              data-topbar-control
+              aria-label="上传"
+              className="h-[36px] gap-1 rounded-lg px-2.5 text-xs"
+              onClick={() => setUploadOpen(true)}
+            >
+              <Upload size={13} />
+              <span>上传</span>
+            </Button>
+          </WorkspaceTopBarAction>
+
+          <Sheet open={folderSheetOpen} onOpenChange={setFolderSheetOpen}>
+            <SheetContent side="left" className="gap-0 p-0">
+              <SheetTitle className="sr-only">文件夹</SheetTitle>
+              <div className="min-h-0 flex-1 pt-10">{folderTreePanel}</div>
+            </SheetContent>
+          </Sheet>
+        </>
       )}
 
       {uploadOpen && (

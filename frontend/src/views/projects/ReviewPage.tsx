@@ -136,13 +136,13 @@ export function ReviewPage() {
 
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
-      <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-7 lg:p-9">
+      <div className="mx-auto max-w-5xl space-y-[12px] p-[16px] sm:space-y-6 sm:p-7 lg:p-9">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
             <Badge variant="outline" className="mb-3 gap-1.5 rounded-full border-primary/20 bg-primary/5 px-3 py-1 text-primary">
               <FileCheck2 className="size-3.5" /> 项目检查
             </Badge>
-            <h1 className="text-balance text-2xl font-semibold tracking-tight sm:text-3xl">提交前，把容易漏的地方过一遍</h1>
+            <h1 className="text-balance text-xl font-semibold tracking-tight sm:text-3xl">提交前，把容易漏的地方过一遍</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
               先用本地规则检查文件结构，再由 AI 结合项目背景、章节计划、各章正文与资料做跨章节论证审阅。
             </p>
