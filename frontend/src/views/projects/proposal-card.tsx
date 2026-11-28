@@ -1,5 +1,5 @@
 import type { AgentChangeProposal } from '@/services/agent-api'
-import { MentorCommentCard } from './mentor-comment-card'
+import { WritingCommentCard } from './writing-comment-card'
 
 export interface ProposalCardProps {
   proposal: AgentChangeProposal
@@ -14,7 +14,7 @@ export interface ProposalCardProps {
  */
 export function ProposalCard({ proposal, onApply, onReject, onUndo }: ProposalCardProps) {
   return (
-    <MentorCommentCard
+    <WritingCommentCard
       proposal={proposal}
       active={false}
       locatable

@@ -169,7 +169,7 @@ test('写作批注：默认不自动、手动批注、依据展开、采纳/撤�
   await page.reload()
   await page.getByText('写作批注', { exact: true }).click()
   await page.getByRole('button', { name: '忽略' }).click()
-  await page.getByRole('button', { name: '太泛' }).click()
+  await page.getByRole('button', { name: '不够具体' }).click()
   await page.getByRole('button', { name: '确认忽略' }).click()
   await expect.poll(() => rejectBodies.length).toBe(1)
   expect(rejectBodies[0].reasonCode).toBe('too_vague')
@@ -291,11 +291,11 @@ test('移动 320：批注分栏键盘可达，行内锚点浮层焦点循环且�
   await page.mouse.click(editorBox!.x + 80, editorBox!.y + 32)
   const dialog = page.getByRole('dialog', { name: '写作批注' })
   await expect(dialog).toBeVisible()
-  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('#mentor-comment-popover')))).toBe(true)
+  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('#writing-comment-popover')))).toBe(true)
 
   for (let i = 0; i < 8; i += 1) {
     await page.keyboard.press('Tab')
-    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('#mentor-comment-popover')))).toBe(true)
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('#writing-comment-popover')))).toBe(true)
   }
 
   const closeBox = await dialog.getByRole('button', { name: '关闭写作批注' }).boundingBox()

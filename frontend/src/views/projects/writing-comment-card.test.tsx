@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { MentorCommentCard } from './mentor-comment-card'
+import { WritingCommentCard } from './writing-comment-card'
 import type { AgentChangeProposal } from '@/services/agent-api'
 
 const proposal: AgentChangeProposal = {
@@ -21,12 +21,12 @@ const proposal: AgentChangeProposal = {
 
 const banned = /修改建议|依据充分|依据说明：|依据支持|应用到稿件|待确认|停顿后自动检查|8 秒|不抢光标|检查本段/
 
-describe('MentorCommentCard', () => {
+describe('WritingCommentCard', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('shows type, mentor reason and one-line basis without code-diff chrome', () => {
+  it('shows type, model reason and one-line basis without code-diff chrome', () => {
     const { container } = render(
-      <MentorCommentCard
+      <WritingCommentCard
         proposal={proposal}
         active={false}
         locatable
@@ -44,7 +44,7 @@ describe('MentorCommentCard', () => {
 
   it('opens the revision diff on demand', () => {
     render(
-      <MentorCommentCard proposal={proposal} active={false} locatable
+      <WritingCommentCard proposal={proposal} active={false} locatable
         onActivate={vi.fn()} onApply={vi.fn()} onReject={vi.fn()} />,
     )
     expect(screen.queryByText('原文')).not.toBeInTheDocument()
@@ -56,11 +56,11 @@ describe('MentorCommentCard', () => {
   it('sends the optional ignore reason', async () => {
     const onReject = vi.fn().mockResolvedValue(undefined)
     render(
-      <MentorCommentCard proposal={proposal} active={false} locatable
+      <WritingCommentCard proposal={proposal} active={false} locatable
         onActivate={vi.fn()} onApply={vi.fn()} onReject={onReject} />,
     )
     fireEvent.click(screen.getByRole('button', { name: '忽略' }))
-    fireEvent.click(screen.getByRole('button', { name: '太泛' }))
+    fireEvent.click(screen.getByRole('button', { name: '不够具体' }))
     fireEvent.change(screen.getByLabelText('忽略原因补充说明'), { target: { value: '没有落到具体句' } })
     fireEvent.click(screen.getByRole('button', { name: '确认忽略' }))
     expect(onReject).toHaveBeenCalledWith('too_vague', '没有落到具体句')
@@ -68,7 +68,7 @@ describe('MentorCommentCard', () => {
 
   it('shows 依据存疑 only for uncertain basis', () => {
     render(
-      <MentorCommentCard
+      <WritingCommentCard
         proposal={{ ...proposal, basis: [{ ...proposal.basis![0], stance: 'uncertain' }] }}
         active={false} locatable onActivate={vi.fn()} onApply={vi.fn()} onReject={vi.fn()} />,
     )
@@ -79,7 +79,7 @@ describe('MentorCommentCard', () => {
 
   it('offers undo after the comment was accepted', () => {
     render(
-      <MentorCommentCard proposal={{ ...proposal, status: 'applied' }} active={false} locatable
+      <WritingCommentCard proposal={{ ...proposal, status: 'applied' }} active={false} locatable
         onActivate={vi.fn()} onApply={vi.fn()} onReject={vi.fn()} onUndo={vi.fn()} />,
     )
     expect(screen.getByText('已采纳')).toBeInTheDocument()

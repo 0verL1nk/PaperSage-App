@@ -506,31 +506,31 @@ html.desktop-client body {
 }
 
 /* 写作批注：行内柔和锚点 + 行旁气泡。只用语义 token，不改文字颜色。 */
-.mentor-anchor {
+.writing-anchor {
   background: color-mix(in oklab, var(--primary) 7%, transparent);
   border-bottom: 1px dashed color-mix(in oklab, var(--primary) 45%, transparent);
 }
-.mentor-anchor--evidence_gap {
+.writing-anchor--evidence_gap {
   background: color-mix(in oklab, var(--warning) 7%, transparent);
   border-bottom-color: color-mix(in oklab, var(--warning) 45%, transparent);
 }
-.mentor-anchor--norm,
-.mentor-anchor--citation {
+.writing-anchor--norm,
+.writing-anchor--citation {
   background: color-mix(in oklab, var(--info) 7%, transparent);
   border-bottom-color: color-mix(in oklab, var(--info) 45%, transparent);
 }
-.mentor-anchor.is-active {
+.writing-anchor.is-active {
   background: color-mix(in oklab, var(--primary) 14%, transparent);
   border-bottom-style: solid;
 }
-.mentor-anchor.is-flash {
-  animation: mentor-anchor-flash 1.5s ease-out;
+.writing-anchor.is-flash {
+  animation: writing-anchor-flash 1.5s ease-out;
 }
-@keyframes mentor-anchor-flash {
+@keyframes writing-anchor-flash {
   0%, 100% { background: color-mix(in oklab, var(--primary) 14%, transparent); }
   35% { background: color-mix(in oklab, var(--primary) 24%, transparent); }
 }
-.mentor-glyph::after {
+.writing-glyph::after {
   content: "";
   display: block;
   width: 6px;

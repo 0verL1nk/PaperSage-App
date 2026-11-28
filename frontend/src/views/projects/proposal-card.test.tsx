@@ -18,7 +18,7 @@ const proposal: AgentChangeProposal = {
 const banned = /修改建议|依据充分|依据说明：|依据支持|应用到稿件|待确认|停顿后自动检查|8 秒|不抢光标|检查本段/
 
 describe('ProposalCard (chat)', () => {
-  it('uses the shared mentor card and keeps legacy norm refs visible', () => {
+  it('uses the shared writing comment card and keeps legacy norm refs visible', () => {
     const { container } = render(
       <ProposalCard proposal={proposal} onApply={vi.fn()} onReject={vi.fn()} onUndo={vi.fn()} />,
     )
