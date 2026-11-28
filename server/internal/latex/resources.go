@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"os"
@@ -55,6 +56,8 @@ type resourceService struct {
 	lastRefresh    time.Time
 	formatSuffixes map[string][]string
 	packageMaps    map[string][]texlive.TexliveProvenance
+	// packageMapsOnce 与内嵌 tlpdb 的惰性索引配套：首次请求字体映射时才建表。
+	packageMapsOnce sync.Once
 }
 
 const (
@@ -89,15 +92,14 @@ func newResourceService(bundle *profile.Bundle, cache *DiskCache) (*resourceServ
 	for _, format := range bundle.Profile.FormatSuffixes {
 		service.formatSuffixes[format.Kind+"\x00"+format.Format] = format.Suffixes
 	}
-	index := bundle.Index
+	// 上游漂移刷新过的 tlpdb 优先；内嵌 tlpdb 的解压/索引推迟到 currentIndex()
+	// 首次调用，启动（bootstrap.Build）不再付 2–4s。漂移路径罕见，保持即时解析。
 	if data, err := os.ReadFile(cache.TlpdbPath()); err == nil {
 		if database, parseErr := texlive.ParseTlpdbXZ(data); parseErr == nil {
-			refreshed, _ := texlive.BuildTexliveIndex(database, bundle.Profile.LicenseOverrides)
-			index = refreshed
+			index, _ := texlive.BuildTexliveIndex(database, bundle.Profile.LicenseOverrides)
+			service.index.Store(&index)
 		}
 	}
-	service.index.Store(&index)
-	service.packageMaps = buildResourcePackageMaps(index)
 	return service, nil
 }
 
@@ -105,7 +107,20 @@ func (s *resourceService) currentIndex() map[string][]texlive.TexliveProvenance 
 	if pointer := s.index.Load(); pointer != nil {
 		return *pointer
 	}
-	return nil
+	index, err := s.bundle.Index()
+	if err != nil {
+		slog.Error("latex resources: build embedded tlpdb index failed", "err", err)
+		return nil
+	}
+	s.index.Store(&index)
+	return index
+}
+
+func (s *resourceService) currentPackageMaps() map[string][]texlive.TexliveProvenance {
+	s.packageMapsOnce.Do(func() {
+		s.packageMaps = buildResourcePackageMaps(s.currentIndex())
+	})
+	return s.packageMaps
 }
 
 // refreshTlpdb replaces the in-memory index with one built from the current
@@ -685,7 +700,7 @@ func (s *resourceService) getPackageMaps(c *gin.Context) {
 	}
 	var merged bytes.Buffer
 	for _, packageName := range packages {
-		mapFiles := s.packageMaps[packageName]
+		mapFiles := s.currentPackageMaps()[packageName]
 		if len(mapFiles) == 0 {
 			continue
 		}
