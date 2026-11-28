@@ -11,7 +11,7 @@
 
 ## Phase 0: 已完成基础脚手架
 
-- [x] 在 `/home/ling/GraduateProject/frontend` 初始化 React + TypeScript Vite 项目
+- [x] 在 `<private-repo>/frontend` 初始化 React + TypeScript Vite 项目
 - [x] 使用命令 `pnpm create vite@latest . -- --template react-ts`
 - [x] 确认前端包管理器固定为 `pnpm`
 
