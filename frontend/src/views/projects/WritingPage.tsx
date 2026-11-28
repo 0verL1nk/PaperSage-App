@@ -898,9 +898,10 @@ export function WritingPage() {
 
   const loadCompileHistory = async (limit?: number) => {
     if (isGuest) {
+      // 游客没有服务端编译记录，这是空态而不是失败：走中性说明，不占用错误态。
       setCompileHistory([])
       setCompileHistoryTotal(0)
-      setCompileHistoryError('游客模式的编译记录不会保存，登录后可查看历史编译')
+      setCompileHistoryError(null)
       return
     }
     setIsCompileHistoryLoading(true)
@@ -1492,7 +1493,9 @@ export function WritingPage() {
                       ) : compileHistoryError ? (
                         <DropdownMenuItem disabled className="whitespace-normal text-destructive">加载失败：{compileHistoryError}</DropdownMenuItem>
                       ) : compileHistory.length === 0 ? (
-                        <DropdownMenuItem disabled>暂无编译记录</DropdownMenuItem>
+                        <DropdownMenuItem disabled className="whitespace-normal">
+                          {isGuest ? '游客模式的编译记录不会保存，登录后可查看历史编译' : '暂无编译记录'}
+                        </DropdownMenuItem>
                       ) : compileHistory.map((item) => (
                         <DropdownMenuItem
                           key={item.job_id}

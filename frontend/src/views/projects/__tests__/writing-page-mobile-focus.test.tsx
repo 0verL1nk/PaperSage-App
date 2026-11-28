@@ -119,6 +119,7 @@ import { prepareForUpdate } from '@/lib/update-prepare'
 import { compileLatexInBrowser } from '@/lib/latex/swiftlatex-browser-compiler'
 import { createBrowserCompileJob, fetchLatexFileContent, reportBrowserCompileFailure } from '@/services/latex-api'
 import { useCompileStore } from '@/store/compile-store'
+import { useSessionStore } from '@/store/session-store'
 
 // 手机端「编译」主操作挂在 WorkspaceLayout 的顶栏插槽里，单测需要自己提供插槽宿主。
 function renderWritingPage() {
@@ -303,5 +304,18 @@ describe('WritingPage LaTeX project import', () => {
     expect(mocks.createLatexFile).toHaveBeenCalledWith('project-1', 'body/ch1_intro.tex', 'chapter one')
     expect(mocks.createLatexFile).toHaveBeenCalledTimes(2)
     expect(mocks.uploadLatexFile).not.toHaveBeenCalled()
+  })
+
+  it('游客的编译历史是中性空态，不出现「加载失败」', async () => {
+    useSessionStore.setState({ isGuest: true })
+    const { unmount } = renderWritingPage()
+    try {
+      await userEvent.click(screen.getByRole('button', { name: '编译历史' }))
+      expect(await screen.findByText('游客模式的编译记录不会保存，登录后可查看历史编译')).toBeInTheDocument()
+      expect(screen.queryByText(/加载失败/)).not.toBeInTheDocument()
+    } finally {
+      unmount()
+      useSessionStore.setState({ isGuest: false })
+    }
   })
 })
