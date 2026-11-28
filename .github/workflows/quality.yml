@@ -1,11 +1,14 @@
 name: Quality
 
-# 开源工程规范门禁：PR 标题、文档断链、依赖许可证。
-# 三个 job 都远短于 E2E 的 7 分钟关键路径，并行跑不会拉长 PR 总时长，
+# 开源工程规范门禁：PR 标题、防复发章节、文档断链、依赖许可证。
+# 四个 job 都远短于 E2E 的 7 分钟关键路径，并行跑不会拉长 PR 总时长，
 # 因此不做 paths 过滤——过滤本身还要额外引一个 paths-filter action。
 on:
   pull_request:
     branches: [main]
+    # 改描述（body）后也要重跑：否则补上「防复发」章节的 PR 不会自动变绿；
+    # 改标题后 pr-title 同理需要重跑。
+    types: [opened, edited, reopened, synchronize]
   push:
     branches: [main]
   schedule:
@@ -34,6 +37,27 @@ jobs:
       - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  pr-guard:
+    name: pr-guard
+    # 依赖自动更新 PR 不写模板章节，按作者跳过；人工 PR 一律校验。
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 只需要门禁脚本，不拉全仓。
+          sparse-checkout: scripts
+      - name: Self-test guard script
+        run: bash scripts/test-check-pr-guard.sh
+      # PR 描述只经事件文件交给脚本解析，不插进 run: 命令，避免命令注入。
+      - name: Check 防复发 section and branch freshness
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check-pr-guard.sh
 
   links:
     name: links
