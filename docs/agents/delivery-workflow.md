@@ -36,7 +36,7 @@ Lead 负责拆解、集成和最终验收，不把所有实现包办；并行任
 - 不直接推 main；通过 PR 合并，使用 squash merge。
 - PR 必须通过 Server CI、Frontend CI、Playwright E2E 与依赖检查；失败先修，不绕过门禁。
 - 工作树里未完成的实验性改动不得混入 PR；提交前逐项核对 `git status`。
-- PR 标题用 `type(scope): 简述`；描述包含 Summary、Test plan、未验收/风险。
+- PR 标题用 `type(scope): 简述`；描述包含 Summary、Test plan、未验收/风险；缺陷修复类必须有「防复发」章节（新增的 Lint / 静态检查 / 回归测试，或说明为何不适合静态化）。
 
 ## 5. 并行协作
 
