@@ -1,3 +1,6 @@
+import { parseBibEntries } from './bibtex'
+import type { BibEntry } from './bibtex'
+
 /**
  * 全项目秒级确定性体检（纯函数，无模型）。
  *
@@ -44,6 +47,8 @@ export type PreflightResult = {
   roots: string[]
   checkedFiles: number
   warnings: string[]
+  /** 正文声明的 .bib 文件（已按声明文件目录解析、去重）。 */
+  bibFiles: string[]
 }
 
 const DOCUMENTCLASS_RE = /\\documentclass(?:\[[^\]]*\])?\s*\{[^}]+\}/
@@ -51,9 +56,16 @@ const BEGIN_DOCUMENT_RE = /\\begin\s*\{document\}/
 const END_DOCUMENT_RE = /\\end\s*\{document\}/
 const LABEL_RE = /\\label\s*\{([^}]+)\}/g
 const REF_RE = /\\(?:ref|eqref|autoref|pageref|cref|Cref)\s*\{([^}]+)\}/g
-const CITE_RE = /\\(?:cite|parencite|textcite|autocite|citep|citet)\*?(?:\[[^\]]*\]){0,2}\s*\{([^}]+)\}/g
-const BIB_ENTRY_RE = /@\w+\s*\{\s*([^,\s]+)\s*,/g
+const CITE_COMMANDS =
+  'citeyearpar|parencites|textcites|autocites|citeauthor|parencite|textcite|autocite|smartcite|supercite|fullcite|footcite|citealp|citealt|citeyear|nocite|citep|citet|cite|Cite|Citep|Citet'
+const CITE_RE = new RegExp(String.raw`\\(?:${CITE_COMMANDS})\*?(?:\[[^\]]*\]){0,2}\s*\{([^}]+)\}`, 'g')
+const CITE_TEST_RE = new RegExp(String.raw`\\(?:${CITE_COMMANDS})\*?(?:\[[^\]]*\]){0,2}\s*\{[^}]+\}`)
 const BIBITEM_RE = /\\bibitem(?:\[[^\]]*\])?\s*\{([^}]+)\}/g
+const BIBLIOGRAPHY_RE = /\\bibliography\s*\{([^}]+)\}/g
+const ADDBIBRESOURCE_RE = /\\addbibresource\s*\{([^}]+)\}/g
+const NOCITE_ALL_RE = /\\nocite\s*\{\s*\*\s*\}/
+const INLINE_VERB_RE = /\\verb\*?([^A-Za-z\s])([^\n]*?)\1/g
+const VERBATIM_ENV_RE = /\\begin\s*\{(verbatim\*?|Verbatim\*?|lstlisting\*?|minted|comment)\}(?:\s*\[[^\]]*\])?([\s\S]*?)\\end\s*\{\1\}/g
 const INCLUDE_RE = /\\(?:input|include|subfile)\s*\{([^}]+)\}/g
 const ENVIRONMENT_RE = /\\begin\{(figure|table)\*?\}([\s\S]*?)\\end\{\1\*?\}/g
 const PLACEHOLDER_RE = /\b(?:TODO|FIXME|XXX)\b/g
@@ -74,6 +86,20 @@ export function stripLatexComments(source: string): string {
     .join('\n')
 }
 
+/**
+ * 把逐字环境与 \verb 内容清空（保留换行，行号不变）。
+ * 先清 verbatim 再清注释：\verb|100%| 里的 % 不是注释。
+ */
+export function stripVerbatim(source: string): string {
+  const blank = (text: string) => text.replace(/[^\n]/g, '')
+  return source.replace(INLINE_VERB_RE, blank).replace(VERBATIM_ENV_RE, blank)
+}
+
+/** 扫描前的统一净化：逐字内容 → 注释。 */
+function scanSource(source: string): string {
+  return stripLatexComments(stripVerbatim(source))
+}
+
 export function normalizePreflightPath(raw: string): string {
   let p = raw.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/')
   while (p.startsWith('./')) p = p.slice(2)
@@ -84,6 +110,12 @@ export function normalizePreflightPath(raw: string): string {
 function includePath(raw: string): string {
   const p = normalizePreflightPath(raw)
   return /\.[a-z0-9]+$/i.test(p) ? p : `${p}.tex`
+}
+
+/** 把声明中的相对路径按声明文件所在目录解析。 */
+function relativeTo(filePath: string, raw: string): string {
+  const slash = filePath.lastIndexOf('/')
+  return normalizePreflightPath(slash < 0 ? raw : `${filePath.slice(0, slash)}/${raw}`)
 }
 
 function lineAt(content: string, index: number): number {
@@ -119,7 +151,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
 
   const roots = input.roots?.length
     ? input.roots.map(normalizePreflightPath)
-    : files.filter((f) => DOCUMENTCLASS_RE.test(stripLatexComments(f.content))).map((f) => f.path).sort()
+    : files.filter((f) => DOCUMENTCLASS_RE.test(scanSource(f.content))).map((f) => f.path).sort()
   const defaultRoot = roots[0]
 
   if (roots.length === 0) {
@@ -138,7 +170,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   }
 
   if (defaultRoot) {
-    const rootContent = stripLatexComments(byPath.get(defaultRoot)?.content ?? '')
+    const rootContent = scanSource(byPath.get(defaultRoot)?.content ?? '')
     if (!BEGIN_DOCUMENT_RE.test(rootContent) || !END_DOCUMENT_RE.test(rootContent)) {
       issues.push(
         issue(
@@ -160,7 +192,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
     visited.add(filePath)
     const file = byPath.get(filePath)
     if (!file) return
-    const content = stripLatexComments(file.content)
+    const content = scanSource(file.content)
     for (const match of content.matchAll(INCLUDE_RE)) {
       const target = includePath(match[1])
       included.add(target)
@@ -183,7 +215,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   } else {
     for (const f of files) {
       if (!f.path.toLowerCase().endsWith('.tex')) continue
-      for (const match of stripLatexComments(f.content).matchAll(INCLUDE_RE)) included.add(includePath(match[1]))
+      for (const match of scanSource(f.content).matchAll(INCLUDE_RE)) included.add(includePath(match[1]))
     }
   }
 
@@ -191,7 +223,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   const labels = new Map<string, { filePath: string; line: number }[]>()
   for (const file of files) {
     if (!file.path.toLowerCase().endsWith('.tex')) continue
-    const content = stripLatexComments(file.content)
+    const content = scanSource(file.content)
     for (const match of content.matchAll(LABEL_RE)) {
       const list = labels.get(match[1]) ?? []
       list.push({ filePath: file.path, line: lineAt(content, match.index ?? 0) })
@@ -216,7 +248,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   const referenced = new Set<string>()
   for (const file of files) {
     if (!file.path.toLowerCase().endsWith('.tex')) continue
-    const content = stripLatexComments(file.content)
+    const content = scanSource(file.content)
     for (const match of content.matchAll(REF_RE)) {
       for (const name of match[1].split(',').map((s) => s.trim()).filter(Boolean)) {
         referenced.add(name)
@@ -232,7 +264,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   // 图表标签未被正文引用
   for (const file of files) {
     if (!file.path.toLowerCase().endsWith('.tex')) continue
-    const content = stripLatexComments(file.content)
+    const content = scanSource(file.content)
     for (const env of content.matchAll(ENVIRONMENT_RE)) {
       for (const label of (env[2] ?? '').matchAll(LABEL_RE)) {
         if (!referenced.has(label[1])) {
@@ -246,23 +278,107 @@ export function runPreflight(input: PreflightInput): PreflightResult {
     }
   }
 
-  // 文献键
+  // 文献条目、文献键与文献文件声明
+  const bibEntries: BibEntry[] = []
   const bibKeys = new Set<string>()
-  let hasBibSource = false
   for (const file of files) {
-    const content = stripLatexComments(file.content)
-    if (file.path.toLowerCase().endsWith('.bib')) {
-      hasBibSource = true
-      for (const match of content.matchAll(BIB_ENTRY_RE)) bibKeys.add(match[1])
-    } else if (file.path.toLowerCase().endsWith('.tex')) {
-      for (const match of content.matchAll(BIBITEM_RE)) {
-        hasBibSource = true
-        bibKeys.add(match[1])
-      }
+    if (!file.path.toLowerCase().endsWith('.bib')) continue
+    const entries = parseBibEntries(file.path, file.content)
+    bibEntries.push(...entries)
+    for (const entry of entries) bibKeys.add(entry.key)
+  }
+
+  const bibItemPositions = new Map<string, { filePath: string; line: number }[]>()
+  for (const file of files) {
+    if (!file.path.toLowerCase().endsWith('.tex')) continue
+    const content = scanSource(file.content)
+    for (const match of content.matchAll(BIBITEM_RE)) {
+      bibKeys.add(match[1])
+      const list = bibItemPositions.get(match[1]) ?? []
+      list.push({ filePath: file.path, line: lineAt(content, match.index ?? 0) })
+      bibItemPositions.set(match[1], list)
     }
   }
+  const hasBibSource =
+    files.some((file) => file.path.toLowerCase().endsWith('.bib')) || bibItemPositions.size > 0
+
+  const declarations: { declared: string; filePath: string; line: number }[] = []
+  for (const file of files) {
+    if (!file.path.toLowerCase().endsWith('.tex')) continue
+    const content = scanSource(file.content)
+    for (const match of content.matchAll(BIBLIOGRAPHY_RE)) {
+      const line = lineAt(content, match.index ?? 0)
+      for (const raw of match[1].split(',').map((s) => s.trim()).filter(Boolean)) {
+        const name = /\.bib$/i.test(raw) ? raw : `${raw}.bib`
+        declarations.push({ declared: relativeTo(file.path, name), filePath: file.path, line })
+      }
+    }
+    for (const match of content.matchAll(ADDBIBRESOURCE_RE)) {
+      const raw = match[1].trim()
+      if (!/\.bib$/i.test(raw)) continue
+      declarations.push({ declared: relativeTo(file.path, raw), filePath: file.path, line: lineAt(content, match.index ?? 0) })
+    }
+  }
+  const bibFiles = [...new Set(declarations.map((item) => item.declared))]
+  const declaredFiles = new Set(bibFiles)
+  const missingDeclared = new Set<string>()
+  for (const item of declarations) {
+    if (byPath.has(item.declared) || missingDeclared.has(item.declared)) continue
+    missingDeclared.add(item.declared)
+    issues.push(
+      issue('missing-bib-file', 'serious', '参考文献文件不存在', `正文声明了 ${item.declared}，但项目里没有这个文件。`, item.filePath, item.line),
+    )
+  }
+
+  const citeKeyPositions = new Map<string, { filePath: string; line: number }[]>()
+  for (const entry of bibEntries) {
+    const list = citeKeyPositions.get(entry.key) ?? []
+    list.push({ filePath: entry.filePath, line: entry.line })
+    citeKeyPositions.set(entry.key, list)
+  }
+  for (const [key, positions] of bibItemPositions) {
+    const list = citeKeyPositions.get(key) ?? []
+    list.push(...positions)
+    citeKeyPositions.set(key, list)
+  }
+  for (const [key, positions] of citeKeyPositions) {
+    if (positions.length < 2) continue
+    const sorted = [...positions].sort((a, b) => a.filePath.localeCompare(b.filePath) || a.line - b.line)
+    issues.push(
+      issue('duplicate-citekey', 'serious', '文献键重复', `${key} 在多处定义（${sorted.map((item) => `${item.filePath}:${item.line}`).join('、')}），编译时只会用其中一个。`, sorted[1].filePath, sorted[1].line),
+    )
+  }
+
+  for (const entry of bibEntries) {
+    if (!entry.broken) continue
+    issues.push(
+      issue('bib-parse-error', 'suggestion', '文献格式有问题', `${entry.filePath} 第 ${entry.line} 行的条目没能完整解析，导入或编译时可能出错。`, entry.filePath, entry.line),
+    )
+  }
+
+  const citedKeys = new Set<string>()
+  for (const file of files) {
+    if (!file.path.toLowerCase().endsWith('.tex')) continue
+    for (const match of scanSource(file.content).matchAll(CITE_RE)) {
+      for (const key of match[1].split(',').map((s) => s.trim()).filter(Boolean)) citedKeys.add(key)
+    }
+  }
+
+  const citesEverything = files.some((file) => file.path.toLowerCase().endsWith('.tex') && NOCITE_ALL_RE.test(scanSource(file.content)))
+  if (!citesEverything) {
+    const targetFiles = bibFiles.length
+      ? declaredFiles
+      : new Set(files.filter((file) => file.path.toLowerCase().endsWith('.bib')).map((file) => file.path))
+    for (const entry of bibEntries) {
+      if (!targetFiles.has(entry.filePath) || citedKeys.has(entry.key)) continue
+      issues.push(
+        issue('uncited-entry', 'suggestion', '文献没有被正文引用', `${entry.filePath} 里的 ${entry.key} 没有在正文里出现。如果只是备用资料，可以在正文里加 \\nocite{${entry.key}}；否则请补上引用或删掉它。`, entry.filePath, entry.line),
+      )
+    }
+  }
+
   if (!hasBibSource) {
-    const citesWithoutBib = files.some((file) => file.path.toLowerCase().endsWith('.tex') && CITE_RE.test(stripLatexComments(file.content)))
+    const citesWithoutBib = files.some((file) => file.path.toLowerCase().endsWith('.tex') && CITE_TEST_RE.test(scanSource(file.content)))
     if (citesWithoutBib) {
       const first = files.find((file) => file.path.toLowerCase().endsWith('.tex'))
       issues.push(issue('no-bibliography', 'serious', '缺少参考文献入口', `${first?.path ?? '项目'} 使用了引用命令，但项目里没有 .bib 文件或文献表。`, first?.path))
@@ -270,8 +386,9 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   } else {
     for (const file of files) {
       if (!file.path.toLowerCase().endsWith('.tex')) continue
-      const content = stripLatexComments(file.content)
+      const content = scanSource(file.content)
       for (const match of content.matchAll(CITE_RE)) {
+        if (/^\\nocite/.test(match[0])) continue
         for (const key of match[1].split(',').map((s) => s.trim()).filter(Boolean)) {
           if (!bibKeys.has(key)) {
             issues.push(
@@ -286,7 +403,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   // 占位符与待办
   for (const file of files) {
     if (!file.path.toLowerCase().endsWith('.tex')) continue
-    const content = stripLatexComments(file.content)
+    const content = scanSource(file.content)
     for (const match of content.matchAll(PLACEHOLDER_RE)) {
       issues.push(
         issue('todo-marker', 'suggestion', '残留待办标记', `${file.path} 里还有 ${match[0]}，交稿前请处理。`, file.path, lineAt(content, match.index ?? 0)),
@@ -307,5 +424,5 @@ export function runPreflight(input: PreflightInput): PreflightResult {
 
   issues.sort((a, b) => (a.filePath ?? '').localeCompare(b.filePath ?? '') || (a.line ?? 0) - (b.line ?? 0))
   if (files.length === 0) warnings.push('项目里还没有 .tex 文件。')
-  return { issues, roots, checkedFiles: files.length, warnings }
+  return { issues, roots, checkedFiles: files.length, warnings, bibFiles }
 }

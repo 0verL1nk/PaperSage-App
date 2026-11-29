@@ -1,6 +1,19 @@
 import * as Monaco from 'monaco-editor'
 // @ts-expect-error lezer-generator output has no type declarations
 import { parser } from './lezer-latex/latex.mjs'
+import {
+  citeSuggestion,
+  detectCitationContext,
+  labelSuggestion,
+  type CiteCandidate,
+  type LabelCandidate,
+} from './latex/citation-completion'
+
+/** 撰写页把文献库与标签放进 ref，provider 每次触发时读取，不因数据变化重注册。 */
+export type CitationCompletionSource = {
+  citeCandidates: () => CiteCandidate[]
+  labelCandidates: () => LabelCandidate[]
+}
 
 const LATEX_TOKENIZER: Monaco.languages.IMonarchLanguage = {
   defaultToken: '',
@@ -59,7 +72,16 @@ const LATEX_TOKENIZER: Monaco.languages.IMonarchLanguage = {
   },
 }
 
-export function registerLatexLsp(monaco: typeof Monaco) {
+// Monaco 的 provider 注册是全局的：StrictMode 下 effect 会跑两次，重复注册会让
+// 每个候选出现两遍，所以用 WeakSet 保证每个 monaco 实例只注册一次。
+const registeredInstances = new WeakSet<object>()
+const citationSource: { current: CitationCompletionSource | null } = { current: null }
+
+export function registerLatexLsp(monaco: typeof Monaco, source?: CitationCompletionSource) {
+  if (source) citationSource.current = source
+  if (registeredInstances.has(monaco)) return
+  registeredInstances.add(monaco)
+
   monaco.languages.register({ id: 'latex' })
   monaco.languages.setMonarchTokensProvider('latex', LATEX_TOKENIZER)
 
@@ -131,7 +153,7 @@ export function registerLatexLsp(monaco: typeof Monaco) {
 
   // 2. Autocomplete (Completion Item Provider)
   monaco.languages.registerCompletionItemProvider('latex', {
-    triggerCharacters: ['\\', '{'],
+    triggerCharacters: ['\\', '{', ','],
     provideCompletionItems: (model: Monaco.editor.ITextModel, position: Monaco.Position) => {
       const textUntilPosition = model.getValueInRange({
         startLineNumber: position.lineNumber,
@@ -139,6 +161,34 @@ export function registerLatexLsp(monaco: typeof Monaco) {
         endLineNumber: position.lineNumber,
         endColumn: position.column
       })
+
+      // \cite{ / \ref{ 上下文优先：只在光标位于命令参数内时接管，其余走命令名补全。
+      const citationContext = detectCitationContext(textUntilPosition)
+      const currentSource = citationSource.current
+      if (citationContext && currentSource) {
+        const citationRange = {
+          startLineNumber: position.lineNumber,
+          endLineNumber: position.lineNumber,
+          startColumn: citationContext.replaceStart + 1,
+          endColumn: position.column,
+        }
+        if (citationContext.kind === 'cite') {
+          return {
+            suggestions: currentSource.citeCandidates().map((candidate) => ({
+              ...citeSuggestion(candidate),
+              kind: Monaco.languages.CompletionItemKind.Reference,
+              range: citationRange,
+            })),
+          }
+        }
+        return {
+          suggestions: currentSource.labelCandidates().map((candidate) => ({
+            ...labelSuggestion(candidate),
+            kind: Monaco.languages.CompletionItemKind.Reference,
+            range: citationRange,
+          })),
+        }
+      }
 
       const suggestions: Monaco.languages.CompletionItem[] = []
       const word = model.getWordUntilPosition(position)

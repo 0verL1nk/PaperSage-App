@@ -16,6 +16,7 @@ import {
   useReviewOptions,
   useReviewRuns,
 } from '@/services/review-api'
+import { useProjectSnapshot } from '@/hooks/use-project-snapshot'
 import { useSessionStore } from '@/store/session-store'
 import { useSettingsStore } from '@/store/settings-store'
 import type { ChapterReviewPayload, ResearchArtifact, ReviewDimensionKey, ReviewFinding } from '@/types/research'
@@ -28,7 +29,7 @@ import {
 import { FindingsPanel } from './review/findings-panel'
 import { ProvenanceSheet } from './review/provenance-sheet'
 import { ReadinessOverview } from './review/readiness-overview'
-import { runPreflight } from './review/preflight'
+import { runPreflight } from '@/lib/latex/preflight'
 import { RunProgress } from './review/run-progress'
 import { ScopePanel } from './review/scope-panel'
 import { SelfCheckCard } from './review/self-check-card'
@@ -128,6 +129,13 @@ export function ReviewPage() {
     [options],
   )
 
+  // 游客同样能跑格式与结构自检：内容来自本地工作区，不需要登录。
+  const guestSnapshot = useProjectSnapshot(projectId, { enabled: isGuest })
+  const guestPreflight = useMemo(
+    () => (guestSnapshot.data ? runPreflight({ files: guestSnapshot.data.files, roots: guestSnapshot.data.roots }) : null),
+    [guestSnapshot.data],
+  )
+
   const unitTitleByFile = useMemo(() => {
     const map = new Map<string, string>()
     for (const unit of options?.units ?? []) {
@@ -212,11 +220,20 @@ export function ReviewPage() {
         />
 
         {isGuest ? (
-          <SectionCard title="登录后使用提交前检查">
-            <p className="text-body-sm text-muted-foreground">
-              检查会读取项目里的章节与资料，并把结果保存在项目里。登录后再回来，历史记录也会在。
-            </p>
-          </SectionCard>
+          <>
+            <SectionCard title="登录后使用提交前检查">
+              <p className="text-body-sm text-muted-foreground">
+                检查会读取项目里的章节与资料，并把结果保存在项目里。登录后再回来，历史记录也会在。下面的格式与结构自检在本地就能跑。
+              </p>
+            </SectionCard>
+            <SelfCheckCard
+              result={guestPreflight}
+              loading={guestSnapshot.isPending}
+              error={guestSnapshot.error ? friendlyErrorMessage(guestSnapshot.error) : ''}
+              onRetry={() => void guestSnapshot.refetch()}
+              projectId={projectId}
+            />
+          </>
         ) : (
           <>
             <ReadinessOverview findings={findings} dimensions={dimensions} updatedAt={selectedUpdatedAt} />

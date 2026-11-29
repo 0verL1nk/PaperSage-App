@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react'
 
 import { ErrorState, LoadingState, SectionCard, StatusBadge } from '@/components/shared'
 import type { StatusTone } from '@/components/shared'
-import type { PreflightIssue, PreflightResult } from './preflight'
+import type { PreflightIssue, PreflightResult } from '@/lib/latex/preflight'
 
 const SEVERITY_TONE: Record<PreflightIssue['severity'], StatusTone> = {
   blocking: 'danger',
