@@ -63,6 +63,15 @@ type Settings struct {
 
 	CompileIncrementalSyncEnabled bool `env:"COMPILE_INCREMENTAL_SYNC_ENABLED" envDefault:"true"`
 
+	// 文献元数据（Crossref / arXiv）。base URL 必须 https 且不含凭据；
+	// CITATION_ALLOW_PRIVATE_METADATA 只用于本地/E2E 的假上游。
+	CrossrefAPIBase              string        `env:"CROSSREF_API_BASE" envDefault:"https://api.crossref.org"`
+	ArxivAPIBase                 string        `env:"ARXIV_API_BASE" envDefault:"https://export.arxiv.org"`
+	CitationMetadataTimeout      time.Duration `env:"CITATION_METADATA_TIMEOUT" envDefault:"10s"`
+	CitationContactEmail         string        `env:"CITATION_CONTACT_EMAIL"`
+	CitationAllowPrivateMetadata bool          `env:"CITATION_ALLOW_PRIVATE_METADATA" envDefault:"false"`
+	CitationResolvePerMinute     int           `env:"CITATION_RESOLVE_PER_MINUTE" envDefault:"20"`
+
 	AppURL                      string `env:"APP_URL" envDefault:"http://localhost:5173"` // 验证邮件链接前缀
 	NeonDatabaseURL             string `env:"NEON_DATABASE_URL"`
 	AgentAPIKey                 string `env:"AGENT_API_KEY"`
@@ -161,6 +170,12 @@ func Load() (*Settings, error) {
 	}
 	if s.LatexResourceCacheMaxBytes <= 0 {
 		return nil, fmt.Errorf("LATEX_RESOURCE_CACHE_MAX_BYTES must be positive")
+	}
+	if s.CitationMetadataTimeout <= 0 {
+		return nil, fmt.Errorf("CITATION_METADATA_TIMEOUT must be positive")
+	}
+	if s.CitationResolvePerMinute <= 0 {
+		s.CitationResolvePerMinute = 20
 	}
 	if s.CompileDiagnosticRetentionDays < 1 {
 		s.CompileDiagnosticRetentionDays = 1

@@ -16,6 +16,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/agent"
 	"github.com/0verL1nk/GraduateProject/server/internal/agent/modelregistry"
 	"github.com/0verL1nk/GraduateProject/server/internal/auth"
+	"github.com/0verL1nk/GraduateProject/server/internal/citations"
 	"github.com/0verL1nk/GraduateProject/server/internal/compilediag"
 	"github.com/0verL1nk/GraduateProject/server/internal/config"
 	"github.com/0verL1nk/GraduateProject/server/internal/documents"
@@ -137,6 +138,19 @@ func Build(ctx context.Context, cfg *config.Settings) (*App, error) {
 	recheckSvc := recheck.NewService(db)
 	sourcesSvc := sources.NewService(db, s3)
 
+	// 文献元数据只访问固定的 Crossref / arXiv；base URL 在此校验（https、无凭据）。
+	citationResolver, err := citations.NewHTTPResolver(citations.ResolverConfig{
+		CrossrefBase: cfg.CrossrefAPIBase,
+		ArxivBase:    cfg.ArxivAPIBase,
+		ContactEmail: cfg.CitationContactEmail,
+		Timeout:      cfg.CitationMetadataTimeout,
+		AllowPrivate: cfg.CitationAllowPrivateMetadata,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("citation metadata init: %w", err)
+	}
+	citationSvc := citations.NewService(citationResolver, cfg.CitationResolvePerMinute)
+
 	// 学术规范资源库：内置种子随二进制分发，启动时幂等写入。
 	// 种子校验不通过时启动失败——不允许无出处的规范进库。
 	normSvc := norms.NewService(db)
@@ -201,6 +215,7 @@ func Build(ctx context.Context, cfg *config.Settings) (*App, error) {
 	compilediag.Mount(v1, authSvc, compilediag.NewService(db, cfg.CompileDiagnosticRetentionDays))
 	agent.Mount(v1, authSvc.AuthRequired(), agentSvc)
 	review.Mount(v1, authSvc.AuthRequired(), reviewSvc)
+	citations.Mount(v1, authSvc.AuthRequired(), citationSvc)
 
 	return &App{API: engine, DB: db, Close: agentSvc.Close}, nil
 }

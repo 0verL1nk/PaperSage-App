@@ -54,6 +54,10 @@ jobs:
       EMAIL_PROVIDER: smtp
       SMTP_HOST: localhost:2525
       SMTP_USER: e2e@example.com
+      # 文献元数据走进程内假上游，E2E 不访问真实 Crossref / arXiv。
+      CROSSREF_API_BASE: http://localhost:9301
+      ARXIV_API_BASE: http://localhost:9301
+      CITATION_ALLOW_PRIVATE_METADATA: 'true'
       # Frontend
       # The frontend reads VITE_API_BASE_URL (not VITE_API_BASE) — see
       # frontend/src/lib/env.ts. Using an absolute URL bypasses the Vite
@@ -113,6 +117,25 @@ jobs:
           done
           echo "Fake SMTP did not start in 30s"
           cat "$GITHUB_WORKSPACE/logs/fakesmtp.log" || true
+          exit 1
+
+      # 文献元数据假上游：Crossref/arXiv 的固定响应，避免 E2E 访问公网。
+      - name: Start fake citation metadata
+        working-directory: server
+        run: |
+          go build -o bin/fakecitation ./cmd/fakecitation
+          nohup ./bin/fakecitation --addr :9301 \
+            > "$GITHUB_WORKSPACE/logs/fakecitation.log" 2>&1 &
+          echo $! > /tmp/fakecitation.pid
+          for i in {1..30}; do
+            if curl -sf "http://localhost:9301/works/10.1000/xyz" >/dev/null 2>&1; then
+              echo "Fake citation ready after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Fake citation did not start in 30s"
+          cat "$GITHUB_WORKSPACE/logs/fakecitation.log" || true
           exit 1
 
       # ── Frontend setup ────────────────────────────────────
