@@ -130,6 +130,11 @@ const INFO_ZH: Record<string, string> = {
   'Server-side LaTeX compilation is disabled. Start compilation from the project editor to use the browser engine.': '当前环境不能在线编译，请到写作页用浏览器编译。',
   'Browser compilation supports only pdflatex and xelatex': '浏览器编译仅支持 pdflatex 和 xelatex 两种编译器',
   'Requested range not satisfiable': '请求的文件范围无效，请刷新后重试',
+  // 文献元数据（DOI / arXiv）
+  'Invalid citation identifier': '编号看起来不完整，请检查 DOI 或 arXiv 编号',
+  'Citation not found': '没有查到这篇文献',
+  'Too many citation lookups': '试得有点频繁，请等一分钟再试',
+  'Citation metadata unavailable': '文献服务暂时没有响应，请稍后再试',
 }
 
 /** 后端带动态剩余次数的错误（逐条翻译整句，避免中英混排） */

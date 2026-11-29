@@ -136,6 +136,11 @@ export const REVIEW = {
     `${V1}/projects/${projectId}/review-runs/${runId}/cancel`,
 } as const
 
+// --- 文献元数据（DOI / arXiv）---
+export const CITATIONS = {
+  resolve: `${V1}/citations/resolve`,
+} as const
+
 // --- Research organization artifacts ---
 // --- 学术规范资源库 ---
 export const NORMS = {
