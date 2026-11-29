@@ -39,6 +39,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/store/query"
 	"github.com/0verL1nk/GraduateProject/server/internal/syssettings"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 	"github.com/0verL1nk/GraduateProject/server/internal/writingstate"
 )
 
@@ -140,7 +141,7 @@ func NewWithClsi(t *testing.T, clsiURL string) *TestServer {
 	documents.Mount(v1, authSvc.AuthRequired(), docSvc)
 	settings.Mount(v1, authSvc.AuthRequired(), setSvc)
 	syssettings.Mount(v1, authSvc.ChainMiddleware(auth.AdminRequired()), syssettings.NewService(db))
-	ragStore, err2 := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	ragStore, err2 := rag.NewStore(db, ragfake.New(64), "")
 	if err2 != nil {
 		t.Fatalf("rag store: %v", err2)
 	}

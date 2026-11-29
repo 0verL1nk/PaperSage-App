@@ -25,6 +25,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 // 契约：完整 ReAct 循环。假 OpenAI 服务第 1 轮返回 tool_call，
@@ -106,7 +107,7 @@ func TestAgentReActLoop(t *testing.T) {
 	mem := testutil.NewMemStorage()
 	require.NoError(t, mem.Put(context.Background(), s3Key, []byte("hello")))
 
-	rgStore, rerr := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	rgStore, rerr := rag.NewStore(db, ragfake.New(64), "")
 	require.NoError(t, rerr)
 	agentSvc := agent.NewService(db, mem, nil, cfg, rgStore)
 	authSvc := auth.NewService(db, cfg, nil)
@@ -219,7 +220,7 @@ func TestAgentNoModelConfigured(t *testing.T) {
 		BaseModel: store.BaseModel{ID: pid}}).Error)
 
 	cfg := &config.Settings{SecretKey: "t"} // 无 AGENT_*，用户也无设置
-	rgStore2, rerr2 := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	rgStore2, rerr2 := rag.NewStore(db, ragfake.New(64), "")
 	require.NoError(t, rerr2)
 	agentSvc := agent.NewService(db, testutil.NewMemStorage(), nil, cfg, rgStore2)
 	authSvc := auth.NewService(db, cfg, nil)

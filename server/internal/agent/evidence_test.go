@@ -14,6 +14,7 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 func TestPersistRunEvidenceIsVersionedAndIdempotent(t *testing.T) {
@@ -98,7 +99,7 @@ func TestPersistWikiSourcesIsIdempotent(t *testing.T) {
 	}
 	_, err = persistRunEvidence(context.Background(), db, runID, []rag.Hit{hit})
 	require.NoError(t, err)
-	ragStore, err := rag.NewStore(db, rag.HashEmbedder{Dim: 16}, "")
+	ragStore, err := rag.NewStore(db, ragfake.New(16), "")
 	require.NoError(t, err)
 	page, err := ragStore.UpsertWiki(context.Background(), pid, "综述页", "内容", "")
 	require.NoError(t, err)

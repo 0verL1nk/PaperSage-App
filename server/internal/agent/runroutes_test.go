@@ -29,6 +29,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 // sseParts 解析 UI Message Stream：跳过终止标记 [DONE]（它不是 JSON part）。
@@ -86,7 +87,7 @@ func TestRunLifecycleContract(t *testing.T) {
 	fake := fakeOpenAI(t)
 	cfg := &config.Settings{SecretKey: "t", AgentAPIKey: "k",
 		AgentBaseURL: fake.URL, AgentModel: "test-model", AgentAllowPrivateProviderURLs: true}
-	rgStore, rerr := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	rgStore, rerr := rag.NewStore(db, ragfake.New(64), "")
 	require.NoError(t, rerr)
 	svc := agent.NewService(db, testutil.NewMemStorage(), nil, cfg, rgStore)
 
@@ -431,7 +432,7 @@ func TestChildRunClosesBeforeParentOnCancelAndError(t *testing.T) {
 			t.Cleanup(fake.Close)
 			t.Cleanup(func() { close(release) })
 			svc, db, path, do := lifecycleAPI(t, fake.URL)
-			svc.RAG, _ = rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+			svc.RAG, _ = rag.NewStore(db, ragfake.New(64), "")
 			id := createdRunID(t, do(http.MethodPost, path, `{"content":"search","expectedThreadVersion":0}`))
 			t.Cleanup(func() { svc.CancelRun(id) })
 			var children []store.AgentRun
