@@ -540,3 +540,10 @@ html.desktop-client body {
   background: var(--primary);
   opacity: 0.75;
 }
+
+.citation-jump-highlight {
+  background: rgb(251 191 36 / 0.35);
+}
+.dark .citation-jump-highlight {
+  background: rgb(245 158 11 / 0.18);
+}

@@ -136,6 +136,28 @@ export async function mockWritingPageAPIs(page: Page) {
     })
   })
 
+  // 检查页与撰写页共用的项目快照（review/options）；不 mock 会打到真实后端。
+  await page.route(`**/api/v1/projects/${TEST_PROJECT_ID}/review/options`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 200,
+        data: {
+          roots: [{ path: 'main.tex', title: 'main.tex', isDefault: true }],
+          snapshot: [
+            { path: 'main.tex', content: '\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}' },
+            { path: 'sections/intro.tex', content: '\\section{Intro}\n\\label{sec:intro}\nHello\n' },
+            { path: 'refs.bib', content: '@article{known, title={Known}, author={Zhang, San}, year={2023}}\n' },
+          ],
+          snapshotTruncated: false,
+          warnings: [],
+        },
+        info: '',
+      }),
+    })
+  })
+
   // 准备页的「待复查」面板会读 open / resolved 两个状态；不 mock 会打到真实后端。
   await page.route(`**/api/v1/projects/${TEST_PROJECT_ID}/recheck-marks*`, async (route) => {
     await route.fulfill({

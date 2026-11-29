@@ -2,7 +2,7 @@ import '@/lib/monaco-setup'
 import { cn } from '@/lib/utils'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
-import { useParams } from '@tanstack/react-router'
+import { useParams, useSearch } from '@tanstack/react-router'
 import { useSaveWritingState, useWritingState } from '@/services/writing-state-api'
 import {
   Play, Download, Sparkles, Loader2, Square, History, RefreshCw,
@@ -30,7 +30,7 @@ import { MentorCommentCard } from './mentor-comment-card'
 import { Document, Page, pdfjs } from 'react-pdf'
 import { pdfDocumentOptions } from '@/lib/pdf/pdf-js'
 import * as Resizable from 'react-resizable-panels'
-import { registerLatexLsp } from '@/lib/monaco-latex-lsp'
+import { registerLatexLsp, setCitationCompletionSource } from '@/lib/monaco-latex-lsp'
 import { useTheme } from '@/app/theme-context'
 import { resolveDark } from '@/app/theme-context'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -41,6 +41,9 @@ import {
   useMoveLatexFile, useLatexOutputPdf,
 } from '@/hooks/use-latex'
 import { useProjectCompile } from '@/hooks/use-project-compile'
+import { useProjectSnapshot } from '@/hooks/use-project-snapshot'
+import { collectBibEntries } from '@/lib/latex/bibtex'
+import { collectLabels } from '@/lib/latex/labels'
 import { useAutoSave } from '@/hooks/use-auto-save'
 import { PREPARE_UPDATE_EVENT } from '@/lib/update-prepare'
 import { useFolderSyncStatus } from '@/hooks/use-folder-sync-status'
@@ -172,6 +175,7 @@ const NO_RESOURCES: ProjectCompileState['resources'] = {}
 
 export function WritingPage() {
   const { projectId = '' } = useParams({ strict: false })
+  const search = useSearch({ strict: false }) as { file?: string; line?: number }
   const isGuest = useSessionStore((session) => session.isGuest)
   const { data: writingState } = useWritingState(projectId)
   const saveWritingState = useSaveWritingState(projectId)
@@ -560,9 +564,33 @@ export function WritingPage() {
     setPdfBuildId(storeBuildId)
   }, [storePdf, storeBuildId])
 
-  // Monaco LaTeX LSP
+  // 项目快照 → 引用补全候选；不在键入时请求后端。
+  const snapshot = useProjectSnapshot(projectId)
+  const citationSourceRef = useRef<{
+    entries: ReturnType<typeof collectBibEntries>['entries']
+    labels: ReturnType<typeof collectLabels>
+  }>({ entries: [], labels: new Map() })
+  const [snapshotErrorDismissed, setSnapshotErrorDismissed] = useState(false)
   useEffect(() => {
-    if (monaco) registerLatexLsp(monaco)
+    const snapshotFiles = snapshot.data?.files ?? []
+    citationSourceRef.current = {
+      entries: collectBibEntries(snapshotFiles).entries,
+      labels: collectLabels(snapshotFiles),
+    }
+  }, [snapshot.data])
+  useEffect(() => {
+    if (!snapshot.error) setSnapshotErrorDismissed(false)
+  }, [snapshot.error])
+
+  // Monaco LaTeX LSP（注册幂等；source 每次更新，provider 只读 ref）
+  useEffect(() => {
+    if (!monaco) return
+    registerLatexLsp(monaco)
+    setCitationCompletionSource({
+      entries: () => citationSourceRef.current.entries,
+      labels: () => [...citationSourceRef.current.labels.values()].map((occurrences) => occurrences[0]),
+    })
+    return () => setCitationCompletionSource(null)
   }, [monaco])
 
   // Auto-select first file or main.tex
@@ -571,12 +599,14 @@ export function WritingPage() {
     if (!initializedRef.current && files.length > 0) {
       initializedRef.current = true
       const mainFile = files.find((f) => f.file_path === 'main.tex')
-      const target = mainFile?.file_path || files[0].file_path
+      const target = search.file && files.some((f) => f.file_path === search.file)
+        ? search.file
+        : mainFile?.file_path || files[0].file_path
       activeFilePathRef.current = target
       autoSave.setActiveFile(target)
       setActiveFilePath(target)
     }
-  }, [files, autoSave])
+  }, [files, autoSave, search.file])
 
   // Sync editor with loaded file content (skip if user has local edits)
   useEffect(() => {
@@ -646,6 +676,39 @@ export function WritingPage() {
     setEditorContent(autoSave.getContent())
     if (isMobile) setMobileView('editor')
   }, [autoSave, isMobile])
+
+  // 从检查页跳转：切文件、滚到目标行并高亮 2.5 秒。
+  const pendingJumpRef = useRef<{ file: string; line?: number } | null>(null)
+  useEffect(() => {
+    if (!search.file || files.length === 0) return
+    if (!files.some((file) => file.file_path === search.file)) {
+      pendingJumpRef.current = null
+      toast.error('这个文件已经不在了，可能被重命名或删除了。')
+      return
+    }
+    pendingJumpRef.current = { file: search.file, line: search.line }
+    if (activeFilePathRef.current !== search.file) handleSelectFile(search.file)
+  }, [search.file, search.line, files, handleSelectFile])
+
+  useEffect(() => {
+    const pending = pendingJumpRef.current
+    const editor = editorRef.current
+    if (!pending || !editor || activeFilePath !== pending.file) return
+    const model = editor.getModel()
+    if (!model) return
+    pendingJumpRef.current = null
+    const line = Math.min(Math.max(1, pending.line ?? 1), model.getLineCount())
+    editor.revealPositionInCenter({ lineNumber: line, column: 1 })
+    editor.setPosition({ lineNumber: line, column: 1 })
+    editor.focus()
+    if (monaco) {
+      decorationsRef.current?.set([{
+        range: new monaco.Range(line, 1, line, 1),
+        options: { isWholeLine: true, className: 'citation-jump-highlight' },
+      }])
+      window.setTimeout(() => decorationsRef.current?.clear(), 2500)
+    }
+  }, [activeFilePath, fileContent, editorContent, monaco])
 
   const filesRef = useRef(files)
   filesRef.current = files
@@ -1314,6 +1377,15 @@ export function WritingPage() {
           {(!isMobile || mobileView === 'editor') && (
           <Resizable.Panel id="editor" defaultSize={isMobile ? 100 : isWide ? 38 : 42} minSize={25}>
             <section className="h-full flex flex-col min-w-0 bg-background relative select-text border-r">
+              {snapshot.error && !snapshotErrorDismissed ? (
+                <div role="status" className="flex flex-none items-center justify-between gap-2 border-b border-amber-500/20 bg-amber-500/5 px-3 py-1 text-xs text-amber-900 dark:text-amber-200">
+                  <span className="min-w-0 truncate">文献和标签还没读进来，引用补全暂时不可用。</span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <Button type="button" variant="ghost" size="sm" className="h-8" onClick={() => void snapshot.refetch()}>重试</Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-8" aria-label="关闭提示" onClick={() => setSnapshotErrorDismissed(true)}>知道了</Button>
+                  </span>
+                </div>
+              ) : null}
               {/* 手机端 24px 轻提示（文件名 + 保存态），不单独占一层工具条 */}
               <div className={cn(
                 'flex flex-none items-center justify-between border-b border-border/40 bg-muted/10',

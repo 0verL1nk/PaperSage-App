@@ -280,6 +280,13 @@ const projectUploadingRoute = createRoute({
 const projectWritingRoute = createRoute({
   getParentRoute: () => projectLayoutRoute,
   path: '/project/$projectId/writing',
+  // 检查页跳行：只接受项目内文件路径与正整数行号。
+  validateSearch: (search: Record<string, unknown>): { file?: string; line?: number } => ({
+    file: typeof search.file === 'string' && search.file.length <= 500 ? search.file : undefined,
+    line: typeof search.line === 'number' && Number.isInteger(search.line) && search.line > 0 && search.line <= 1_000_000
+      ? search.line
+      : undefined,
+  }),
   component: WritingPage,
 })
 
