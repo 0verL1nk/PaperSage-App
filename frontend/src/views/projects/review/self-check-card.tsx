@@ -1,0 +1,106 @@
+import { Link } from '@tanstack/react-router'
+import { ArrowRight } from 'lucide-react'
+
+import { ErrorState, LoadingState, SectionCard, StatusBadge } from '@/components/shared'
+import type { StatusTone } from '@/components/shared'
+import type { PreflightIssue, PreflightResult } from './preflight'
+
+const SEVERITY_TONE: Record<PreflightIssue['severity'], StatusTone> = {
+  blocking: 'danger',
+  serious: 'warning',
+  suggestion: 'neutral',
+}
+
+const SEVERITY_LABEL: Record<PreflightIssue['severity'], string> = {
+  blocking: '阻断',
+  serious: '严重',
+  suggestion: '建议',
+}
+
+function IssueRow({ issue, projectId }: { issue: PreflightIssue; projectId: string }) {
+  return (
+    <li className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-start">
+      <StatusBadge tone={SEVERITY_TONE[issue.severity]} className="mt-0.5 shrink-0">
+        {SEVERITY_LABEL[issue.severity]}
+      </StatusBadge>
+      <div className="min-w-0 flex-1">
+        <p className="text-body-sm font-medium">{issue.title}</p>
+        <p className="mt-0.5 break-words text-caption text-muted-foreground">{issue.detail}</p>
+      </div>
+      {issue.filePath ? (
+        <Link
+          to="/project/$projectId/writing"
+          params={{ projectId }}
+          search={{ file: issue.filePath, line: issue.line }}
+          className="inline-flex min-h-9 shrink-0 items-center gap-1 text-caption font-medium text-primary hover:underline"
+        >
+          定位到该行<ArrowRight className="size-3.5" />
+        </Link>
+      ) : null}
+    </li>
+  )
+}
+
+/**
+ * 格式与结构自检：按固定清单核对文件与引用，不评价内容，也不冒充模型结论。
+ */
+export function SelfCheckCard({
+  result,
+  loading,
+  error,
+  onRetry,
+  projectId,
+}: {
+  result: PreflightResult | null
+  loading: boolean
+  error: string
+  onRetry: () => void
+  projectId: string
+}) {
+  const issues = result?.issues ?? []
+  const count = (severity: PreflightIssue['severity']) => issues.filter((issue) => issue.severity === severity).length
+  const preview = issues.slice(0, 5)
+
+  return (
+    <SectionCard
+      title="格式与结构自检"
+      description="按固定清单自动核对，不评价内容。"
+      actions={result ? <StatusBadge tone="neutral">规则核对</StatusBadge> : null}
+      contentClassName="space-y-3"
+    >
+      {loading ? (
+        <LoadingState title="正在读取项目文件…" compact variant="spinner" />
+      ) : error ? (
+        <ErrorState title="文件没能读取" description={error} onRetry={onRetry} compact />
+      ) : !result ? null : issues.length === 0 ? (
+        <p className="rounded-md bg-success/10 px-3 py-3 text-body-sm text-success">
+          结构上没发现问题。内容层面的判断要靠下面的检查。
+        </p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2 text-caption">
+            <StatusBadge tone="danger">{count('blocking')} 个阻断</StatusBadge>
+            <StatusBadge tone="warning">{count('serious')} 个严重</StatusBadge>
+            <StatusBadge tone="neutral">{count('suggestion')} 个建议</StatusBadge>
+            <span className="text-muted-foreground">已核对 {result.checkedFiles} 个文件</span>
+          </div>
+          <ul className="divide-y divide-border/60">
+            {preview.map((issue) => <IssueRow key={issue.id} issue={issue} projectId={projectId} />)}
+          </ul>
+          {issues.length > preview.length ? (
+            <details className="text-caption">
+              <summary className="flex min-h-11 cursor-pointer items-center font-medium text-primary">
+                还有 {issues.length - preview.length} 条，展开查看
+              </summary>
+              <ul className="mt-1 divide-y divide-border/60">
+                {issues.slice(preview.length).map((issue) => (
+                  <IssueRow key={issue.id} issue={issue} projectId={projectId} />
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </>
+      )}
+    </SectionCard>
+  )
+}

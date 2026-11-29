@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({ projectId: 'project-1' }),
+  useSearch: () => ({}),
 }))
 vi.mock('@/services/projects-api', () => ({ useProject: () => ({ data: { name: 'project-1' } }) }))
 vi.mock('@/services/writing-state-api', () => ({

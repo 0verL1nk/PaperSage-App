@@ -85,7 +85,14 @@ export interface ChapterDigestPayload {
 }
 
 /** 跨章节检查：语义结论只来自真实模型，页面只负责如实呈现覆盖与依据。 */
-export type ReviewDimensionKey = 'goal_conclusion' | 'evidence_support' | 'cross_section' | 'norm_compliance'
+export type ReviewDimensionKey =
+  | 'goal_conclusion'
+  | 'evidence_support'
+  | 'cross_section'
+  | 'norm_compliance'
+  | 'terminology_consistency'
+  | 'thesis_engineering_closure'
+  | 'paper_contribution_closure'
 export type ReviewDimensionStatus = 'checked' | 'findings' | 'insufficient' | 'not_checked' | 'failed'
 export type ReviewSeverity = 'high' | 'medium' | 'low'
 export type ReviewBasisKind = 'norm' | 'plan' | 'text' | 'source'
@@ -106,6 +113,9 @@ export interface ReviewBasis {
   lineEnd?: number
 }
 
+/** 论断—证据状态：表述强于依据 / 找不到依据。仅 evidence_support 维度会带。 */
+export type ReviewClaimStatus = 'overclaimed' | 'orphaned'
+
 export interface ReviewFinding {
   id: string
   dimension: ReviewDimensionKey
@@ -119,8 +129,28 @@ export interface ReviewFinding {
   problem: string
   basis: ReviewBasis[]
   nextStep: string
+  claimStatus?: ReviewClaimStatus
+  fingerprint?: string
   confidence?: 'high' | 'low'
   anchorVerified?: boolean
+}
+
+export interface ReviewScopeUnit {
+  id: string
+  label: string
+  kind: string
+  status: string
+  source: 'fresh' | 'reused' | string
+  fingerprint: string
+}
+
+export interface ReviewScope {
+  dimensions: ReviewDimensionKey[]
+  files: string[]
+  sectionIds?: string[]
+  incremental: boolean
+  warnings?: string[]
+  units?: ReviewScopeUnit[]
 }
 
 export interface ReviewSource {
@@ -150,6 +180,7 @@ export interface ChapterReviewPayload {
     normsNote?: string
     norms?: ReviewNormEntry[]
   }
+  scope?: ReviewScope
   dimensions: ReviewDimension[]
   findings: ReviewFinding[]
   sourcesRead: ReviewSource[]

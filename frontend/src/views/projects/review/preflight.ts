@@ -6,7 +6,14 @@
  * 界面必须显示「规则 · 非 AI」；语义判断一律交给真实模型。
  */
 
-import { TEMPLATE_PLACEHOLDERS } from '../review-checks'
+/** 模板自带的占位文字（中英文骨架都算未替换）。 */
+export const TEMPLATE_PLACEHOLDERS = [
+  '论文标题',
+  '作者姓名',
+  '从这里开始撰写',
+  'New Project',
+  'Write your content here.',
+]
 
 export type PreflightSeverity = 'blocking' | 'serious' | 'suggestion'
 

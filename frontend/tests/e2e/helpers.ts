@@ -194,6 +194,37 @@ export async function mockWritingPageAPIs(page: Page) {
       body: JSON.stringify({ code: 200, data: [], info: '' }),
     })
   })
+  // 检查页进入即读范围选项与最近任务；未 mock 会打到真实后端并触发 401。
+  await page.route('**/api/v1/projects/*/review/options', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 200,
+        info: '',
+        data: {
+          scenario: 'undergraduate_thesis',
+          scenarioLabel: '本科毕设',
+          roots: [{ path: 'main.tex', title: 'main', isDefault: true }],
+          units: [],
+          files: [],
+          dimensions: [],
+          plan: { status: 'missing' },
+          limits: { maxFiles: 40, maxUnits: 12, maxSnapshotBytes: 2_097_152 },
+          snapshot: [],
+          snapshotTruncated: false,
+          warnings: [],
+        },
+      }),
+    })
+  })
+  await page.route('**/api/v1/projects/*/review-runs**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 200, data: [], info: '' }),
+    })
+  })
 
   await page.route(API_LATEX_FILES, async (route) => {
     await route.fulfill({

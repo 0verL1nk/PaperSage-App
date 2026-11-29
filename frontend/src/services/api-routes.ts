@@ -125,6 +125,17 @@ export const AGENT = {
   artifact: (id: string) => `${V1}/agent/artifacts/${id}`,
 } as const
 
+// --- Review runs（检查任务）---
+export const REVIEW = {
+  options: (projectId: string) => `${V1}/projects/${projectId}/review/options`,
+  runs: (projectId: string) => `${V1}/projects/${projectId}/review-runs`,
+  run: (projectId: string, runId: string) => `${V1}/projects/${projectId}/review-runs/${runId}`,
+  runEvents: (projectId: string, runId: string) =>
+    `${V1}/projects/${projectId}/review-runs/${runId}/events`,
+  cancelRun: (projectId: string, runId: string) =>
+    `${V1}/projects/${projectId}/review-runs/${runId}/cancel`,
+} as const
+
 // --- Research organization artifacts ---
 // --- 学术规范资源库 ---
 export const NORMS = {

@@ -277,9 +277,16 @@ const projectUploadingRoute = createRoute({
 })
 
 // Project writing route
+// 检查页的「定位到该行」用 ?file=&line= 打开对应文件；参数非法时按普通打开处理。
 const projectWritingRoute = createRoute({
   getParentRoute: () => projectLayoutRoute,
   path: '/project/$projectId/writing',
+  validateSearch: (search: Record<string, unknown>): { file?: string; line?: number } => {
+    const file = typeof search.file === 'string' && search.file.trim() ? search.file : undefined
+    const raw = typeof search.line === 'string' ? Number(search.line) : search.line
+    const line = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : undefined
+    return { file, line }
+  },
   component: WritingPage,
 })
 

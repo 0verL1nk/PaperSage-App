@@ -209,6 +209,6 @@ describe('reviewReportProblems', () => {
 
   it('flags missing dimensions instead of treating them as passed', () => {
     const problems = reviewReportProblems(report({ dimensions: [{ key: 'goal_conclusion', status: 'findings' }] }))
-    expect(problems.filter((problem) => problem.includes('缺少维度结果'))).toHaveLength(3)
+    expect(problems.filter((problem) => problem.includes('缺少检查结果'))).toHaveLength(3)
   })
 })
