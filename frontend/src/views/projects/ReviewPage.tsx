@@ -211,7 +211,7 @@ export function ReviewPage() {
           title="提交前，把容易漏的地方过一遍"
           description="先按固定清单核对格式与结构，再选章节和检查项，让模型逐条审阅。"
           actions={(
-            <Button asChild className="min-h-11">
+            <Button asChild className="min-h-[44px]">
               <Link to="/project/$projectId/writing" params={{ projectId }}>
                 打开论文撰写 <ArrowRight className="ml-2 size-4" />
               </Link>
@@ -236,7 +236,12 @@ export function ReviewPage() {
           </>
         ) : (
           <>
-            <ReadinessOverview findings={findings} dimensions={dimensions} updatedAt={selectedUpdatedAt} />
+            <ReadinessOverview
+              findings={findings}
+              dimensions={dimensions}
+              updatedAt={selectedUpdatedAt}
+              lastRunStatus={run?.status}
+            />
 
             {run && runIsLive ? (
               <RunProgress
@@ -256,10 +261,10 @@ export function ReviewPage() {
                 <div className="flex items-start gap-2">
                   <CircleAlert className="mt-0.5 size-4 shrink-0" />
                   <span className="break-words">
-                    {runError || (run?.status === 'cancelled' ? '这一轮检查已取消，没有生成结果。' : run?.status === 'partial' ? `部分单元失败：${run?.error || '未覆盖的范围已在结果里标出。'}` : `检查没能跑完：${run?.error || '请稍后重试。'}`)}
+                    {runError || (run?.status === 'cancelled' ? '这一轮检查已取消，没有生成结果。' : run?.status === 'partial' ? `部分检查失败：${run?.error || '未覆盖的范围已在结果里标出。'}` : `检查没能跑完：${run?.error || '请稍后重试。'}`)}
                   </span>
                 </div>
-                <Button type="button" variant="outline" className="min-h-11 shrink-0" onClick={startReview} disabled={Boolean(disabledReason)}>
+                <Button type="button" variant="outline" className="min-h-[44px] shrink-0" onClick={startReview} disabled={Boolean(disabledReason)}>
                   <RefreshCw className="mr-2 size-4" />重新检查
                 </Button>
               </div>
@@ -306,7 +311,7 @@ export function ReviewPage() {
                 {!modelReady && !settingsPending ? (
                   <SectionCard title="还差一个模型">
                     <p className="text-body-sm text-muted-foreground">检查需要模型来读正文。配置一次，之后都能用。</p>
-                    <Button asChild variant="outline" className="mt-3 min-h-11 w-full">
+                    <Button asChild variant="outline" className="mt-3 min-h-[44px] w-full">
                       <Link to="/app/settings">去设置模型</Link>
                     </Button>
                   </SectionCard>

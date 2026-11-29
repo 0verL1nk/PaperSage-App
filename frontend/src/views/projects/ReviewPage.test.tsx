@@ -189,7 +189,7 @@ describe('ReviewPage 检查工作台', () => {
     mocks.runsState.data = [runningRun()]
     renderPage()
 
-    expect(screen.getByText('正在检查 1/2 个单元')).toBeTruthy()
+    expect(screen.getByText('正在检查 1/2 项')).toBeTruthy()
     expect(mocks.stream).toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /取消检查/ }))
     expect(mocks.cancelMutate).toHaveBeenCalledWith('run-1', expect.anything())

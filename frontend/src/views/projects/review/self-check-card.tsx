@@ -32,7 +32,7 @@ function IssueRow({ issue, projectId }: { issue: PreflightIssue; projectId: stri
           to="/project/$projectId/writing"
           params={{ projectId }}
           search={{ file: issue.filePath, line: issue.line }}
-          className="inline-flex min-h-9 shrink-0 items-center gap-1 text-caption font-medium text-primary hover:underline"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-caption font-medium text-primary hover:underline"
         >
           定位到该行<ArrowRight className="size-3.5" />
         </Link>

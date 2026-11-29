@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"gorm.io/datatypes"
+
 	"github.com/0verL1nk/GraduateProject/server/internal/agent"
 	"github.com/0verL1nk/GraduateProject/server/internal/research"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
@@ -201,113 +203,139 @@ func (s *Service) runUnit(ctx context.Context, exec *runExecutor, run *store.Rev
 		Kind: unit.Kind, Label: unit.Label, FilePaths: files, SectionIDs: sections,
 		Dimensions: dims, Truncated: contextTruncated(unit.ContextJSON),
 	}
-	done := make(chan struct{})
-	var once sync.Once
-	settleStatus, settleFailure := "", ""
-	// 报告一旦通过服务端校验，单元目的就达成了：随即停掉该单元的 Agent 循环，
-	// 不再让模型继续读文件/寒暄而把迭代预算耗尽。
-	var stopMu sync.Mutex
-	var stopRun func()
-	stopAfterSubmit := func() {
-		stopMu.Lock()
-		fn := stopRun
-		stopMu.Unlock()
-		if fn != nil {
-			fn()
+	// 瞬时中断（模型流被掐断、运行环境回收连接）重试一次；用户取消不重试。
+	const maxAttempts = 2
+	lastStatus, lastReason := store.ReviewUnitFailed, ""
+	retried := false
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if exec.isCancelled() || ctx.Err() != nil {
+			s.markUnit(unit.ID, store.ReviewUnitCancelled, "检查已取消")
+			return
 		}
-	}
-	spec := &agent.ReviewUnitSpec{
-		UnitID:      unit.ID.String(),
-		Instruction: buildUnitInstruction(*planned, pc),
-		ContextJSON: unit.ContextJSON,
-		Files:       files,
-		Dimensions:  dims,
-		Norms:       pc.norms,
-		Reads:       agent.NewReviewUnitReads(),
-		Submit: func(submitCtx context.Context, payload []byte, sources []agent.ReviewSource) error {
-			result, verr := s.validateUnitReport(submitCtx, pc, planned, payload, sources)
-			if verr != nil {
-				return verr
+		done := make(chan struct{})
+		var once sync.Once
+		settleStatus, settleFailure := "", ""
+		// 报告一旦通过服务端校验，单元目的就达成了：随即停掉该单元的 Agent 循环，
+		// 不再让模型继续读文件/寒暄而把迭代预算耗尽。
+		var stopMu sync.Mutex
+		var stopRun func()
+		stopAfterSubmit := func() {
+			stopMu.Lock()
+			fn := stopRun
+			stopMu.Unlock()
+			if fn != nil {
+				fn()
 			}
-			exec.setResult(unit.ID.String(), result)
-			stopAfterSubmit()
-			return nil
-		},
-	}
-	agentRunID, err := s.Agent.StartReviewUnit(agent.ReviewUnitRequest{
-		ConversationID: run.ConversationID, ProjectID: run.ProjectID, UserID: run.UserID,
-		Model: model, Content: "请按系统指令检查本单元，并调用 submit_review_unit_report 提交报告。",
-		Spec: spec,
-		OnSettled: func(status, failure string) {
-			settleStatus, settleFailure = status, failure
-			once.Do(func() { close(done) })
-		},
-	})
-	if err != nil {
-		s.markUnit(unit.ID, store.ReviewUnitFailed, "启动检查单元失败："+err.Error())
-		return
-	}
-	exec.setRunning(unit.ID.String(), agentRunID)
-	stopMu.Lock()
-	stopRun = func() { s.Agent.CancelRun(agentRunID) }
-	stopMu.Unlock()
-	if err := s.DB.Model(&store.ReviewUnit{}).Where("id = ?", unit.ID).Update("agent_run_id", agentRunID).Error; err != nil {
-		slog.Warn("review unit agent_run_id write failed", "unit_id", unit.ID.String(), "err", err)
-	}
+		}
+		spec := &agent.ReviewUnitSpec{
+			UnitID:      unit.ID.String(),
+			Instruction: buildUnitInstruction(*planned, pc),
+			ContextJSON: unit.ContextJSON,
+			Files:       files,
+			Dimensions:  dims,
+			Norms:       pc.norms,
+			Reads:       agent.NewReviewUnitReads(),
+			Submit: func(submitCtx context.Context, payload []byte, sources []agent.ReviewSource) error {
+				result, verr := s.validateUnitReport(submitCtx, pc, planned, payload, sources)
+				if verr != nil {
+					return verr
+				}
+				exec.setResult(unit.ID.String(), result)
+				stopAfterSubmit()
+				return nil
+			},
+		}
+		agentRunID, err := s.Agent.StartReviewUnit(agent.ReviewUnitRequest{
+			ConversationID: run.ConversationID, ProjectID: run.ProjectID, UserID: run.UserID,
+			Model: model, Content: "请按系统指令检查本单元，并调用 submit_review_unit_report 提交报告。",
+			Spec: spec,
+			OnSettled: func(status, failure string) {
+				settleStatus, settleFailure = status, failure
+				once.Do(func() { close(done) })
+			},
+		})
+		if err != nil {
+			s.markUnit(unit.ID, store.ReviewUnitFailed, "启动检查单元失败："+err.Error())
+			return
+		}
+		exec.setRunning(unit.ID.String(), agentRunID)
+		stopMu.Lock()
+		stopRun = func() { s.Agent.CancelRun(agentRunID) }
+		stopMu.Unlock()
+		if err := s.DB.Model(&store.ReviewUnit{}).Where("id = ?", unit.ID).Update("agent_run_id", agentRunID).Error; err != nil {
+			slog.Warn("review unit agent_run_id write failed", "unit_id", unit.ID.String(), "err", err)
+		}
 
-	// 每个单元有自己的时限：到点只终止本单元，其余单元继续。
-	unitCtx, stopUnit := context.WithTimeout(ctx, unitTimeout)
-	defer stopUnit()
-	var deadlineHit bool
-	select {
-	case <-done:
-	case <-unitCtx.Done():
-		s.Agent.CancelRun(agentRunID)
+		// 每个单元有自己的时限：到点只终止本单元，其余单元继续。
+		unitCtx, stopUnit := context.WithTimeout(ctx, unitTimeout)
+		var deadlineHit bool
 		select {
 		case <-done:
-		case <-time.After(unitCancelGrace):
-			settleStatus = agent.RunCancelled
+		case <-unitCtx.Done():
+			s.Agent.CancelRun(agentRunID)
+			select {
+			case <-done:
+			case <-time.After(unitCancelGrace):
+				settleStatus = agent.RunCancelled
+			}
+			// Run 级超时/用户取消沿用「检查已取消」；只有单元自身到点才单独报超时。
+			deadlineHit = ctx.Err() == nil && settleStatus != agent.RunCompleted
 		}
-		// Run 级超时/用户取消沿用「检查已取消」；只有单元自身到点才单独报超时。
-		deadlineHit = ctx.Err() == nil && settleStatus != agent.RunCompleted
-	}
-	exec.clearRunning(unit.ID.String())
+		stopUnit()
+		exec.clearRunning(unit.ID.String())
 
-	// 判定标准是「服务端是否收到并通过校验的报告」，不是 Agent 循环是否优雅收尾：
-	// 模型提交后继续读文件会撞上迭代上限，此前会把已校验的报告一起丢掉。
-	if result := exec.result(unit.ID.String()); result != nil && !exec.isCancelled() {
-		findingsJSON, _ := json.Marshal(result.Findings)
-		dimsJSON, _ := json.Marshal(result.Dimensions)
-		sourcesJSON, _ := json.Marshal(result.SourcesRead)
-		now := time.Now().UTC()
-		if err := s.DB.Model(&store.ReviewUnit{}).Where("id = ?", unit.ID).Updates(map[string]any{
-			"status": store.ReviewUnitSucceeded, "findings_json": findingsJSON,
-			"dimension_results_json": dimsJSON, "sources_read_json": sourcesJSON,
-			"error_text": "", "completed_at": now,
-		}).Error; err != nil {
-			slog.Warn("review unit result write failed", "unit_id", unit.ID.String(), "err", err)
+		// 判定标准是「服务端是否收到并通过校验的报告」，不是 Agent 循环是否优雅收尾：
+		// 模型提交后继续读文件会撞上迭代上限，此前会把已校验的报告一起丢掉。
+		if result := exec.result(unit.ID.String()); result != nil && !exec.isCancelled() {
+			findingsJSON, _ := json.Marshal(result.Findings)
+			dimsJSON, _ := json.Marshal(result.Dimensions)
+			sourcesJSON, _ := json.Marshal(result.SourcesRead)
+			now := time.Now().UTC()
+			if err := s.DB.Model(&store.ReviewUnit{}).Where("id = ?", unit.ID).Updates(map[string]any{
+				"status": store.ReviewUnitSucceeded, "findings_json": findingsJSON,
+				"dimension_results_json": dimsJSON, "sources_read_json": sourcesJSON,
+				"error_text": "", "completed_at": now,
+			}).Error; err != nil {
+				slog.Warn("review unit result write failed", "unit_id", unit.ID.String(), "err", err)
+			}
+			return
 		}
-		return
+		if exec.isCancelled() || ctx.Err() != nil {
+			// 用户取消 / 整次检查超时：沿用「检查已取消」，不重试。
+			s.markUnit(unit.ID, store.ReviewUnitCancelled, "检查已取消")
+			return
+		}
+		if settleStatus == agent.RunCompleted {
+			s.markUnit(unit.ID, store.ReviewUnitFailed, "模型未提交通过服务端校验的报告")
+			return
+		}
+		switch {
+		case deadlineHit:
+			lastStatus = store.ReviewUnitFailed
+			lastReason = fmt.Sprintf("本单元超过 %s未完成，已终止；其余单元不受影响", humanDuration(unitTimeout))
+		case settleStatus == agent.RunCancelled:
+			lastStatus = store.ReviewUnitCancelled
+			lastReason = "检查执行被中断，未产出结论"
+		default:
+			lastStatus = store.ReviewUnitFailed
+			lastReason = settleFailure
+			if lastReason == "" {
+				lastReason = "检查未完成，请重试"
+			}
+		}
+		transient := settleStatus == agent.RunCancelled || deadlineHit
+		if attempt < maxAttempts && transient && !exec.isCancelled() && ctx.Err() == nil {
+			retried = true
+			slog.Warn("review unit retrying after transient interruption",
+				"unit_id", unit.ID.String(), "attempt", attempt, "status", settleStatus, "failure", settleFailure)
+			continue
+		}
+		break
 	}
-	if settleStatus == agent.RunCompleted {
-		s.markUnit(unit.ID, store.ReviewUnitFailed, "模型未提交通过服务端校验的报告")
-		return
+	if retried {
+		lastReason += "（已自动重试 1 次）"
 	}
-	if deadlineHit {
-		s.markUnit(unit.ID, store.ReviewUnitFailed,
-			fmt.Sprintf("本单元超过 %s未完成，已终止；其余单元不受影响", humanDuration(unitTimeout)))
-		return
-	}
-	status := store.ReviewUnitFailed
-	reason := settleFailure
-	if settleStatus == agent.RunCancelled {
-		status = store.ReviewUnitCancelled
-		reason = "检查已取消"
-	}
-	if reason == "" {
-		reason = "检查未完成，请重试"
-	}
-	s.markUnit(unit.ID, status, reason)
+	s.markUnit(unit.ID, lastStatus, lastReason)
 }
 
 // humanDuration 把单元时限写成用户能读懂的长度（5m0s → 5 分钟）。
@@ -373,6 +401,9 @@ func (s *Service) finishRun(ctx context.Context, exec *runExecutor, run *store.R
 		}
 		return
 	}
+	// 收尾前先取消并等待仍在执行的单元落库；否则会把在跑单元按「未完成」误判，
+	// 并用兜底文案覆盖真实原因（生产上表现为所有单元同一句「被取消」）。
+	s.settleInFlightUnits(run.ID)
 	var units []store.ReviewUnit
 	if err := s.DB.Where("review_run_id = ?", run.ID).Order("seq").Find(&units).Error; err != nil {
 		s.failRun(ctx, run.ID, "读取检查结果失败")
@@ -450,6 +481,12 @@ func (s *Service) unitUnfinishedReason(u *store.ReviewUnit) string {
 	case agent.RunCompleted:
 		return "模型未提交通过服务端校验的报告"
 	case agent.RunCancelled:
+		cause := agentRunCauseText(run.ErrorJSON)
+		slog.Warn("review unit agent run cancelled",
+			"unit_id", u.ID.String(), "run_id", run.ID.String(), "cause", string(run.ErrorJSON))
+		if cause != "" {
+			return "单元执行被中断（" + cause + "），未产出结论；可重试本次检查"
+		}
 		return "单元执行被取消或超出时限，未产出结论；可重试本次检查"
 	case agent.RunFailed:
 		var payload struct {
@@ -465,6 +502,51 @@ func (s *Service) unitUnfinishedReason(u *store.ReviewUnit) string {
 			s.Agent.CancelRun(run.ID)
 		}
 		return "单元执行超出时限，已终止；可重试本次检查或缩小检查范围"
+	}
+}
+
+// settleInFlightUnits 取消仍在跑的单元并等它们把真实终态写进 DB（最多 15 秒）。
+func (s *Service) settleInFlightUnits(runID store.UUID) {
+	if s.Agent == nil {
+		return
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		var running []store.ReviewUnit
+		if err := s.DB.Where("review_run_id = ? AND status IN ?", runID,
+			[]string{store.ReviewUnitPending, store.ReviewUnitRunning}).Find(&running).Error; err != nil || len(running) == 0 {
+			return
+		}
+		for i := range running {
+			if running[i].AgentRunID != nil {
+				s.Agent.CancelRun(*running[i].AgentRunID)
+			}
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// agentRunCauseText 把 agent run 的取消原因翻成用户能懂的一句话；原始原因只进日志。
+func agentRunCauseText(raw datatypes.JSON) string {
+	var payload struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(raw, &payload)
+	msg := strings.ToLower(strings.TrimSpace(payload.Message))
+	switch {
+	case strings.Contains(msg, "deadline exceeded"):
+		return "执行超时"
+	case strings.Contains(msg, "shutting down"):
+		return "服务正在重启"
+	case strings.Contains(msg, "canceled") || strings.Contains(msg, "cancelled"):
+		return "执行连接被中断"
+	case strings.Contains(msg, "exceed"):
+		return "达到步数上限"
+	default:
+		return ""
 	}
 }
 

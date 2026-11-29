@@ -67,10 +67,10 @@ export function ScopePanel({
         <div className="mb-2 flex items-center justify-between gap-2">
           <p className="text-body-sm font-medium">章节（{unitIds.length}/{selectableUnits.length}）</p>
           <div className="flex items-center gap-1">
-            <Button type="button" variant="ghost" size="xs" onClick={() => onUnitsChange(selectableUnits.map((unit) => unit.id))}>
+            <Button type="button" variant="ghost" size="xs" className="min-h-[44px]" onClick={() => onUnitsChange(selectableUnits.map((unit) => unit.id))}>
               全选
             </Button>
-            <Button type="button" variant="ghost" size="xs" onClick={() => onUnitsChange([])}>清空</Button>
+            <Button type="button" variant="ghost" size="xs" className="min-h-[44px]" onClick={() => onUnitsChange([])}>清空</Button>
           </div>
         </div>
         {options.units.length === 0 ? (
@@ -140,7 +140,7 @@ export function ScopePanel({
       </div>
 
       <div className="space-y-2">
-        <Button type="button" className="min-h-11 w-full" onClick={onStart} disabled={Boolean(disabledReason) || running}>
+        <Button type="button" className="min-h-[44px] w-full" onClick={onStart} disabled={Boolean(disabledReason) || running}>
           <Play className="mr-2 size-4" />
           {running ? '正在检查…' : '开始检查'}
         </Button>

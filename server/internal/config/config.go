@@ -163,6 +163,11 @@ func Load() (*Settings, error) {
 	if s.ReviewUnitMaxIterations <= 0 {
 		return nil, fmt.Errorf("REVIEW_UNIT_MAX_ITERATIONS must be positive")
 	}
+	// 一个单元至少要能「读上下文 → 核对原文 → 提交报告」；上限低于 8 会在提交前
+	// 被步数上限截断（生产曾配置过更小值，表现为单元跑不出结论）。
+	if s.ReviewUnitMaxIterations < 8 {
+		s.ReviewUnitMaxIterations = 8
+	}
 	if s.AgentModelTimeout <= 0 {
 		return nil, fmt.Errorf("AGENT_MODEL_TIMEOUT must be positive")
 	}

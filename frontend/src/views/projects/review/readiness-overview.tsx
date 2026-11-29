@@ -31,33 +31,49 @@ export function ReadinessOverview({
   findings,
   dimensions,
   updatedAt,
+  lastRunStatus,
 }: {
   findings: ReviewFinding[]
   dimensions: ReviewDimension[]
   updatedAt?: string
+  lastRunStatus?: string
 }) {
   const count = (severity: ReviewFinding['severity']) =>
     findings.filter((finding) => finding.severity === severity).length
   const uncovered = dimensions.filter(
     (dimension) => dimension.status !== 'checked' && dimension.status !== 'findings',
   ).length
+  // 没有成功结果时不能用 0 呈现，否则会被误读成「检查过且没问题」。
+  const hasResult = dimensions.length > 0
+  const value = (n: number) => (hasResult ? n : '—')
+  const uncoveredHint = hasResult
+    ? `本次共 ${dimensions.length} 个检查项`
+    : lastRunStatus === 'failed'
+      ? '上次检查未完成，没有生成结果'
+      : lastRunStatus === 'cancelled'
+        ? '上次检查已取消'
+        : lastRunStatus
+          ? '检查进行中'
+          : '还没跑过检查'
+  const description = hasResult && updatedAt
+    ? `${formatReviewTime(updatedAt)} 的检查结果，只统计还没处理的问题。`
+    : lastRunStatus === 'failed'
+      ? '上次检查没有生成结果，可以重新检查。'
+      : lastRunStatus === 'cancelled'
+        ? '上次检查已取消，没有生成结果。'
+        : '还没有检查结果。先选范围跑一次。'
 
   return (
     <SectionCard
       title="交稿就绪"
-      description={updatedAt ? `${formatReviewTime(updatedAt)} 的检查结果，只统计还没处理的问题。` : '还没有检查结果。先选范围跑一次。'}
+      description={description}
       actions={<StatusBadge tone="neutral">不作通过判定</StatusBadge>}
       contentClassName="grid grid-cols-2 gap-3 xl:grid-cols-4"
     >
-      <Stat label="阻断" value={count('high')} hint="会让评审直接卡住的问题" tone="danger" />
-      <Stat label="严重" value={count('medium')} hint="结论或依据站不住" tone="warning" />
-      <Stat label="建议" value={count('low')} hint="能改更好，不改也能交" tone="neutral" />
-      <Stat
-        label="未覆盖"
-        value={dimensions.length ? uncovered : '—'}
-        hint={dimensions.length ? `本次共 ${dimensions.length} 个检查项` : '还没跑过检查'}
-        tone="neutral"
-      />
+      <Stat label="阻断" value={value(count('high'))} hint="会让评审直接卡住的问题" tone="danger" />
+      <Stat label="严重" value={value(count('medium'))} hint="结论或依据站不住" tone="warning" />
+      <Stat label="建议" value={value(count('low'))} hint="能改更好，不改也能交" tone="neutral" />
+      <Stat label="未覆盖" value={hasResult ? uncovered : '—'} hint={uncoveredHint} tone="neutral" />
     </SectionCard>
   )
 }

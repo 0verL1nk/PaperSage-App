@@ -100,7 +100,7 @@ export function ProvenanceSheet({
 
             <div className="px-4 pb-5 pt-1">
               {finding.filePath ? (
-                <Button asChild className="min-h-11 w-full">
+                <Button asChild className="min-h-[44px] w-full">
                   <Link
                     to="/project/$projectId/writing"
                     params={{ projectId }}
