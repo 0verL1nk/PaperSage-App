@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { normalizePreflightPath, runPreflight, stripLatexComments } from './preflight'
+import { normalizePreflightPath, runPreflight } from './preflight'
+import { stripLatexComments } from './tex-source'
 
 const text = String.raw
 
@@ -36,12 +37,16 @@ describe('runPreflight', () => {
     expect(issue).toMatchObject({ severity: 'blocking', filePath: 'thesis.tex', line: 3, source: 'rule' })
   })
 
-  it('ignores commands inside comments', () => {
+  it('ignores commands inside comments and verbatim blocks', () => {
     const result = runPreflight({
       files: [
         { path: 'main.tex', content: text`\documentclass{article}
 \begin{document}
 % \ref{missing} \cite{missing} TODO
+\begin{verbatim}
+\cite{inside-verbatim} \ref{missing-too}
+\end{verbatim}
+\verb|\cite{inline-code}|
 正文
 \end{document}` },
       ],
@@ -90,6 +95,57 @@ describe('runPreflight', () => {
 \end{document}` }],
     })
     expect(result.issues.map((item) => item.rule)).toContain('no-bibliography')
+  })
+
+  it('flags uncited entries in declared bib files only', () => {
+    const result = runPreflight({
+      files: [
+        { path: 'main.tex', content: text`\documentclass{article}
+\begin{document}
+\cite{used}
+\bibliography{refs}
+\end{document}` },
+        { path: 'refs.bib', content: text`@article{used, title={Used}}
+@book{unused, title={Unused}}` },
+        { path: 'draft.bib', content: '@book{draft, title={Draft}}' },
+      ],
+    })
+    const uncited = result.issues.filter((item) => item.rule === 'uncited-entry')
+    expect(uncited).toHaveLength(1)
+    expect(uncited[0].detail).toContain('unused')
+    expect(result.issues.some((item) => item.detail.includes('draft'))).toBe(false)
+  })
+
+  it('suppresses uncited entries when \\nocite{*} is present', () => {
+    const result = runPreflight({
+      files: [
+        { path: 'main.tex', content: text`\documentclass{article}
+\begin{document}
+\nocite{*}
+\bibliography{refs}
+\end{document}` },
+        { path: 'refs.bib', content: '@book{unused, title={Unused}}' },
+      ],
+    })
+    expect(result.issues.some((item) => item.rule === 'uncited-entry')).toBe(false)
+  })
+
+  it('flags duplicate citekeys, missing bib files and parse errors', () => {
+    const result = runPreflight({
+      files: [
+        { path: 'main.tex', content: text`\documentclass{article}
+\begin{document}
+\bibliography{refs,missing}
+\end{document}` },
+        { path: 'refs.bib', content: text`@article{dup, title={A}}
+@article{Dup, title={B}}
+@article{broken, title {oops}}` },
+      ],
+    })
+    const rules = result.issues.map((item) => item.rule)
+    expect(rules).toContain('duplicate-citekey')
+    expect(rules).toContain('missing-bib-file')
+    expect(rules).toContain('bib-parse-error')
   })
 
   it('flags missing root as blocking', () => {

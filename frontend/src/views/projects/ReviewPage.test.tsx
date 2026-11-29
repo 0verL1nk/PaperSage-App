@@ -20,6 +20,17 @@ const mocks = vi.hoisted(() => ({
     fetchSettings: vi.fn(),
   },
   reportsState: { data: [] as ResearchArtifact[], isPending: false, error: null as Error | null },
+  snapshotState: {
+    data: {
+      files: [{ path: 'main.tex', content: String.raw`\documentclass{article}
+\begin{document}
+正文
+\end{document}` }],
+      roots: ['main.tex'], truncated: false, warnings: [],
+    } as { files: { path: string; content: string }[]; roots: string[]; truncated: boolean; warnings: string[] } | null,
+    error: null as Error | null,
+    refetch: vi.fn(),
+  },
 }))
 
 const retrieval = vi.hoisted(() => ({ mode: null as 'semantic' | 'keyword' | null }))
@@ -30,6 +41,16 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="#">{children}</a>,
 }))
 vi.mock('@/hooks/use-latex', () => ({ useLatexFiles: mocks.useLatexFiles, useLatexFileContent: mocks.useLatexFileContent }))
+vi.mock('@/hooks/use-project-snapshot', () => ({
+  useProjectSnapshot: () => ({
+    data: mocks.snapshotState.data,
+    isPending: false,
+    error: mocks.snapshotState.error,
+    isFetching: false,
+    refetch: mocks.snapshotState.refetch,
+  }),
+  projectSnapshotKey: (projectId: string) => ['project-snapshot', projectId],
+}))
 vi.mock('./ai-panel', () => ({
   AiPanel: ({ mode }: { mode: string }) => <div data-testid="review-agent" data-mode={mode} />,
 }))
@@ -122,6 +143,15 @@ describe('ReviewPage', () => {
     mocks.reportsState.data = []
     mocks.reportsState.isPending = false
     mocks.reportsState.error = null
+    mocks.snapshotState.data = {
+      files: [{ path: 'main.tex', content: String.raw`\documentclass{article}
+\begin{document}
+正文
+\end{document}` }],
+      roots: ['main.tex'], truncated: false, warnings: [],
+    }
+    mocks.snapshotState.error = null
+    mocks.snapshotState.refetch.mockReset()
     retrieval.mode = null
   })
 
@@ -140,11 +170,11 @@ describe('ReviewPage', () => {
   it('separates the deterministic structure checks from the AI review section', () => {
     render(<ReviewPage />)
     expect(screen.getByRole('heading', { name: '提交前，把容易漏的地方过一遍' })).toBeInTheDocument()
-    expect(screen.getByText('基础结构检查')).toBeInTheDocument()
-    expect(screen.getByText('本地确定性检查')).toBeInTheDocument()
+    expect(screen.getByText('基础检查')).toBeInTheDocument()
+    expect(screen.getByText('规则 · 非 AI')).toBeInTheDocument()
     expect(screen.getByText('跨章节检查')).toBeInTheDocument()
     expect(screen.getByText('AI 模型审阅')).toBeInTheDocument()
-    expect(screen.getByText('LaTeX 文档结构')).toBeInTheDocument()
+    expect(screen.getByText('没有发现结构和引用问题。')).toBeInTheDocument()
     expect(screen.getByText('还没有跨章节检查报告')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /运行跨章节检查/ })).toBeEnabled()
     expect(screen.getByTestId('review-agent')).toHaveAttribute('data-mode', 'review')
@@ -371,19 +401,22 @@ describe('ReviewPage', () => {
   })
 
   it('offers a fix path when the project has no main file', () => {
-    mocks.useLatexFiles.mockReturnValue({ data: [], isPending: false, error: null, refetch: mocks.refetch })
-    mocks.useLatexFileContent.mockReturnValue({ data: undefined, isPending: false, error: null })
+    mocks.snapshotState.data = {
+      files: [{ path: 'chapter.tex', content: '\\section{没有主文件}' }],
+      roots: [], truncated: false, warnings: [],
+    }
     render(<ReviewPage />)
-    expect(screen.getByText(/项目中没有 main\.tex/)).toBeInTheDocument()
+    expect(screen.getByText('没有找到论文主文件')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /打开论文撰写/ })).toBeInTheDocument()
   })
 
   it('surfaces file-list errors and retries the query', () => {
-    mocks.useLatexFiles.mockReturnValue({ data: undefined, isPending: false, error: new Error('IndexedDB index missing'), refetch: mocks.refetch })
+    mocks.snapshotState.data = null
+    mocks.snapshotState.error = new Error('IndexedDB index missing')
     render(<ReviewPage />)
-    expect(screen.getByText(/暂时无法读取数据/)).toBeInTheDocument()
-    expect(screen.getByText('IndexedDB index missing')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /重试读取/ }))
-    expect(mocks.refetch).toHaveBeenCalledOnce()
+    expect(screen.getByText('项目文件没有读完，暂时无法检查。')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('项目文件没有读完')
+    fireEvent.click(screen.getAllByRole('button', { name: /重新读取/ })[0])
+    expect(mocks.snapshotState.refetch).toHaveBeenCalled()
   })
 })

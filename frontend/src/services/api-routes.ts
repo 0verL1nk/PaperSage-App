@@ -154,3 +154,13 @@ export const RESEARCH = {
   reject: (artifactId: string) => `${V1}/research-artifacts/${artifactId}/reject`,
   delete: (artifactId: string) => `${V1}/research-artifacts/${artifactId}`,
 } as const
+
+// --- 文献元数据解析（DOI / arXiv → BibTeX）---
+export const CITATIONS = {
+  resolve: `${V1}/citations/resolve`,
+} as const
+
+// --- 检查页项目快照（.tex/.bib 全文）---
+export const REVIEW = {
+  options: (projectId: string) => `${V1}/projects/${projectId}/review/options`,
+} as const

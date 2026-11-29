@@ -8,7 +8,6 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { useLatexFileContent, useLatexFiles } from '@/hooks/use-latex'
 import { useRetrievalMode } from '@/hooks/use-retrieval-mode'
 import { friendlyErrorMessage } from '@/services/errors'
 import { useResearchArtifacts } from '@/services/research-api'
@@ -16,7 +15,7 @@ import { useChatStore } from '@/store/chat-store'
 import { useSessionStore } from '@/store/session-store'
 import { useSettingsStore } from '@/store/settings-store'
 import type { ChapterReviewPayload, ResearchArtifact } from '@/types/research'
-import { evaluateReviewChecks } from './review-checks'
+import { ReviewPreflightCard } from './review/ReviewPreflightCard'
 import { CROSS_CHAPTER_REVIEW_PROMPT } from './review-prompt'
 import {
   REVIEW_BASIS_LABEL,
@@ -62,15 +61,6 @@ const STATUS_TONE: Record<string, string> = {
 
 export function ReviewPage() {
   const { projectId = '' } = useParams({ strict: false })
-  const { data: files = [], isPending: filesLoading, error: filesError, refetch } = useLatexFiles(projectId)
-  const mainFile = files.find((file) => file.file_path === 'main.tex')
-  const { data: mainContent, isPending: contentLoading, error: contentError } = useLatexFileContent(projectId, mainFile?.file_path ?? null)
-  const checks = evaluateReviewChecks(files, mainContent?.content)
-  const pending = filesLoading || (!!mainFile && contentLoading)
-  const error = filesError || contentError
-  const actionCount = checks.filter((check) => check.status === 'action').length
-  const warningCount = checks.filter((check) => check.status === 'warning').length
-  const passCount = checks.filter((check) => check.status === 'pass').length
 
   const isGuest = useSessionStore((state) => state.isGuest)
   const retrievalMode = useRetrievalMode()
@@ -156,77 +146,7 @@ export function ReviewPage() {
           </Button>
         </header>
 
-        <Card className="rounded-2xl border-border/50 shadow-sm">
-          <CardHeader className="pb-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-base">基础结构检查</CardTitle>
-              <Badge variant="secondary" className="font-normal">本地确定性检查</Badge>
-            </div>
-            <CardDescription>
-              {pending ? '正在读取项目文件并检查…' : error ? '文件读取未完成，请重试后再查看结果。' : `已检查 ${checks.length} 项，发现 ${actionCount} 项待修复、${warningCount} 项建议确认。以下结果由本地规则计算，不含 AI 语义判断。`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {error ? (
-              <div role="alert" className="flex flex-col gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-2 text-sm text-destructive">
-                  <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                  <div className="min-w-0">
-                    <span className="break-words">{friendlyErrorMessage(error)}</span>
-                    <details className="mt-1 text-xs text-muted-foreground">
-                      <summary className="flex min-h-[44px] cursor-pointer items-center">技术细节</summary>
-                      <p className="break-all">{error.message}</p>
-                    </details>
-                  </div>
-                </div>
-                <Button type="button" variant="outline" className="min-h-[44px] shrink-0" onClick={() => void refetch()}>
-                  <RefreshCw className="mr-2 size-4" />重试读取
-                </Button>
-              </div>
-            ) : pending ? (
-              <div className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted-foreground">
-                <LoaderCircle className="size-4 animate-spin" />正在检查文件…
-              </div>
-            ) : (
-              <div className="divide-y divide-border/40">
-              {checks.map((check) => {
-                const Icon = check.status === 'pass' ? CheckCircle2 : check.status === 'warning' ? AlertTriangle : CircleAlert
-                const tone = check.status === 'pass'
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : check.status === 'warning'
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : 'text-destructive'
-                const label = check.status === 'pass' ? '已通过' : check.status === 'warning' ? '建议确认' : '需要处理'
-                return (
-                  <div key={check.id} className="flex min-w-0 flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start">
-                    <Icon className={`mt-0.5 size-4 shrink-0 ${tone}`} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-sm font-semibold">{check.title}</h2>
-                        <span className={`text-[11px] font-medium ${tone}`}>{label}</span>
-                      </div>
-                      <p className="mt-1 break-words text-xs leading-5 text-muted-foreground">{check.detail}</p>
-                    </div>
-                    {check.status !== 'pass' && (
-                      <Button asChild variant="ghost" className="min-h-[44px] shrink-0 justify-start px-2 sm:justify-center">
-                        <Link to="/project/$projectId/writing" params={{ projectId }}>去修改 <ArrowRight className="ml-1 size-3.5" /></Link>
-                      </Button>
-                    )}
-                  </div>
-                )
-              })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {!pending && !error && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-muted/35 px-4 py-3 text-xs text-muted-foreground" aria-live="polite">
-            <span className="font-medium text-foreground">{passCount} 项结构检查通过</span>
-            <span>{warningCount} 项建议确认</span>
-            <span>{actionCount} 项需要处理</span>
-          </div>
-        )}
+        <ReviewPreflightCard projectId={projectId} />
 
         <Card className="rounded-2xl border-border/50 shadow-sm">
           <CardHeader className="pb-3">
@@ -530,7 +450,7 @@ export function ReviewPage() {
 
         <p className="flex items-start gap-2 px-1 text-xs leading-5 text-muted-foreground">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-700" />
-          基础结构检查是本地确定性规则；跨章节检查由 AI 模型生成，可能出错。请逐条核对引文与依据，并结合导师意见与原始文献人工确认。
+          基础检查由系统按固定规则逐项比对，不调用 AI；跨章节检查由 AI 模型生成，可能出错，请逐条核对引文与依据。
         </p>
       </div>
     </div>

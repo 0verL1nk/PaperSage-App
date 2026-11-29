@@ -1,12 +1,14 @@
 /**
- * 全项目秒级确定性体检（纯函数，无模型）。
+ * 全项目秒级基础检查（纯函数，无模型）。
  *
  * 只做结构层面的硬检查：主文件识别、包含关系、悬空引用/文献键、
- * 重复标签、未引用图表、残留占位符。所有结论标注 source='rule'，
- * 界面必须显示「规则 · 非 AI」；语义判断一律交给真实模型。
+ * 重复标签/文献键、未引用图表与文献、缺失参考文献文件、残留占位符。
+ * 所有结论标注 source='rule'，界面必须显示「规则 · 非 AI」。
  */
 
-import { TEMPLATE_PLACEHOLDERS } from '../review-checks'
+import { collectBibEntries, type ProjectFile } from './bibtex'
+import { collectLabels } from './labels'
+import { sanitizeTex } from './tex-source'
 
 export type PreflightSeverity = 'blocking' | 'serious' | 'suggestion'
 
@@ -21,10 +23,7 @@ export type PreflightIssue = {
   source: 'rule'
 }
 
-export type PreflightFile = {
-  path: string
-  content: string
-}
+export type PreflightFile = ProjectFile
 
 export type PreflightInput = {
   files: PreflightFile[]
@@ -39,33 +38,26 @@ export type PreflightResult = {
   warnings: string[]
 }
 
+/** 默认模板占位文字：中文骨架 + 历史英文模板（改动前创建的项目仍是英文骨架）。 */
+export const TEMPLATE_PLACEHOLDERS = [
+  '论文标题',
+  '作者姓名',
+  '从这里开始撰写',
+  'New Project',
+  'Write your content here.',
+]
+
 const DOCUMENTCLASS_RE = /\\documentclass(?:\[[^\]]*\])?\s*\{[^}]+\}/
 const BEGIN_DOCUMENT_RE = /\\begin\s*\{document\}/
 const END_DOCUMENT_RE = /\\end\s*\{document\}/
 const LABEL_RE = /\\label\s*\{([^}]+)\}/g
 const REF_RE = /\\(?:ref|eqref|autoref|pageref|cref|Cref)\s*\{([^}]+)\}/g
-const CITE_RE = /\\(?:cite|parencite|textcite|autocite|citep|citet)\*?(?:\[[^\]]*\]){0,2}\s*\{([^}]+)\}/g
-const BIB_ENTRY_RE = /@\w+\s*\{\s*([^,\s]+)\s*,/g
-const BIBITEM_RE = /\\bibitem(?:\[[^\]]*\])?\s*\{([^}]+)\}/g
+const CITE_RE =
+  /\\(?:cite|citep|citet|citealp|citealt|citeauthor|citeyear|citeyearpar|citenum|nocite|parencite|textcite|autocite|footcite|smartcite|supercite|fullcite|Cite|Citep|Citet|Autocite|Textcite|Parencite|parencites|textcites|autocites)\*?(?:\[[^\]]*\]\s*){0,2}\{([^}]+)\}/g
+const BIB_DECL_RE = /\\(addbibresource|bibliography)\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}/g
 const INCLUDE_RE = /\\(?:input|include|subfile)\s*\{([^}]+)\}/g
 const ENVIRONMENT_RE = /\\begin\{(figure|table)\*?\}([\s\S]*?)\\end\{\1\*?\}/g
 const PLACEHOLDER_RE = /\b(?:TODO|FIXME|XXX)\b/g
-
-/** 与后端 latex.StripLatexComments 相同规则：% 未被奇数个反斜杠转义时开始注释。 */
-export function stripLatexComments(source: string): string {
-  return source
-    .split('\n')
-    .map((line) => {
-      for (let i = 0; i < line.length; i++) {
-        if (line[i] !== '%') continue
-        let backslashes = 0
-        for (let j = i - 1; j >= 0 && line[j] === '\\'; j--) backslashes++
-        if (backslashes % 2 === 0) return line.slice(0, i)
-      }
-      return line
-    })
-    .join('\n')
-}
 
 export function normalizePreflightPath(raw: string): string {
   let p = raw.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/')
@@ -77,6 +69,40 @@ export function normalizePreflightPath(raw: string): string {
 function includePath(raw: string): string {
   const p = normalizePreflightPath(raw)
   return /\.[a-z0-9]+$/i.test(p) ? p : `${p}.tex`
+}
+
+function dirOf(filePath: string): string {
+  const index = filePath.lastIndexOf('/')
+  return index < 0 ? '' : filePath.slice(0, index)
+}
+
+function resolveBibPath(fromFile: string, declared: string): string {
+  const target = declared.trim().replace(/\\/g, '/')
+  if (!target) return ''
+  const normalized = target.startsWith('/') ? normalizePreflightPath(target) : normalizePreflightPath(`${dirOf(fromFile)}/${target}`)
+  return normalized.toLowerCase().endsWith('.bib') ? normalized : `${normalized}.bib`
+}
+
+function declaredBibs(kind: string, raw: string): string[] {
+  if (kind === 'bibliography') return raw.split(',').map((item) => item.trim()).filter(Boolean)
+  return [raw.trim()].filter(Boolean)
+}
+
+
+/** 项目声明的 .bib 文件（相对项目根，已补 .bib 后缀）。 */
+export function declaredBibFiles(files: PreflightFile[]): string[] {
+  const declared = new Set<string>()
+  for (const file of files) {
+    if (!file.path.toLowerCase().endsWith('.tex')) continue
+    const content = sanitizeTex(file.content)
+    for (const match of content.matchAll(BIB_DECL_RE)) {
+      for (const raw of declaredBibs(match[1], match[2])) {
+        const resolved = resolveBibPath(file.path, raw)
+        if (resolved) declared.add(resolved)
+      }
+    }
+  }
+  return [...declared]
 }
 
 function lineAt(content: string, index: number): number {
@@ -103,26 +129,22 @@ function issue(
   }
 }
 
-/** 对项目快照跑一遍确定性体检；不做任何语义判断。 */
+/** 对项目快照跑一遍基础检查；不做任何语义判断。 */
 export function runPreflight(input: PreflightInput): PreflightResult {
   const files = input.files.map((f) => ({ path: normalizePreflightPath(f.path), content: f.content }))
   const byPath = new Map(files.map((f) => [f.path, f]))
   const issues: PreflightIssue[] = []
   const warnings: string[] = []
+  const sanitizedByPath = new Map(files.map((f) => [f.path, sanitizeTex(f.content)]))
 
   const roots = input.roots?.length
     ? input.roots.map(normalizePreflightPath)
-    : files.filter((f) => DOCUMENTCLASS_RE.test(stripLatexComments(f.content))).map((f) => f.path).sort()
+    : files.filter((f) => DOCUMENTCLASS_RE.test(sanitizedByPath.get(f.path) ?? '')).map((f) => f.path).sort()
   const defaultRoot = roots[0]
 
   if (roots.length === 0) {
     issues.push(
-      issue(
-        'no-root',
-        'blocking',
-        '没有找到论文主文件',
-        '项目中没有包含 \\documentclass 的 .tex 文件；请确认主文件已上传，或把它加入项目。',
-      ),
+      issue('no-root', 'blocking', '没有找到论文主文件', '项目中没有包含 \\documentclass 的 .tex 文件；请确认主文件已上传，或把它加入项目。'),
     )
   } else if (roots.length > 1) {
     issues.push(
@@ -131,7 +153,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   }
 
   if (defaultRoot) {
-    const rootContent = stripLatexComments(byPath.get(defaultRoot)?.content ?? '')
+    const rootContent = sanitizedByPath.get(defaultRoot) ?? ''
     if (!BEGIN_DOCUMENT_RE.test(rootContent) || !END_DOCUMENT_RE.test(rootContent)) {
       issues.push(
         issue(
@@ -151,9 +173,8 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   const walk = (filePath: string, trail: string[]) => {
     if (visited.has(filePath)) return
     visited.add(filePath)
-    const file = byPath.get(filePath)
-    if (!file) return
-    const content = stripLatexComments(file.content)
+    const content = sanitizedByPath.get(filePath)
+    if (content === undefined) return
     for (const match of content.matchAll(INCLUDE_RE)) {
       const target = includePath(match[1])
       included.add(target)
@@ -174,23 +195,14 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   if (roots.length) {
     for (const root of roots) walk(root, [root])
   } else {
-    for (const f of files) {
-      if (!f.path.toLowerCase().endsWith('.tex')) continue
-      for (const match of stripLatexComments(f.content).matchAll(INCLUDE_RE)) included.add(includePath(match[1]))
+    for (const file of files) {
+      if (!file.path.toLowerCase().endsWith('.tex')) continue
+      for (const match of (sanitizedByPath.get(file.path) ?? '').matchAll(INCLUDE_RE)) included.add(includePath(match[1]))
     }
   }
 
   // 标签与引用
-  const labels = new Map<string, { filePath: string; line: number }[]>()
-  for (const file of files) {
-    if (!file.path.toLowerCase().endsWith('.tex')) continue
-    const content = stripLatexComments(file.content)
-    for (const match of content.matchAll(LABEL_RE)) {
-      const list = labels.get(match[1]) ?? []
-      list.push({ filePath: file.path, line: lineAt(content, match.index ?? 0) })
-      labels.set(match[1], list)
-    }
-  }
+  const labels = collectLabels(files)
   for (const [name, occurrences] of labels) {
     if (occurrences.length > 1) {
       issues.push(
@@ -209,7 +221,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   const referenced = new Set<string>()
   for (const file of files) {
     if (!file.path.toLowerCase().endsWith('.tex')) continue
-    const content = stripLatexComments(file.content)
+    const content = sanitizedByPath.get(file.path) ?? ''
     for (const match of content.matchAll(REF_RE)) {
       for (const name of match[1].split(',').map((s) => s.trim()).filter(Boolean)) {
         referenced.add(name)
@@ -225,7 +237,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   // 图表标签未被正文引用
   for (const file of files) {
     if (!file.path.toLowerCase().endsWith('.tex')) continue
-    const content = stripLatexComments(file.content)
+    const content = sanitizedByPath.get(file.path) ?? ''
     for (const env of content.matchAll(ENVIRONMENT_RE)) {
       for (const label of (env[2] ?? '').matchAll(LABEL_RE)) {
         if (!referenced.has(label[1])) {
@@ -239,23 +251,54 @@ export function runPreflight(input: PreflightInput): PreflightResult {
     }
   }
 
-  // 文献键
-  const bibKeys = new Set<string>()
-  let hasBibSource = false
+  // 参考文献声明与条目
+  const declared = new Set(declaredBibFiles(files))
+  for (const declaredFile of declared) {
+    if (!byPath.has(declaredFile)) {
+      issues.push(issue('missing-bib-file', 'serious', '参考文献文件不存在', `正文声明了 ${declaredFile}，但项目里没有这个文件。`))
+    }
+  }
+
+  const parsedBib = collectBibEntries(files)
+  const bibEntries = parsedBib.entries
+  const bibKeyPositions = new Map<string, string[]>()
+  for (const entry of bibEntries) {
+    const lower = entry.key.toLowerCase()
+    const list = bibKeyPositions.get(lower) ?? []
+    list.push(`${entry.filePath}:${entry.line}`)
+    bibKeyPositions.set(lower, list)
+  }
+  for (const [, positions] of bibKeyPositions) {
+    if (positions.length < 2) continue
+    issues.push(issue('duplicate-citekey', 'serious', '文献键重复', `${positions.join('、')} 定义了同一个文献键，编译时只会用其中一个。`))
+  }
+
+  for (const error of parsedBib.errors) {
+    issues.push(
+      issue('bib-parse-error', 'suggestion', '文献格式有问题', `${error.filePath} 第 ${error.line} 行：${error.message}。这一条不会参与检查与合并。`, error.filePath, error.line),
+    )
+  }
+
+  const citedKeys = new Set<string>()
+  let nociteAll = false
   for (const file of files) {
-    const content = stripLatexComments(file.content)
-    if (file.path.toLowerCase().endsWith('.bib')) {
-      hasBibSource = true
-      for (const match of content.matchAll(BIB_ENTRY_RE)) bibKeys.add(match[1])
-    } else if (file.path.toLowerCase().endsWith('.tex')) {
-      for (const match of content.matchAll(BIBITEM_RE)) {
-        hasBibSource = true
-        bibKeys.add(match[1])
+    if (!file.path.toLowerCase().endsWith('.tex')) continue
+    const content = sanitizedByPath.get(file.path) ?? ''
+    for (const match of content.matchAll(CITE_RE)) {
+      for (const key of match[1].split(',').map((s) => s.trim()).filter(Boolean)) {
+        if (key === '*') {
+          nociteAll = true
+          continue
+        }
+        citedKeys.add(key)
       }
     }
   }
+
+  const hasBibSource = bibEntries.length > 0 || files.some((file) => file.path.toLowerCase().endsWith('.bib'))
   if (!hasBibSource) {
-    const citesWithoutBib = files.some((file) => file.path.toLowerCase().endsWith('.tex') && CITE_RE.test(stripLatexComments(file.content)))
+    const citeProbe = new RegExp(CITE_RE.source)
+    const citesWithoutBib = files.some((file) => file.path.toLowerCase().endsWith('.tex') && citeProbe.test(sanitizedByPath.get(file.path) ?? ''))
     if (citesWithoutBib) {
       const first = files.find((file) => file.path.toLowerCase().endsWith('.tex'))
       issues.push(issue('no-bibliography', 'serious', '缺少参考文献入口', `${first?.path ?? '项目'} 使用了引用命令，但项目里没有 .bib 文件或文献表。`, first?.path))
@@ -263,10 +306,12 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   } else {
     for (const file of files) {
       if (!file.path.toLowerCase().endsWith('.tex')) continue
-      const content = stripLatexComments(file.content)
+      const content = sanitizedByPath.get(file.path) ?? ''
       for (const match of content.matchAll(CITE_RE)) {
         for (const key of match[1].split(',').map((s) => s.trim()).filter(Boolean)) {
-          if (!bibKeys.has(key)) {
+          if (key === '*') continue
+          const known = bibEntries.some((entry) => entry.key === key)
+          if (!known) {
             issues.push(
               issue('dangling-cite', 'serious', '引用了不存在的文献键', `\\cite{${key}} 在参考文献里找不到，编译后会出现「?」。`, file.path, lineAt(content, match.index ?? 0)),
             )
@@ -274,12 +319,28 @@ export function runPreflight(input: PreflightInput): PreflightResult {
         }
       }
     }
+
+    if (!nociteAll && declared.size > 0) {
+      for (const entry of bibEntries) {
+        if (!declared.has(entry.filePath) || citedKeys.has(entry.key)) continue
+        issues.push(
+          issue(
+            'uncited-entry',
+            'suggestion',
+            '文献没有被正文引用',
+            `${entry.filePath} 里的 ${entry.key} 没有在正文里出现。如果只是备用资料，可以在正文里加 \\nocite{${entry.key}}；否则请补上引用或删掉它。`,
+            entry.filePath,
+            entry.line,
+          ),
+        )
+      }
+    }
   }
 
   // 占位符与待办
   for (const file of files) {
     if (!file.path.toLowerCase().endsWith('.tex')) continue
-    const content = stripLatexComments(file.content)
+    const content = sanitizedByPath.get(file.path) ?? ''
     for (const match of content.matchAll(PLACEHOLDER_RE)) {
       issues.push(
         issue('todo-marker', 'suggestion', '残留待办标记', `${file.path} 里还有 ${match[0]}，交稿前请处理。`, file.path, lineAt(content, match.index ?? 0)),
