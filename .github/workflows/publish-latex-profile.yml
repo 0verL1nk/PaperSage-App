@@ -23,6 +23,9 @@ concurrency:
   group: publish-latex-profile
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
