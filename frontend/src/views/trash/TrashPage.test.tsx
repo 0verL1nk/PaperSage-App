@@ -35,6 +35,9 @@ vi.mock('lucide-react', () => ({
   ArrowLeft: () => <span>ArrowLeft</span>,
   FolderGit2: () => <span>FolderGit2</span>,
   XIcon: () => <span>XIcon</span>,
+  Inbox: () => <span>Inbox</span>,
+  TriangleAlert: () => <span>TriangleAlert</span>,
+  LoaderCircle: () => <span>LoaderCircle</span>,
 }))
 
 // Mock ConfirmDialog
