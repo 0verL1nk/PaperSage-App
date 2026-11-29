@@ -514,6 +514,11 @@ html.desktop-client body {
   }
 }
 
+/* 检查页「去修改」跳行：整行浅色底，2.5 秒后自动消失，不改文字颜色。 */
+.citation-line-highlight {
+  background: color-mix(in oklab, var(--warning) 18%, transparent);
+}
+
 /* 写作批注：行内柔和锚点 + 行旁气泡。只用语义 token，不改文字颜色。 */
 .writing-anchor {
   background: color-mix(in oklab, var(--primary) 7%, transparent);

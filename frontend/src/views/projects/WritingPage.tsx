@@ -32,6 +32,9 @@ import { Document, Page } from 'react-pdf'
 import { pdfDocumentOptions } from '@/lib/pdf/pdf-js'
 import * as Resizable from 'react-resizable-panels'
 import { registerLatexLsp } from '@/lib/monaco-latex-lsp'
+import { parseBibEntries } from '@/lib/latex/bibtex'
+import { citeCandidatesFromEntries, collectLabelCandidates } from '@/lib/latex/citation-completion'
+import { useProjectSnapshot } from '@/hooks/use-project-snapshot'
 import { useTheme } from '@/app/theme-context'
 import { resolveDark } from '@/app/theme-context'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -238,6 +241,8 @@ export function WritingPage() {
   const fileTreeRef = useRef<FileTreeHandle>(null)
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null)
   const decorationsRef = useRef<MonacoEditor.IEditorDecorationsCollection | null>(null)
+  const lineHighlightRef = useRef<MonacoEditor.IEditorDecorationsCollection | null>(null)
+  const highlightedLineKeyRef = useRef('')
   const cursorOffsetRef = useRef(0)
   const previewContainerRef = useRef<HTMLDivElement>(null)
   const uploadInputRef = useRef<HTMLInputElement>(null)
@@ -261,6 +266,14 @@ export function WritingPage() {
 
   // Data hooks
   const { data: files = [], error: filesError, refetch: refetchFiles } = useLatexFiles(projectId)
+  // 引用补全的数据源：触发 \cite / \ref 时才解析快照与当前编辑内容。
+  const completionSnapshot = useProjectSnapshot(projectId)
+  const snapshotFilesRef = useRef<Array<{ path: string; content: string }>>([])
+  snapshotFilesRef.current = completionSnapshot.data?.files ?? []
+  const [dismissedCompletionNotice, setDismissedCompletionNotice] = useState(false)
+  useEffect(() => {
+    if (!completionSnapshot.error) setDismissedCompletionNotice(false)
+  }, [completionSnapshot.error])
   const isEditable = activeFilePath ? isEditableFile(activeFilePath) : false
   const { data: fileContent, isPending: isContentLoading, refetch: refetchFileContent } = useLatexFileContent(projectId, isEditable ? activeFilePath : null)
 
@@ -562,9 +575,25 @@ export function WritingPage() {
     setPdfBuildId(storeBuildId)
   }, [storePdf, storeBuildId])
 
-  // Monaco LaTeX LSP
+  // Monaco LaTeX LSP：注册只做一次，文献与标签通过 getter 读取最新快照。
   useEffect(() => {
-    if (monaco) registerLatexLsp(monaco)
+    if (!monaco) return
+    registerLatexLsp(monaco, {
+      citeCandidates: () =>
+        citeCandidatesFromEntries(
+          snapshotFilesRef.current
+            .filter((file) => file.path.toLowerCase().endsWith('.bib'))
+            .flatMap((file) => parseBibEntries(file.path, file.content)),
+        ),
+      labelCandidates: () => {
+        const path = activeFilePathRef.current
+        const editor = editorRef.current
+        return collectLabelCandidates(
+          snapshotFilesRef.current,
+          path && editor ? { path, content: editor.getValue() } : undefined,
+        )
+      },
+    })
   }, [monaco])
 
   // Auto-select first file or main.tex
@@ -637,6 +666,8 @@ export function WritingPage() {
     // remounts it from this value, and compile reads it for the active file.
     setEditorContent(value)
     autoSave.onChange(value)
+    // 用户开始输入时，跳行高亮立即让位。
+    lineHighlightRef.current?.clear()
     // 只有用户开启自动批注时才会真正排延迟检查。
     writingSuggestion.notifyActivity()
   }
@@ -673,6 +704,20 @@ export function WritingPage() {
     editor.revealLineInCenter(lineNumber)
     editor.setPosition({ lineNumber, column: 1 })
     editor.focus()
+    // 每个跳转目标只高亮一次；用户开始输入或 2.5 秒后自动消失。
+    const key = `${target}#${lineNumber}`
+    if (highlightedLineKeyRef.current !== key) {
+      highlightedLineKeyRef.current = key
+      lineHighlightRef.current?.clear()
+      lineHighlightRef.current = editor.createDecorationsCollection([{
+        range: { startLineNumber: lineNumber, startColumn: 1, endLineNumber: lineNumber, endColumn: 1 },
+        options: { isWholeLine: true, className: 'citation-line-highlight' },
+      }])
+      window.setTimeout(() => {
+        lineHighlightRef.current?.clear()
+        lineHighlightRef.current = null
+      }, 2500)
+    }
   }, [search.file, search.line, activeFilePath, editorContent])
 
   const filesRef = useRef(files)
@@ -1361,6 +1406,17 @@ export function WritingPage() {
                   </div>
                 )}
               </div>
+              {completionSnapshot.error && !dismissedCompletionNotice ? (
+                <div role="status" className="flex flex-none items-center gap-2 border-b border-border/40 bg-warning/10 px-3 py-1.5 text-[11px] text-warning">
+                  <span className="min-w-0 flex-1">文献和标签还没读进来，引用补全暂时不可用。</span>
+                  <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-[11px]" onClick={() => void completionSnapshot.refetch()}>
+                    重试
+                  </Button>
+                  <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="关闭提示" onClick={() => setDismissedCompletionNotice(true)}>
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+              ) : null}
               <div className="flex-1 relative overflow-hidden">
                 {!activeFilePath ? (
                   <div className="flex items-center justify-center h-full text-muted-foreground text-sm">

@@ -16,6 +16,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/agent"
 	"github.com/0verL1nk/GraduateProject/server/internal/agent/modelregistry"
 	"github.com/0verL1nk/GraduateProject/server/internal/auth"
+	"github.com/0verL1nk/GraduateProject/server/internal/citations"
 	"github.com/0verL1nk/GraduateProject/server/internal/compilediag"
 	"github.com/0verL1nk/GraduateProject/server/internal/config"
 	"github.com/0verL1nk/GraduateProject/server/internal/documents"
@@ -201,6 +202,7 @@ func Build(ctx context.Context, cfg *config.Settings) (*App, error) {
 	compilediag.Mount(v1, authSvc, compilediag.NewService(db, cfg.CompileDiagnosticRetentionDays))
 	agent.Mount(v1, authSvc.AuthRequired(), agentSvc)
 	review.Mount(v1, authSvc.AuthRequired(), reviewSvc)
+	citations.Mount(v1, authSvc.AuthRequired(), citations.NewService(cfg))
 
 	return &App{API: engine, DB: db, Close: agentSvc.Close}, nil
 }

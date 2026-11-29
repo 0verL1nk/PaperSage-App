@@ -51,6 +51,10 @@ export function useSaveLatexFile(projectId: string) {
         queryKey: latexKeys.content(projectId, variables.filePath),
       })
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
+      // .bib 改动会影响引用补全与文献库去重；.tex 由当前 buffer 兜底，不逐次失效。
+      if (variables.filePath.toLowerCase().endsWith('.bib')) {
+        queryClient.invalidateQueries({ queryKey: ['project-snapshot'] })
+      }
       await pushFileToDisk(projectId, variables.filePath, variables.content)
     },
   })
@@ -67,6 +71,7 @@ export function useCreateLatexFile(projectId: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
+      queryClient.invalidateQueries({ queryKey: ['project-snapshot'] })
     },
   })
 }
@@ -84,6 +89,7 @@ function useInvalidateFilesMutation<TVars>(
     mutationFn,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
+      queryClient.invalidateQueries({ queryKey: ['project-snapshot'] })
     },
   })
 }

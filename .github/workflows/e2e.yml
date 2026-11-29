@@ -115,6 +115,26 @@ jobs:
           cat "$GITHUB_WORKSPACE/logs/fakesmtp.log" || true
           exit 1
 
+      # DOI/arXiv 元数据替身：后端用 CROSSREF_API_BASE / ARXIV_API_BASE 指向它，
+      # 并显式放开私网元数据地址（CITATION_ALLOW_PRIVATE_METADATA=true）。
+      - name: Start fake citation metadata
+        working-directory: server
+        run: |
+          go build -o bin/fakecitation ./cmd/fakecitation
+          nohup ./bin/fakecitation --addr :2599 \
+            > "$GITHUB_WORKSPACE/logs/fakecitation.log" 2>&1 &
+          echo $! > /tmp/fakecitation.pid
+          for i in {1..30}; do
+            if curl -sf http://localhost:2599/healthz >/dev/null 2>&1; then
+              echo "Fake citation ready after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Fake citation did not start in 30s"
+          cat "$GITHUB_WORKSPACE/logs/fakecitation.log" || true
+          exit 1
+
       # ── Frontend setup ────────────────────────────────────
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -163,6 +183,10 @@ jobs:
       # ── Start backend ─────────────────────────────────────
       - name: Start backend (go binary)
         working-directory: server
+        env:
+          CROSSREF_API_BASE: http://127.0.0.1:2599
+          ARXIV_API_BASE: http://127.0.0.1:2599
+          CITATION_ALLOW_PRIVATE_METADATA: "true"
         run: |
           nohup ./bin/papersage > "$GITHUB_WORKSPACE/logs/backend.log" 2>&1 &
           echo $! > /tmp/backend.pid
@@ -273,4 +297,4 @@ jobs:
       - name: Cleanup e2e db
         if: always()
         working-directory: server
-        run: rm -f e2e-go.db .env bin/papersage bin/fakes3
+        run: rm -f e2e-go.db .env bin/papersage bin/fakes3 bin/fakecitation

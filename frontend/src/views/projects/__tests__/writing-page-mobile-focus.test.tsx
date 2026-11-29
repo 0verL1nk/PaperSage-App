@@ -44,6 +44,15 @@ vi.mock('@/hooks/use-latex', () => {
   }
 })
 vi.mock('@/hooks/use-auto-save', () => ({ useAutoSave: () => mocks.autoSave }))
+// 引用补全的快照 hook 需要 QueryClient；这些用例不测补全，给一个空快照。
+vi.mock('@/hooks/use-project-snapshot', () => ({
+  useProjectSnapshot: () => ({
+    data: { files: [], roots: [], truncated: false, warnings: [] },
+    isPending: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+}))
 // 本用例只测移动端焦点；建议 hook 需要 QueryClient，给它一个无副作用的替身。
 vi.mock('@/hooks/use-writing-suggestion', () => ({
   useWritingSuggestion: () => ({
