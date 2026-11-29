@@ -216,14 +216,14 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
         {/* Main Content Area: Now using flex-1 and overflow-hidden for 3-pane internal scroll */}
         <main className="relative flex flex-1 flex-col overflow-hidden bg-muted/5">
           {!isGuest && guestImportPending && (
-            <div className="flex-none border-b border-amber-500/20 bg-amber-500/[0.04] px-4 py-2">
+            <div className="flex-none border-b border-warning/20 bg-warning/[0.04] px-4 py-2">
               <GuestSessionBadge compact />
             </div>
           )}
           {localGuestProject ? (
             <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6">
-              <div role="alert" className="w-full max-w-md rounded-2xl border border-amber-500/30 bg-card p-6 text-center shadow-sm">
-                <div className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-400">
+              <div role="alert" className="w-full max-w-md rounded-2xl border border-warning/30 bg-card p-6 text-center shadow-sm">
+                <div className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-warning/10 text-warning-strong">
                   <HardDrive className="size-5" />
                 </div>
                 <h2 className="mt-4 text-base font-semibold">这个项目还在这台设备上</h2>

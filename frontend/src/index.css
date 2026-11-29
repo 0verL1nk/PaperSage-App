@@ -66,6 +66,8 @@
   --destructive: oklch(0.621 0.205 27);
   --success: oklch(0.53 0.12 152);
   --warning: oklch(0.66 0.135 70);
+  /* warning 用于填充/边框/图标（非文本对比度 3:1）；正文与标签文字用更深的 strong 档，保证 AA。 */
+  --warning-strong: oklch(0.53 0.13 70);
   --info: oklch(0.55 0.11 250);
   --border: oklch(0.902 0.005 90);
   --border-strong: oklch(0.84 0.006 90);
@@ -127,6 +129,7 @@ select {
   --color-border-strong: var(--border-strong);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-warning-strong: var(--warning-strong);
   --color-info: var(--info);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -186,6 +189,7 @@ select {
   --destructive: oklch(0.704 0.19 22);
   --success: oklch(0.72 0.12 152);
   --warning: oklch(0.79 0.11 78);
+  --warning-strong: oklch(0.82 0.11 78);
   --info: oklch(0.72 0.10 250);
   --border: oklch(1 0 0 / 10%);
   --border-strong: oklch(1 0 0 / 18%);

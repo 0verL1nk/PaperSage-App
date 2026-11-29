@@ -136,7 +136,7 @@ export function AgentSettings() {
 
   if (isGuest) {
     return (
-      <div className="rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4">
+      <div className="rounded-2xl border border-warning/25 bg-warning/5 p-4">
         <p className="text-sm font-medium text-foreground">登录后可配置 AI 模型</p>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
           研究顾问与写作助手需要账号绑定的模型服务。游客项目仍可保存到本机，登录后会自动导入。
@@ -148,7 +148,7 @@ export function AgentSettings() {
   return (
     <div className="space-y-4">
       {retrievalMode === 'keyword' && (
-        <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-sm leading-6 text-muted-foreground">
+        <div className="rounded-xl border border-warning/25 bg-warning/5 p-3 text-sm leading-6 text-muted-foreground">
           {t('agent.retrievalKeywordNotice')}
         </div>
       )}
@@ -557,7 +557,7 @@ function ProviderCard({
             {(testState.status === 'ok' || testState.status === 'error') && (
               <span
                 role={testState.status === 'error' ? 'alert' : 'status'}
-                className={`text-xs ${testState.status === 'ok' ? 'text-green-600' : 'text-destructive'}`}
+                className={`text-xs ${testState.status === 'ok' ? 'text-success' : 'text-destructive'}`}
               >
                 {testState.message}
               </span>

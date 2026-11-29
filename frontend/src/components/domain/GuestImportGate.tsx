@@ -183,8 +183,8 @@ export function GuestImportGate() {
         </DialogHeader>
 
         {completedSummary && (
-          <Alert className="border-emerald-600/25 bg-emerald-600/5">
-            <CheckCircle2 className="size-4 text-emerald-700" />
+          <Alert className="border-success/25 bg-success/5">
+            <CheckCircle2 className="size-4 text-success" />
             <AlertTitle>云端副本已完整建立</AlertTitle>
             <AlertDescription className="leading-5">
               已完成 {completedSummary.completed}/{completedSummary.total} 项，包含项目内容与回收站状态。请选择保留本机备份，或确认删除本机游客数据后继续。

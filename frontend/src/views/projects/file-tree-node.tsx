@@ -1,8 +1,6 @@
 import { cn } from '@/lib/utils'
 import { useRef, useEffect } from 'react'
 import {
-  FolderOpen,
-  FolderClosed,
   Trash2,
   Pencil,
   Plus,
@@ -17,7 +15,7 @@ import {
   ContextMenuSeparator,
 } from '@/components/ui/context-menu'
 import type { NodeRendererProps, TreeApi } from 'react-arborist'
-import { FileTypeIcon } from './file-tree-icons'
+import { FileTypeIcon, FolderTypeIcon } from './file-tree-icons'
 import type { FileNodeData } from './writing-file-tree'
 import { useFileSyncStatus, type FileSyncStatus } from '@/store/folder-sync-store'
 
@@ -99,7 +97,7 @@ export function NodeRenderer({
           isDir ? 'px-2 py-1.5' : 'px-2 py-1.5',
         )}>
           {isDir
-            ? <FolderOpen size={14} className="text-yellow-500/80 shrink-0" />
+            ? <FolderTypeIcon open />
             : <FileTypeIcon name={node.data.name} />}
           <InlineInput
             defaultValue={node.data.name}
@@ -170,12 +168,12 @@ export function NodeRenderer({
 }
 
 const SYNC_DOT: Partial<Record<FileSyncStatus, { dot: string; label: string }>> = {
-  conflict: { dot: 'bg-red-500', label: '与本机文件冲突' },
-  pending: { dot: 'bg-sky-500', label: '项目改动尚未写入本机' },
-  created: { dot: 'bg-emerald-500', label: '本机新增，待导入项目' },
-  modified: { dot: 'bg-amber-500', label: '本机已修改，待导入项目' },
-  deleted: { dot: 'bg-amber-500', label: '本机已删除' },
-  renamed: { dot: 'bg-amber-500', label: '本机已重命名' },
+  conflict: { dot: 'bg-destructive', label: '与本机文件冲突' },
+  pending: { dot: 'bg-info', label: '项目改动尚未写入本机' },
+  created: { dot: 'bg-success', label: '本机新增，待导入项目' },
+  modified: { dot: 'bg-warning', label: '本机已修改，待导入项目' },
+  deleted: { dot: 'bg-warning', label: '本机已删除' },
+  renamed: { dot: 'bg-warning', label: '本机已重命名' },
 }
 
 /** Sync state stays quiet unless the file needs attention. */
@@ -233,9 +231,9 @@ function FolderNodeRow({
         )}
       />
       {node.isOpen ? (
-        <FolderOpen size={14} className="text-yellow-500/80 shrink-0 transition-transform duration-150" />
+        <FolderTypeIcon open className="transition-transform duration-150" />
       ) : (
-        <FolderClosed size={14} className="text-yellow-500/80 shrink-0 transition-transform duration-150" />
+        <FolderTypeIcon className="transition-transform duration-150" />
       )}
       <span className="truncate flex-1">{node.data.name}</span>
     </div>

@@ -17,7 +17,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Folder as FolderIcon, HardDrive } from 'lucide-react'
+import { HardDrive } from 'lucide-react'
+import { FolderTypeIcon } from '@/views/projects/file-tree-icons'
 import { useMoveDocument } from '@/services/files-api'
 import type { Folder } from '@/types/files'
 
@@ -106,7 +107,7 @@ export function MoveDocumentDialog({
                 {folders.map((f) => (
                   <SelectItem key={f.id} value={f.id} className="text-[13px] gap-2">
                     <span className="flex items-center gap-2">
-                      <FolderIcon size={13} className="text-amber-500/80" />
+                      <FolderTypeIcon size={13} />
                       {f.name}
                     </span>
                   </SelectItem>

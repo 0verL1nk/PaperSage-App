@@ -15,6 +15,7 @@ import { CompileProgress, EngineLicenseLinks } from './compile-progress'
 import { toast } from 'sonner'
 import { Events } from '@wailsio/runtime'
 import { Button } from '@/components/ui/button'
+import { FileInput } from '@/components/ui/file-input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import Editor, { useMonaco } from '@monaco-editor/react'
 import type { editor as MonacoEditor } from 'monaco-editor'
@@ -1235,7 +1236,7 @@ export function WritingPage() {
           <Button variant="ghost" size="icon-xs" className="h-7 w-7 rounded-md" title="新建文件" onClick={() => fileTreeRef.current?.createLeaf()}><Plus size={14} /></Button>
           <Button variant="ghost" size="icon-xs" className="h-7 w-7 rounded-md" title="新建文件夹" onClick={() => fileTreeRef.current?.createInternal()}><FolderPlus size={14} /></Button>
           <Button variant="ghost" size="icon-xs" className="h-7 w-7 rounded-md" aria-label="上传文件或导入 ZIP 工程" title="上传文件或导入 ZIP 工程" onClick={handleUploadClick}><Upload size={14} /></Button>
-          <input ref={uploadInputRef} type="file" multiple aria-label="上传文件或导入 ZIP 工程" className="hidden" onChange={handleUploadChange} />
+          <FileInput ref={uploadInputRef} multiple aria-label="上传文件或导入 ZIP 工程" onChange={handleUploadChange} />
         </div>
       </div>
       {filesError ? (
@@ -1504,7 +1505,7 @@ export function WritingPage() {
                         >
                           <span className="flex w-full items-center justify-between gap-3">
                             <span className="truncate font-medium">{item.root_file} · {item.compiler}</span>
-                            <span className={item.status === 'success' ? 'shrink-0 text-emerald-600' : 'shrink-0 text-muted-foreground'}>
+                            <span className={item.status === 'success' ? 'shrink-0 text-success' : 'shrink-0 text-muted-foreground'}>
                               {item.status === 'success' ? '成功' : item.status === 'running' || item.status === 'pending' ? '进行中' : item.status === 'cancelled' ? '已取消' : '失败'}
                             </span>
                           </span>
@@ -1536,14 +1537,14 @@ export function WritingPage() {
                 {(compileWarning || (!compilerSupported && !compileError) || (isCompiling && browserProgressMessage) || (compileError && pendingBrowserResult)) && (
                 <div className="sticky top-0 z-10 mb-5 space-y-3">
                 {compileWarning && (
-                  <div role="status" className="mx-auto flex max-w-2xl items-start gap-2 rounded-lg border border-amber-500/25 bg-background/95 p-3 text-sm shadow-sm backdrop-blur">
-                    <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+                  <div role="status" className="mx-auto flex max-w-2xl items-start gap-2 rounded-lg border border-warning/25 bg-background/95 p-3 text-sm shadow-sm backdrop-blur">
+                    <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" />
                     <p className="text-xs text-muted-foreground">{compileWarning}</p>
                   </div>
                 )}
                 {!compilerSupported && !compileError && (
-                  <div role="status" className="mx-auto flex max-w-2xl items-start gap-2 rounded-lg border border-amber-500/25 bg-background/95 p-3 text-sm shadow-sm backdrop-blur">
-                    <AlertCircle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+                  <div role="status" className="mx-auto flex max-w-2xl items-start gap-2 rounded-lg border border-warning/25 bg-background/95 p-3 text-sm shadow-sm backdrop-blur">
+                    <AlertCircle size={16} className="mt-0.5 shrink-0 text-warning" />
                     <div>
                       <p className="font-medium">此项目指定了 LuaLaTeX</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">浏览器当前支持 pdfLaTeX 与 XeLaTeX。可在工具栏切换编译器；若模板依赖 LuaLaTeX，请保留当前设置并使用兼容的编译环境。</p>
@@ -1920,7 +1921,7 @@ function SavingStatus({ isSaving }: { isSaving: boolean }) {
 
   if (showSaved) {
     return (
-      <div className="flex items-center gap-1 text-xs text-green-700 animate-in fade-in zoom-in duration-300">
+      <div className="flex items-center gap-1 text-xs text-success animate-in fade-in zoom-in duration-300">
         <Check size={12} />
         <span>{isGuest ? '已保存到本机' : '已保存'}</span>
       </div>

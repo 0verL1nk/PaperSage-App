@@ -317,7 +317,7 @@ export function LatexEnvironmentSetup({ open, onOpenChange, disabled = false }: 
                       <div className="flex items-center justify-between gap-3">
                         <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
                           {isCached
-                            ? <Check size={14} className="shrink-0 text-green-600" />
+                            ? <Check size={14} className="shrink-0 text-success" />
                             : busy && current?.resource.id === resource.id
                               ? <Loader2 size={14} className="shrink-0 animate-spin text-primary" />
                               : <span className="size-3.5 shrink-0 rounded-full border border-border" />}
@@ -451,11 +451,11 @@ export function LatexEnvironmentSetup({ open, onOpenChange, disabled = false }: 
               <div className="mt-2 space-y-1 text-xs">
                 <p>已用 {formatBytes(storage.usage)}{storage.quota > 0 ? ` / 上限 ${formatBytes(storage.quota)}` : ''}</p>
                 {storage.persisted === false && (
-                  <p className="text-amber-800 dark:text-amber-300">浏览器暂未授予持久存储；清理站点数据时缓存可能被移除。</p>
+                  <p className="text-warning-strong">浏览器暂未授予持久存储；清理站点数据时缓存可能被移除。</p>
                 )}
               </div>
             ) : (
-              <p className="mt-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-800 dark:text-amber-300" role="status">
+              <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs leading-5 text-warning-strong" role="status">
                 {storage?.unavailableReason ?? '正在读取浏览器存储状态…'}
               </p>
             )}

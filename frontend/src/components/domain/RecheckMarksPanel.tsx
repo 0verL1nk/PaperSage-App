@@ -53,10 +53,10 @@ export function RecheckMarksPanel({ projectId }: { projectId: string }) {
   if (!open.isLoading && !resolved.isLoading && !hasAny) return null
 
   return (
-    <Card className="rounded-2xl border-amber-500/30 bg-amber-500/5 shadow-sm">
+    <Card className="rounded-2xl border-warning/30 bg-warning/5 shadow-sm">
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-sm">
-          <ShieldQuestion className="size-4 text-amber-700 dark:text-amber-400" />待复查
+          <ShieldQuestion className="size-4 text-warning-strong" />待复查
         </CardTitle>
         <CardDescription>
           资料更新或删除后，用到它的整理记录和检查报告会在这里提醒你复核。系统不会自动改写正文。

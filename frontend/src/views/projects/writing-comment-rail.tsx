@@ -84,7 +84,7 @@ export function WritingCommentRail({
                 notice.kind === 'error'
                   ? 'text-destructive'
                   : notice.kind === 'skip'
-                    ? 'text-amber-700 dark:text-amber-400'
+                    ? 'text-warning-strong'
                     : 'text-muted-foreground',
               )}
             >

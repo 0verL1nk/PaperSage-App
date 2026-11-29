@@ -229,7 +229,7 @@ export function UploadingPage() {
               <FolderOpen size={13} /> 文件夹
             </Button>
           ) : (
-            <Button size="sm" variant="ghost" className="h-7 text-xs gap-1.5 text-amber-700 dark:text-amber-400" onClick={() => setCreateFolderOpen(true)}>
+            <Button size="sm" variant="ghost" className="h-7 text-xs gap-1.5 text-warning-strong" onClick={() => setCreateFolderOpen(true)}>
               <FolderPlus size={13} /> 文件夹
             </Button>
           )}

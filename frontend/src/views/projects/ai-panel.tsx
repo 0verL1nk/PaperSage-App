@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { useNavigate } from '@tanstack/react-router'
 
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -291,7 +292,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
         </div>
       )}
       {chat.reconnecting && (
-        <div role="status" className="px-4 py-2 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+        <div role="status" className="px-4 py-2 flex items-center gap-2 text-xs text-warning-strong">
           <Loader2 className="size-3 animate-spin" /> 连接中断，正在重连…
         </div>
       )}
@@ -382,7 +383,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
 
       <div className="p-4 border-t border-border/40 bg-muted/5 flex-none">
         <div className="relative group">
-          <textarea
+          <Textarea
             ref={inputRef}
             rows={2}
             value={input}
@@ -400,7 +401,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
               : mode === 'review'
                 ? '问检查结果、问题依据或还需要补什么…'
                 : '问点什么…'}
-            className="w-full rounded-2xl border border-border/60 bg-background p-4 pr-12 text-[13px] leading-6 focus:outline-none focus:ring-2 focus:ring-primary/10 resize-none min-h-[56px] max-h-40 overflow-y-auto"
+            className="min-h-[56px] max-h-40 resize-none overflow-y-auto rounded-2xl border-border/60 bg-background p-4 pr-12 text-[13px] leading-6 md:text-[13px] dark:bg-background focus-visible:ring-2 focus-visible:ring-primary/10"
           />
           <Button
             size="icon-xs"
