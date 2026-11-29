@@ -27,6 +27,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 // Agentic search 契约：主 agent 调 search_references（子 agent），
@@ -60,7 +61,7 @@ func TestAgenticSearchSubagent(t *testing.T) {
 		BaseModel: store.BaseModel{ID: pid}}).Error)
 
 	// 文献已入库并索引（模拟 confirm 钩子的产物）
-	rg, err := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	rg, err := rag.NewStore(db, ragfake.New(64), "")
 	require.NoError(t, err)
 	docID := store.MustNewUUID()
 	_, err = rg.IndexSource(context.Background(), pid, "document", docID,

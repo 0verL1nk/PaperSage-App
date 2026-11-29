@@ -20,6 +20,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 // 删除会话是软删：会话与消息不再可见，但记录必须保留——
@@ -63,7 +64,7 @@ func TestDeleteConversationIsSoftDelete(t *testing.T) {
 		ID: foreignID, ProjectID: pid, UserID: uid2, Title: "theirs"}).Error)
 
 	cfg := &config.Settings{SecretKey: "t"}
-	rgStore, rerr := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	rgStore, rerr := rag.NewStore(db, ragfake.New(64), "")
 	require.NoError(t, rerr)
 	agentSvc := agent.NewService(db, testutil.NewMemStorage(), nil, cfg, rgStore)
 
@@ -169,7 +170,7 @@ func TestCreateConversationThenRun(t *testing.T) {
 		BaseModel: store.BaseModel{ID: foreignPid}}).Error)
 
 	cfg := &config.Settings{SecretKey: "t"}
-	rgStore, rerr := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	rgStore, rerr := rag.NewStore(db, ragfake.New(64), "")
 	require.NoError(t, rerr)
 	agentSvc := agent.NewService(db, testutil.NewMemStorage(), nil, cfg, rgStore)
 

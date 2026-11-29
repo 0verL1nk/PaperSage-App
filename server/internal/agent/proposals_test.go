@@ -25,6 +25,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 // 建议应用是一条安全敏感路径：必须由服务端重新校验基准版本，
@@ -56,7 +57,7 @@ func TestProposalApplyReject(t *testing.T) {
 	_, err = files.CreateFile(context.Background(), pid.UUID, "main.tex", "ABC DEF", uid.UUID)
 	require.NoError(t, err)
 
-	rgStore, rerr := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	rgStore, rerr := rag.NewStore(db, ragfake.New(64), "")
 	require.NoError(t, rerr)
 	svc := agent.NewService(db, stg, files, cfg, rgStore)
 

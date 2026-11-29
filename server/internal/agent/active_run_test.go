@@ -20,6 +20,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 // 刷新后前端要能找回进行中的 Run；否则界面看起来像“没开始”，用户会重复发送。
@@ -69,7 +70,7 @@ func TestActiveRunLookup(t *testing.T) {
 	require.NoError(t, db.Create(&finished).Error)
 
 	cfg := &config.Settings{SecretKey: "t"}
-	rgStore, rerr := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	rgStore, rerr := rag.NewStore(db, ragfake.New(64), "")
 	require.NoError(t, rerr)
 	svc := agent.NewService(db, testutil.NewMemStorage(), nil, cfg, rgStore)
 	api := httpapi.New(nil)

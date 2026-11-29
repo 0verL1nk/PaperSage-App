@@ -27,8 +27,9 @@ import (
 //  1. 行为：空 AGENT/EMBED/模型目录下 Build 必须成功，且 /health 明确公布
 //     retrievalMode=keyword。字段缺省或标成 semantic 都算失败——「构造成功且
 //     无任何可观测降级状态」正是要拦的形态。
-//  2. 静态：rag.HashEmbedder 只允许在 bootstrap.defaultEmbedder 这个降级单点
-//     构造（rag 包自身与测试夹具除外），防止别处再造一条静默兜底。
+//  2. 静态：rag.HashEmbedder 只允许在 bootstrap.defaultEmbedder 单点构造；
+//     唯一例外是 rag 包自身的 _test.go（词袋算法自测）。其他包的生产代码与
+//     测试、internal/testutil 一律报错，防止别处再造一条静默兜底。
 //
 // 这是绊线，不是证明：经类型别名、接口包装等方式绕过静态规则抓不到，由 review
 // 兜底——不要对外宣称绝对安全。
@@ -88,8 +89,9 @@ func healthString(t *testing.T, body map[string]json.RawMessage, key string) str
 	return s
 }
 
-// TestHashEmbedderOnlyInFallbackPoint 扫描 server/ 的生产代码（不含测试、生成码、
-// 本包与 internal/testutil 测试支撑包），把「再造一条静默哈希兜底」变成提交即拦。
+// TestHashEmbedderOnlyInFallbackPoint 扫描 server/ 的全部 .go（含测试），把
+// 「再造一条静默哈希兜底」变成提交即拦：只有 bootstrap.defaultEmbedder 与
+// rag 包自身的 _test.go 允许构造，其他位置（含其他包测试与 testutil）报错。
 func TestHashEmbedderOnlyInFallbackPoint(t *testing.T) {
 	root := filepath.Join("..", "..") // server/
 	var (
@@ -108,7 +110,7 @@ func TestHashEmbedderOnlyInFallbackPoint(t *testing.T) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 		rel, relErr := filepath.Rel(root, path)
@@ -116,11 +118,10 @@ func TestHashEmbedderOnlyInFallbackPoint(t *testing.T) {
 			return relErr
 		}
 		rel = filepath.ToSlash(rel)
-		// 生成码不做风格约束；门禁自身 fixture 写着反例；testutil 只被 _test.go
-		// 引用，是测试夹具（确定性嵌入器），不进生产二进制。
+		// 生成码不做风格约束；门禁自身 fixture 写着反例。测试代码同样要扫：
+		// 其他包的测试也不许构造，只有 rag 包自身的 _test.go 例外（见下方判定）。
 		if strings.HasPrefix(rel, "internal/architecture/") ||
-			strings.HasPrefix(rel, "internal/store/query/") ||
-			strings.HasPrefix(rel, "internal/testutil/") {
+			strings.HasPrefix(rel, "internal/store/query/") {
 			return nil
 		}
 		src, readErr := os.ReadFile(path)
@@ -138,8 +139,9 @@ func TestHashEmbedderOnlyInFallbackPoint(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	if files < 1 || literals < 1 {
-		t.Fatalf("只扫描到 %d 个含 HashEmbedder 的文件、%d 处构造，门禁扫描范围可能已失效（bootstrap.defaultEmbedder 至少有 1 处）", files, literals)
+	// 基线：bootstrap.defaultEmbedder 1 处 + rag 包自身测试 2 处。
+	if files < 3 || literals < 3 {
+		t.Fatalf("只扫描到 %d 个含 HashEmbedder 的文件、%d 处构造，门禁扫描范围可能已失效（应覆盖 bootstrap.defaultEmbedder 与 rag 包测试）", files, literals)
 	}
 	if len(problems) > 0 {
 		t.Fatalf("检索降级门禁失败：\n%s", strings.Join(problems, "\n"))
@@ -173,8 +175,9 @@ func checkHashEmbedderLiterals(filename string, src []byte) (checked int, proble
 			return true
 		}
 		checked++
-		if file.Name.Name == "rag" {
-			return true // 类型所属包（含其测试）可以构造自己
+		// 仅 rag 包自身的测试可以构造（词袋算法自测）；生产代码不行。
+		if file.Name.Name == "rag" && strings.HasSuffix(filename, "_test.go") {
+			return true
 		}
 		if filepath.Base(filename) == "bootstrap.go" && enclosing[lit] == hashEmbedderFallbackFunc {
 			return true
@@ -184,7 +187,7 @@ func checkHashEmbedderLiterals(filename string, src []byte) (checked int, proble
 			where = name + " 函数"
 		}
 		pos := fset.Position(lit.Pos())
-		problems = append(problems, fmt.Sprintf("%s:%d: %s 在 bootstrap.%s 之外构造 rag.HashEmbedder（静默降级兜底）；检索降级只允许单点产生，并由 /health 的 retrievalMode 如实公布", pos.Filename, pos.Line, where, hashEmbedderFallbackFunc))
+		problems = append(problems, fmt.Sprintf("%s:%d: %s 在 bootstrap.%s 之外构造 rag.HashEmbedder（静默降级兜底）；只允许 bootstrap.%s 与 rag 包自身 _test.go，检索降级只允许单点产生并由 /health 的 retrievalMode 如实公布", pos.Filename, pos.Line, where, hashEmbedderFallbackFunc, hashEmbedderFallbackFunc))
 		return true
 	})
 	return checked, problems
@@ -210,7 +213,7 @@ func TestHashEmbedderGuardFixtures(t *testing.T) {
 		want     string // 期望命中的片段；空表示合法样例
 	}{
 		{
-			name:     "bootstrap.defaultEmbedder 是唯一允许的构造点",
+			name:     "bootstrap.defaultEmbedder 是唯一允许的生产构造点",
 			filename: "internal/bootstrap/bootstrap.go",
 			src:      "package bootstrap\n\nfunc defaultEmbedder() rag.Embedder { return rag.HashEmbedder{} }\n",
 		},
@@ -221,10 +224,28 @@ func TestHashEmbedderGuardFixtures(t *testing.T) {
 			want:     "silentFallback 函数",
 		},
 		{
+			name:     "bootstrap 测试也不许构造",
+			filename: "internal/bootstrap/bootstrap_test.go",
+			src:      "package bootstrap\n\nfunc TestX(t *testing.T) { _ = rag.HashEmbedder{} }\n",
+			want:     "internal/bootstrap/bootstrap_test.go:",
+		},
+		{
 			name:     "其他生产包构造被抓",
 			filename: "internal/agent/service.go",
 			src:      "package agent\n\nfunc fallback() rag.Embedder { return &rag.HashEmbedder{Dim: 8} }\n",
 			want:     "internal/agent/service.go:",
+		},
+		{
+			name:     "其他包测试构造被抓",
+			filename: "internal/agent/service_test.go",
+			src:      "package agent\n\nfunc TestFallback(t *testing.T) { _ = rag.HashEmbedder{} }\n",
+			want:     "internal/agent/service_test.go:",
+		},
+		{
+			name:     "testutil 非测试文件构造被抓",
+			filename: "internal/testutil/testutil.go",
+			src:      "package testutil\n\nfunc helper() rag.Embedder { return rag.HashEmbedder{Dim: 64} }\n",
+			want:     "internal/testutil/testutil.go:",
 		},
 		{
 			name:     "包级变量构造也被抓",
@@ -233,9 +254,15 @@ func TestHashEmbedderGuardFixtures(t *testing.T) {
 			want:     "包级变量",
 		},
 		{
-			name:     "rag 包自身允许构造",
+			name:     "rag 包自身测试允许构造",
+			filename: "internal/rag/embed_test.go",
+			src:      "package rag\n\nfunc TestHash(t *testing.T) { _ = HashEmbedder{Dim: 8} }\n",
+		},
+		{
+			name:     "rag 包生产代码构造也被抓",
 			filename: "internal/rag/embed.go",
 			src:      "package rag\n\nfunc newHash() Embedder { return HashEmbedder{} }\n",
+			want:     "internal/rag/embed.go:",
 		},
 		{
 			name:     "类型判断不是构造",

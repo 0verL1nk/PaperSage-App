@@ -14,8 +14,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 func TestModelErrorsNeverPersistAPIKey(t *testing.T) {
@@ -28,7 +28,7 @@ func TestIterationLimitIsExplainedToUser(t *testing.T) {
 }
 
 func TestRagSearchModeDisclosesHashFallback(t *testing.T) {
-	assert.Contains(t, ragSearchMode(rag.HashEmbedder{Dim: 8}), "降级")
+	assert.Contains(t, ragSearchMode(ragfake.New(8)), "降级")
 }
 
 func TestCloseRacesAdmissionAndOtherClosers(t *testing.T) {

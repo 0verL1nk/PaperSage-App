@@ -55,6 +55,7 @@ func TestDefaultEmbedderDegradation(t *testing.T) {
 }
 
 func TestEmbedderDegradedDetectsHashFallback(t *testing.T) {
-	assert.True(t, embedderDegraded(rag.HashEmbedder{}))
+	// 不直接构造 rag.HashEmbedder：架构门禁只允许 defaultEmbedder 单点构造。
+	assert.True(t, embedderDegraded(defaultEmbedder(syssettings.EmbedSettings{}, &config.Settings{})))
 	assert.False(t, embedderDegraded(&rag.HTTPEmbedder{BaseURL: "https://embed.example.com", APIKey: "key"}))
 }

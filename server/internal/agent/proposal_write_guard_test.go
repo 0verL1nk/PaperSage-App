@@ -26,6 +26,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 // 写稿限制的执行级证据：真实 Run + 真实 FilesService + 本地 scripted 模型。
@@ -100,7 +101,7 @@ func TestProposeEditNeverWritesBeforeUserApproval(t *testing.T) {
 	t.Cleanup(fake.Close)
 
 	cfg := &config.Settings{SecretKey: "t", AgentAPIKey: "k", AgentBaseURL: fake.URL, AgentModel: "m", AgentAllowPrivateProviderURLs: true}
-	rg, err := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	rg, err := rag.NewStore(db, ragfake.New(64), "")
 	require.NoError(t, err)
 	svc := agent.NewService(db, stg, files, cfg, rg)
 	t.Cleanup(func() {

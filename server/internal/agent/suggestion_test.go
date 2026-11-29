@@ -29,6 +29,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
+	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 const suggestionParagraph = "人工智能正在改变科研写作方式，但通用写作助手常常给出缺少依据的空泛建议。"
@@ -96,7 +97,7 @@ func TestSuggestionRunGatesAndUndo(t *testing.T) {
 		AgentAllowPrivateProviderURLs: true, AgentSuggestionEnabled: true,
 		AgentSuggestionMaxIterations: 4,
 	}
-	rg, err := rag.NewStore(db, rag.HashEmbedder{Dim: 64}, "")
+	rg, err := rag.NewStore(db, ragfake.New(64), "")
 	require.NoError(t, err)
 	svc := agent.NewService(db, stg, files, cfg, rg)
 	t.Cleanup(func() {
