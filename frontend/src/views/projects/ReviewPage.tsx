@@ -160,10 +160,10 @@ export function ReviewPage() {
           <CardHeader className="pb-3">
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle className="text-base">基础结构检查</CardTitle>
-              <Badge variant="secondary" className="font-normal">本地确定性检查</Badge>
+              <Badge variant="secondary" className="font-normal">格式与结构自检</Badge>
             </div>
             <CardDescription>
-              {pending ? '正在读取项目文件并检查…' : error ? '文件读取未完成，请重试后再查看结果。' : `已检查 ${checks.length} 项，发现 ${actionCount} 项待修复、${warningCount} 项建议确认。以下结果由本地规则计算，不含 AI 语义判断。`}
+              {pending ? '正在读取项目文件并检查…' : error ? '文件读取未完成，请重试后再查看结果。' : `已检查 ${checks.length} 项，发现 ${actionCount} 项待修复、${warningCount} 项建议确认。以下结果按固定清单自动核对，不评价内容。`}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -280,7 +280,7 @@ export function ReviewPage() {
                 <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
                 <div>
                   <p className="font-medium">正在读取材料并生成检查报告</p>
-                  <p className="mt-1 text-xs text-muted-foreground">进度与工具调用见下方 AI 助手。完成后报告会自动刷新到上方。</p>
+                  <p className="mt-1 text-xs text-muted-foreground">进度与检查过程见下方 AI 助手。完成后报告会自动刷新到上方。</p>
                 </div>
               </div>
             ) : null}
@@ -471,7 +471,7 @@ export function ReviewPage() {
                                 </Badge>
                                 <span className="text-xs text-muted-foreground">{reviewLocation(finding, sectionTitles)}</span>
                                 {finding.anchorVerified ? <Badge variant="outline" className="font-normal">引文已核对</Badge> : null}
-                                {finding.confidence === 'low' ? <Badge variant="outline" className="font-normal">置信度低</Badge> : null}
+                                {finding.confidence === 'low' ? <Badge variant="outline" className="font-normal">依据较弱，请重点核对</Badge> : null}
                               </div>
                               {finding.quote ? (
                                 <blockquote className="mt-2 whitespace-pre-wrap rounded-lg border-l-2 border-primary/40 bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground">
@@ -530,7 +530,7 @@ export function ReviewPage() {
 
         <p className="flex items-start gap-2 px-1 text-xs leading-5 text-muted-foreground">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-700" />
-          基础结构检查是本地确定性规则；跨章节检查由 AI 模型生成，可能出错。请逐条核对引文与依据，并结合导师意见与原始文献人工确认。
+          基础结构检查按固定清单自动核对，不评价内容；跨章节检查由 AI 模型生成，可能出错。请逐条核对引文与依据，并结合导师意见与原始文献人工确认。
         </p>
       </div>
     </div>

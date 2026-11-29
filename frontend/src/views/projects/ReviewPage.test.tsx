@@ -141,7 +141,7 @@ describe('ReviewPage', () => {
     render(<ReviewPage />)
     expect(screen.getByRole('heading', { name: '提交前，把容易漏的地方过一遍' })).toBeInTheDocument()
     expect(screen.getByText('基础结构检查')).toBeInTheDocument()
-    expect(screen.getByText('本地确定性检查')).toBeInTheDocument()
+    expect(screen.getByText('格式与结构自检')).toBeInTheDocument()
     expect(screen.getByText('跨章节检查')).toBeInTheDocument()
     expect(screen.getByText('AI 模型审阅')).toBeInTheDocument()
     expect(screen.getByText('LaTeX 文档结构')).toBeInTheDocument()

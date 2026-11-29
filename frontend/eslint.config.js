@@ -4,6 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
+import noBannedCopy from './eslint-rules/no-banned-copy.mjs'
 
 export default defineConfig([
   globalIgnores(['dist']),
@@ -26,20 +27,23 @@ export default defineConfig([
       'react-refresh/only-export-components': 'off',
     },
   },
-  // 用户可见文案禁用内部术语（口径见 docs/frontend/ux-copy.md）。
-  // ReviewPage 仍由 HELE-70 第 2 批彻底替换，替换前保留豁免。
   {
+    // 过期豁免即报错：src 里不得留下无用的 eslint-disable（生成的 public/latex-engines 不在此范围）。
     files: ['src/**/*.{ts,tsx}'],
-    ignores: [
-      'src/**/*.test.{ts,tsx}',
-      'src/views/projects/ReviewPage.tsx',
-    ],
+    linterOptions: {
+      reportUnusedDisableDirectives: 'error',
+    },
+  },
+  {
+    // 用户可见文案禁用内部术语（词表唯一来源 eslint-rules/banned-copy.mjs，口径见 docs/frontend/ux-copy.md）。
+    // 本规则不允许行内豁免或按文件豁免；确需技术文案时收敛到共享组件后在 config 单点例外。
+    files: ['src/views/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}', 'src/services/errors.ts'],
+    ignores: ['src/components/ui/**', 'src/**/*.test.{ts,tsx}'],
+    plugins: {
+      local: { rules: { 'no-banned-copy': noBannedCopy } },
+    },
     rules: {
-      'no-restricted-syntax': ['error',
-        { selector: 'Literal[value=/产物|会话|您|置信度|确定性/]', message: '界面文案避免内部术语，见 docs/frontend/ux-copy.md' },
-        { selector: 'JSXText[value=/产物|会话|您|置信度|确定性/]', message: '界面文案避免内部术语，见 docs/frontend/ux-copy.md' },
-        { selector: 'TemplateElement[value.raw=/产物|会话|您|置信度|确定性/]', message: '界面文案避免内部术语，见 docs/frontend/ux-copy.md' },
-      ],
+      'local/no-banned-copy': 'error',
     },
   },
 ])
