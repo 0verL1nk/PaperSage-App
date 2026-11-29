@@ -16,6 +16,7 @@ import type {
 
 export const REVIEW_DIMENSION_ORDER: ReviewDimensionKey[] = [
   'goal_conclusion', 'evidence_support', 'cross_section', 'norm_compliance',
+  'terminology_consistency', 'thesis_engineering_closure', 'paper_contribution_closure',
 ]
 
 export const REVIEW_DIMENSION_LABEL: Record<ReviewDimensionKey, string> = {
@@ -23,6 +24,9 @@ export const REVIEW_DIMENSION_LABEL: Record<ReviewDimensionKey, string> = {
   evidence_support: '论断证据支撑',
   cross_section: '章节间重复/矛盾',
   norm_compliance: '学术规范符合度',
+  terminology_consistency: '术语与符号统一',
+  thesis_engineering_closure: '设计—实现—测试—结论闭环',
+  paper_contribution_closure: '贡献—方法—结果—结论一致',
 }
 
 export const REVIEW_DIMENSION_HINT: Record<ReviewDimensionKey, string> = {
@@ -30,6 +34,26 @@ export const REVIEW_DIMENSION_HINT: Record<ReviewDimensionKey, string> = {
   evidence_support: '正文与计划中的论断是否有已读资料或原文证据支撑。',
   cross_section: '不同章节之间是否出现重复表述或相互矛盾。',
   norm_compliance: '是否符合项目已采用的学术规范条目。',
+  terminology_consistency: '同一概念、符号、单位在不同章节的叫法与口径是否一致。',
+  thesis_engineering_closure: '设计、实现、测试与结论是否形成闭环。',
+  paper_contribution_closure: '声明的贡献、方法、实验结果与结论是否一致。',
+}
+
+/** 早期报告固定跑这四项，没有 scope 字段的历史记录按它核对。 */
+const LEGACY_REVIEW_DIMENSIONS: ReviewDimensionKey[] = [
+  'goal_conclusion', 'evidence_support', 'cross_section', 'norm_compliance',
+]
+
+/** 展示口径：不给通过/分数，只分处理优先级。 */
+export const REVIEW_SEVERITY_TONE: Record<ReviewSeverity, 'danger' | 'warning' | 'neutral'> = {
+  high: 'danger',
+  medium: 'warning',
+  low: 'neutral',
+}
+
+export const REVIEW_CLAIM_LABEL: Record<'overclaimed' | 'orphaned', string> = {
+  overclaimed: '表述强于依据',
+  orphaned: '找不到依据',
 }
 
 export const REVIEW_STATUS_LABEL: Record<ReviewDimensionStatus, string> = {
@@ -40,10 +64,11 @@ export const REVIEW_STATUS_LABEL: Record<ReviewDimensionStatus, string> = {
   failed: '检查失败',
 }
 
+/** 展示口径：不分「通过/不通过」，只按处理优先级叫阻断 / 严重 / 建议。 */
 export const REVIEW_SEVERITY_LABEL: Record<ReviewSeverity, string> = {
-  high: '严重',
-  medium: '中等',
-  low: '轻微',
+  high: '阻断',
+  medium: '严重',
+  low: '建议',
 }
 
 export const REVIEW_BASIS_LABEL: Record<ReviewBasisKind, string> = {
@@ -67,22 +92,29 @@ export interface ReviewCoverage {
   reasons: string[]
 }
 
+/**
+ * 覆盖情况以「本次实际请求的检查项」为准：用户只勾选两项时，
+ * 不能因为另外几项没跑就把报告判成不完整。
+ */
 export function reviewCoverage(report: ChapterReviewPayload): ReviewCoverage {
   const reasons: string[] = []
   let covered = 0
-  for (const key of REVIEW_DIMENSION_ORDER) {
+  const keys = report.scope?.dimensions?.length
+    ? report.scope.dimensions
+    : LEGACY_REVIEW_DIMENSIONS
+  for (const key of keys) {
     const dimension = report.dimensions?.find((item) => item.key === key)
     if (!dimension) {
-      reasons.push(`${REVIEW_DIMENSION_LABEL[key]}：本次没有返回结果`)
+      reasons.push(`${REVIEW_DIMENSION_LABEL[key] ?? key}：本次没有返回结果`)
       continue
     }
     if (dimension.status === 'checked' || dimension.status === 'findings') {
       covered += 1
       continue
     }
-    reasons.push(`${REVIEW_DIMENSION_LABEL[key]}：${dimension.note?.trim() || REVIEW_STATUS_LABEL[dimension.status]}`)
+    reasons.push(`${REVIEW_DIMENSION_LABEL[key] ?? key}：${dimension.note?.trim() || REVIEW_STATUS_LABEL[dimension.status]}`)
   }
-  return { complete: covered === REVIEW_DIMENSION_ORDER.length, covered, reasons }
+  return { complete: covered === keys.length, covered, reasons }
 }
 
 /**
@@ -109,12 +141,16 @@ export function reviewReportProblems(report: ChapterReviewPayload): string[] {
   const keys = new Set<string>()
   for (const dimension of dimensions) {
     if (keys.has(dimension.key)) {
-      problems.push(`${REVIEW_DIMENSION_LABEL[dimension.key] ?? dimension.key}：维度重复`)
+      problems.push(`${REVIEW_DIMENSION_LABEL[dimension.key] ?? dimension.key}：检查项重复`)
     }
     keys.add(dimension.key)
   }
-  for (const key of REVIEW_DIMENSION_ORDER) {
-    if (!keys.has(key)) problems.push(`${REVIEW_DIMENSION_LABEL[key]}：缺少维度结果`)
+  // 打分范围是本次实际请求的检查项；报告没声明范围时按四维基线校验历史记录。
+  const required = report.scope?.dimensions?.length
+    ? report.scope.dimensions
+    : LEGACY_REVIEW_DIMENSIONS
+  for (const key of required) {
+    if (!keys.has(key)) problems.push(`${REVIEW_DIMENSION_LABEL[key] ?? key}：缺少检查结果`)
   }
   const counts = new Map<string, number>()
   for (const finding of report.findings ?? []) {
@@ -262,12 +298,13 @@ export function displayBasisRef(basis: ReviewBasis, titles: Map<string, string>)
 }
 
 export function reviewLocation(finding: ReviewFinding, titles?: Map<string, string>): string {
-  const section = finding.sectionTitle
-    || (finding.sectionId ? titles?.get(finding.sectionId) : undefined)
-    || '未标注章节'
-  const file = finding.filePath ? ` · ${finding.filePath}` : ''
+  const section = finding.sectionTitle || (finding.sectionId ? titles?.get(finding.sectionId) : undefined)
+  const file = finding.filePath ?? ''
+  // 跨章问题可能没有章节归属，此时只报文件，不写「未标注章节」这种空话。
+  const head = section ?? file
+  const rest = section && file ? ` · ${file}` : ''
   const lines = finding.lineStart
     ? ` · 第 ${finding.lineStart}${finding.lineEnd && finding.lineEnd !== finding.lineStart ? `–${finding.lineEnd}` : ''} 行`
     : ''
-  return `${section}${file}${lines}`
+  return `${head}${rest}${lines}` || '未标注位置'
 }

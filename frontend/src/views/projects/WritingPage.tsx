@@ -2,7 +2,7 @@ import '@/lib/monaco-setup'
 import { cn } from '@/lib/utils'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
-import { useParams } from '@tanstack/react-router'
+import { useParams, useSearch } from '@tanstack/react-router'
 import { useSaveWritingState, useWritingState } from '@/services/writing-state-api'
 import {
   Play, Download, Sparkles, Loader2, Square, History, RefreshCw,
@@ -173,6 +173,8 @@ const NO_RESOURCES: ProjectCompileState['resources'] = {}
 
 export function WritingPage() {
   const { projectId = '' } = useParams({ strict: false })
+  // 检查页的「定位到该行」通过 ?file=&line= 把人和光标一起带过来。
+  const search = useSearch({ strict: false }) as { file?: string; line?: number }
   const isGuest = useSessionStore((session) => session.isGuest)
   const { data: writingState } = useWritingState(projectId)
   const saveWritingState = useSaveWritingState(projectId)
@@ -647,6 +649,32 @@ export function WritingPage() {
     setEditorContent(autoSave.getContent())
     if (isMobile) setMobileView('editor')
   }, [autoSave, isMobile])
+
+  // 深度链接只在参数变化时应用一次，避免覆盖用户随后手动切换的文件。
+  const deepLinkAppliedRef = useRef('')
+  useEffect(() => {
+    const target = search.file
+    if (!target || files.length === 0) return
+    if (!files.some((file) => file.file_path === target)) return
+    const key = `${target}#${search.line ?? 0}`
+    if (deepLinkAppliedRef.current === key) return
+    deepLinkAppliedRef.current = key
+    if (activeFilePathRef.current !== target) handleSelectFile(target)
+  }, [search.file, search.line, files, handleSelectFile])
+
+  // 文件内容加载完、编辑器挂载后再定位行号。
+  useEffect(() => {
+    const target = search.file
+    const line = search.line
+    if (!target || !line || target !== activeFilePath) return
+    const editor = editorRef.current
+    const model = editor?.getModel()
+    if (!editor || !model) return
+    const lineNumber = Math.min(Math.max(1, line), model.getLineCount())
+    editor.revealLineInCenter(lineNumber)
+    editor.setPosition({ lineNumber, column: 1 })
+    editor.focus()
+  }, [search.file, search.line, activeFilePath, editorContent])
 
   const filesRef = useRef(files)
   filesRef.current = files
