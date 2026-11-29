@@ -175,9 +175,9 @@ export function PreparePage() {
           <CardContent className="px-4 pb-4">
             {missing.length ? (
               <ul className="space-y-2">
-                {missing.map((item) => <li key={item} className="flex gap-2 text-xs leading-5 text-muted-foreground"><span className="mt-1 size-1.5 shrink-0 rounded-full bg-amber-500" />{item}</li>)}
+                {missing.map((item) => <li key={item} className="flex gap-2 text-xs leading-5 text-muted-foreground"><span className="mt-1 size-1.5 shrink-0 rounded-full bg-warning" />{item}</li>)}
               </ul>
-            ) : <p className="flex items-center gap-2 text-xs text-emerald-700"><Check className="size-3.5" />目前没有明显缺项，可以继续完善或进入撰写。</p>}
+            ) : <p className="flex items-center gap-2 text-xs text-success"><Check className="size-3.5" />目前没有明显缺项，可以继续完善或进入撰写。</p>}
           </CardContent>
         </Card>
 

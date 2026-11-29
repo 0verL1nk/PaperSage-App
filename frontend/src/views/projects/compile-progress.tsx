@@ -98,12 +98,12 @@ export function CompileProgress({ state, hasPreviousPdf, onCancel }: CompileProg
       </div>
 
       {state.formatCacheHit === false && (
-        <p className="mt-4 w-full rounded-md border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-left text-xs leading-5 text-amber-700 dark:text-amber-400">
+        <p className="mt-4 w-full rounded-md border border-warning/25 bg-warning/5 px-3 py-2 text-left text-xs leading-5 text-warning-strong">
           首次冷编译：正在按需下载 LaTeX 格式文件与所需宏包、字体，通常需要 1–3 分钟；完成后再编译通常几秒即可。
         </p>
       )}
       {state.formatCacheHit === true && (
-        <p className="mt-4 w-full rounded-md border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-left text-xs leading-5 text-emerald-700 dark:text-emerald-400">
+        <p className="mt-4 w-full rounded-md border border-success/25 bg-success/5 px-3 py-2 text-left text-xs leading-5 text-success">
           已命中浏览器格式缓存，启动会更快；本次新用到的宏包与字体仍会按需下载。
         </p>
       )}
@@ -117,7 +117,7 @@ export function CompileProgress({ state, hasPreviousPdf, onCancel }: CompileProg
               <span
                 className={cn(
                   'flex size-5 shrink-0 items-center justify-center rounded-full border text-[10px]',
-                  isDone ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600'
+                  isDone ? 'border-success/40 bg-success/10 text-success'
                     : isCurrent ? 'border-primary/50 bg-primary/10 text-primary'
                       : 'border-border text-muted-foreground',
                 )}

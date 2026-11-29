@@ -47,12 +47,12 @@ const STATUS_LABEL: Record<FileSyncStatus, string> = {
 const STATUS_DOT: Record<FileSyncStatus, string> = {
   synced: 'bg-muted-foreground/25',
   paused: 'bg-muted-foreground/40',
-  conflict: 'bg-red-500',
-  pending: 'bg-sky-500',
-  created: 'bg-emerald-500',
-  modified: 'bg-amber-500',
-  deleted: 'bg-amber-500',
-  renamed: 'bg-amber-500',
+  conflict: 'bg-destructive',
+  pending: 'bg-info',
+  created: 'bg-success',
+  modified: 'bg-warning',
+  deleted: 'bg-warning',
+  renamed: 'bg-warning',
 }
 
 export function FolderSyncDialog({

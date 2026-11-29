@@ -8,6 +8,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useLatexFileContent, useLatexFiles } from '@/hooks/use-latex'
 import { useRetrievalMode } from '@/hooks/use-retrieval-mode'
 import { friendlyErrorMessage } from '@/services/errors'
@@ -53,9 +54,9 @@ function findingCount(artifact: ResearchArtifact): number {
 }
 
 const STATUS_TONE: Record<string, string> = {
-  checked: 'text-emerald-700 dark:text-emerald-400',
-  findings: 'text-amber-700 dark:text-amber-400',
-  insufficient: 'text-amber-700 dark:text-amber-400',
+  checked: 'text-success',
+  findings: 'text-warning-strong',
+  insufficient: 'text-warning-strong',
   not_checked: 'text-muted-foreground',
   failed: 'text-destructive',
 }
@@ -192,9 +193,9 @@ export function ReviewPage() {
               {checks.map((check) => {
                 const Icon = check.status === 'pass' ? CheckCircle2 : check.status === 'warning' ? AlertTriangle : CircleAlert
                 const tone = check.status === 'pass'
-                  ? 'text-emerald-700 dark:text-emerald-400'
+                  ? 'text-success'
                   : check.status === 'warning'
-                    ? 'text-amber-700 dark:text-amber-400'
+                    ? 'text-warning-strong'
                     : 'text-destructive'
                 const label = check.status === 'pass' ? '已通过' : check.status === 'warning' ? '建议确认' : '需要处理'
                 return (
@@ -270,7 +271,7 @@ export function ReviewPage() {
             )}
 
             {!isGuest && retrievalMode === 'keyword' && (
-              <p className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
+              <p className="rounded-xl border border-warning/25 bg-warning/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
                 当前未配置语义检索模型，资料检索按关键词匹配运行；AI 查找资料时按字面关键词命中，可能漏掉换了说法的内容。
               </p>
             )}
@@ -325,8 +326,8 @@ export function ReviewPage() {
             ) : null}
 
             {!isGuest && isolatedReports.length > 0 ? (
-              <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4 text-sm">
-                <p className="flex items-center gap-2 font-medium text-amber-800 dark:text-amber-300">
+              <div role="status" className="rounded-xl border border-warning/25 bg-warning/5 p-4 text-sm">
+                <p className="flex items-center gap-2 font-medium text-warning-strong">
                   <ShieldAlert className="size-4" />已隔离 {isolatedReports.length} 份修复前的无效报告
                 </p>
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
@@ -349,19 +350,19 @@ export function ReviewPage() {
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <History className="size-4 text-muted-foreground" />
                     <label htmlFor="review-history" className="font-medium">查看历史报告</label>
-                    <select
-                      id="review-history"
-                      className="min-h-[44px] rounded-lg border border-border/60 bg-background px-2 text-xs"
-                      value={selected.id}
-                      onChange={(event) => setSelectedId(event.target.value)}
-                    >
-                      {reports.map((report, index) => (
-                        <option key={report.id} value={report.id}>
-                          {formatReviewTime(report.updatedAt)}{index === 0 ? '（最新）' : ''} · {findingCount(report)} 条问题
-                          {report.needsRecheck ? ' · 待复查' : ''}
-                        </option>
-                      ))}
-                    </select>
+                    <Select value={selected.id} onValueChange={setSelectedId}>
+                      <SelectTrigger id="review-history" className="min-h-[44px] rounded-lg text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {reports.map((report, index) => (
+                          <SelectItem key={report.id} value={report.id}>
+                            {formatReviewTime(report.updatedAt)}{index === 0 ? '（最新）' : ''} · {findingCount(report)} 条问题
+                            {report.needsRecheck ? ' · 待复查' : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 ) : null}
 
@@ -372,8 +373,8 @@ export function ReviewPage() {
                 ) : (
                   <>
                     {selected.needsRecheck ? (
-                      <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4 text-sm">
-                        <p className="flex items-center gap-2 font-medium text-amber-800 dark:text-amber-300">
+                      <div role="status" className="rounded-xl border border-warning/25 bg-warning/5 p-4 text-sm">
+                        <p className="flex items-center gap-2 font-medium text-warning-strong">
                           <ShieldAlert className="size-4" />这份报告依赖的资料已变化
                         </p>
                         <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
@@ -430,8 +431,8 @@ export function ReviewPage() {
                     </div>
 
                     {coverage && !coverage.complete ? (
-                      <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4 text-sm">
-                        <p className="flex items-center gap-2 font-medium text-amber-800 dark:text-amber-300">
+                      <div role="status" className="rounded-xl border border-warning/25 bg-warning/5 p-4 text-sm">
+                        <p className="flex items-center gap-2 font-medium text-warning-strong">
                           <ShieldAlert className="size-4" />本次覆盖不完整（{coverage.covered}/{REVIEW_DIMENSION_ORDER.length} 个维度完成）
                         </p>
                         <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
@@ -440,7 +441,7 @@ export function ReviewPage() {
                         <p className="mt-2 text-xs text-muted-foreground">未覆盖的维度不能当作「没有问题」；补齐材料后可重新运行。</p>
                       </div>
                     ) : coverage && coverage.complete && payload.findings.length === 0 ? (
-                      <div role="status" className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4 text-sm text-emerald-800 dark:text-emerald-300">
+                      <div role="status" className="rounded-xl border border-success/25 bg-success/5 p-4 text-sm text-success">
                         <p className="flex items-center gap-2 font-medium"><CheckCircle2 className="size-4" />本次四个维度均已完成，未发现问题</p>
                         <p className="mt-1 text-xs text-muted-foreground">模型结论仍需结合导师意见与原始文献人工核验。</p>
                       </div>
@@ -529,7 +530,7 @@ export function ReviewPage() {
         </Card>
 
         <p className="flex items-start gap-2 px-1 text-xs leading-5 text-muted-foreground">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-700" />
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning-strong" />
           基础结构检查按固定清单自动核对，不评价内容；跨章节检查由 AI 模型生成，可能出错。请逐条核对引文与依据，并结合导师意见与原始文献人工确认。
         </p>
       </div>

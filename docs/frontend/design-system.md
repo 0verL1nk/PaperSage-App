@@ -20,7 +20,9 @@
 - **圆角总闸**：`--radius: 0.5rem`。派生：`sm 4.8px`、`md 6.4px`、`lg 8px`、`xl 11.2px`、`2xl 14.4px`、`3xl 17.6px`、`4xl 20.8px`。页面不要再写 `rounded-[28px]` 一类 arbitrary 值；大容器用 `rounded-xl`，超大面板用 `rounded-2xl`。
 - **字体链只在 `@theme` 定义一次**：`--font-sans` 含 `PingFang SC / Hiragino Sans GB / Noto Sans SC / Microsoft YaHei` 回退；`--font-mono` 含 `SF Mono / Menlo / Consolas / Noto Sans Mono CJK SC`。`@theme inline` 不得再次覆盖 `--font-sans`（Tailwind v4 同名变量会覆盖，导致中文回退失效）。不引入中文 webfont（体积会击穿 size-limit）。
 - **页面底色由 token 控制**：`body` 不再写死渐变；亮/暗主题都走 `--background`。业务组件禁止 `bg-white`（纸张/PDF 预览除外）。
-- **语义色**：`--success` / `--warning` / `--info` / `--destructive` 均已提供亮/暗值，并在 `@theme inline` 映射为 `text-*` / `bg-*` / `border-*`。状态展示只用这些语义色，不再散用 `amber / emerald / green / sky`。文件类型图标色板是文档化的例外，不属于状态色。
+- **语义色**：`--success` / `--warning` / `--info` / `--destructive` 均已提供亮/暗值，并在 `@theme inline` 映射为 `text-*` / `bg-*` / `border-*`。状态展示只用这些语义色，不再散用 `amber / emerald / green / sky`。文件类型与目录图标色板是文档化的例外，统一收敛在 `src/views/projects/file-tree-icons.tsx`（含测试），不属于状态色。
+- **warning 文本用 `--warning-strong`**：`--warning` 用于填充、边框与图标（3:1 非文本对比度）；11–13px 的正文与标签改用 `text-warning-strong`，亮/暗两套值均满足 AA。`text-success` / `text-info` 的语义值本身已满足 AA。
+- **机器门禁**：`local/no-raw-palette-color` 与 `local/no-native-form-control`（`frontend/eslint-rules/`）以 `error` 级别执行，不允许行内豁免；唯一例外在 `frontend/eslint.config.js` 单点声明（`components/ui/**`、测试文件、`file-tree-icons.tsx`）。`pnpm lint` 不通过即不得合并。
 
 ### 排印阶梯
 
@@ -63,10 +65,13 @@
 cd frontend
 pnpm typecheck && pnpm lint
 
-# shared 层不得出现 arbitrary radius / raw palette
-grep -rnE "rounded-\[|-(amber|emerald|green|sky|slate|gray)-[0-9]" \
-  src/components/shared src/views
-# 预期：仅剩文件类型色板与白名单项（rounded-[inherit]、min(var(--radius-md),…)）
+# raw palette 已由 ESLint 强制（local/no-raw-palette-color），此处只复核 arbitrary radius
+grep -rnE "rounded-\[" src/components/shared src/views
+# 预期：仅剩白名单项（rounded-[inherit]、min(var(--radius-md),…)）
+
+# 抽查调色板残留：应只剩文档化例外 file-tree-icons.tsx（含测试）
+grep -rnE "-(amber|emerald|green|sky|slate|gray)-[0-9]" src --include='*.tsx'
+# 原生控件同理：local/no-native-form-control 只允许 components/ui 内出现
 
 NODE_OPTIONS=--max-old-space-size=2560 pnpm exec vitest run \
   src/components/shared/design-system.test.tsx --maxWorkers=1

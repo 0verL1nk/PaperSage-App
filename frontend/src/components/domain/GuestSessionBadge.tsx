@@ -38,7 +38,7 @@ export function GuestSessionBadge({ compact = false }: { compact?: boolean }) {
   if (compact) {
     return (
       <div className="flex min-w-0 items-center gap-2">
-        <Badge variant="outline" className="shrink-0 gap-1.5 border-amber-600/25 bg-amber-500/10 text-amber-800 dark:text-amber-300">
+        <Badge variant="outline" className="shrink-0 gap-1.5 border-warning/25 bg-warning/10 text-warning-strong">
           <HardDrive className="size-3" /> {isGuest ? '本机游客 · 未同步' : '本机游客数据待导入'}
         </Badge>
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
@@ -66,12 +66,12 @@ export function GuestSessionBadge({ compact = false }: { compact?: boolean }) {
     return (
       <>
         <Link to="/auth" className="md:hidden" aria-label="本机游客，登录并导入">
-          <Badge variant="outline" className="shrink-0 gap-1 border-amber-600/25 bg-amber-500/10 text-amber-800 dark:text-amber-300">
+          <Badge variant="outline" className="shrink-0 gap-1 border-warning/25 bg-warning/10 text-warning-strong">
             <HardDrive className="size-3" /> 游客
           </Badge>
         </Link>
-        <div className="hidden min-w-0 flex-wrap items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2 md:flex">
-          <Badge variant="outline" className="shrink-0 gap-1.5 border-amber-600/25 bg-amber-500/10 text-amber-800 dark:text-amber-300">
+        <div className="hidden min-w-0 flex-wrap items-center gap-2 rounded-xl border border-warning/25 bg-warning/5 px-3 py-2 md:flex">
+          <Badge variant="outline" className="shrink-0 gap-1.5 border-warning/25 bg-warning/10 text-warning-strong">
             <HardDrive className="size-3" /> 本机游客 · 未同步
           </Badge>
           <span className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">

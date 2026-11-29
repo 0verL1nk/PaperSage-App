@@ -64,7 +64,7 @@ export function NormLibraryPanel({ projectId }: { projectId: string }) {
               ))}
             </div>
             {summary.outdated > 0 && (
-              <p className="text-xs text-amber-700">{summary.outdated} 条规范有新版本；已采用的论文不受影响，想换到新版本请先取消采用再重新采用。</p>
+              <p className="text-xs text-warning-strong">{summary.outdated} 条规范有新版本；已采用的论文不受影响，想换到新版本请先取消采用再重新采用。</p>
             )}
           </>
         )}
@@ -290,7 +290,7 @@ function EntryRow({
               取消采用
             </Button>
             {hasNewerVersion && (
-              <span className="text-xs text-amber-700">
+              <span className="text-xs text-warning-strong">
                 目录里已有更新版本；本项目仍按采用时的版本生效。想换到新版本，请先取消采用，再重新采用。
               </span>
             )}

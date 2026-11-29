@@ -6,6 +6,8 @@ import {
   FileImage,
   File,
   BookOpen,
+  FolderOpen,
+  FolderClosed,
 } from 'lucide-react'
 
 /** File type → icon + color mapping for LaTeX project files. */
@@ -38,4 +40,14 @@ export function getFileTypeIcon(fileName: string): FileTypeIconDef {
 export function FileTypeIcon({ name }: { name: string }) {
   const { icon: Icon, className } = getFileTypeIcon(name)
   return <Icon size={14} className={cn('shrink-0', className)} />
+}
+
+/** 目录图标与文件类型图标同属文档化色板例外；颜色只在本文件维护。 */
+export function FolderTypeIcon({ open = false, size = 14, className }: {
+  open?: boolean
+  size?: number
+  className?: string
+}) {
+  const Icon = open ? FolderOpen : FolderClosed
+  return <Icon size={size} className={cn('shrink-0 text-amber-500/80', className)} />
 }

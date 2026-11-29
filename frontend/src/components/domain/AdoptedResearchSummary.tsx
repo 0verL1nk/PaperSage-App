@@ -54,12 +54,12 @@ export function AdoptedResearchSummary({ projectId }: { projectId: string }) {
               <p className="flex flex-wrap items-center gap-1 text-[10px] font-medium text-muted-foreground">
                 {artifact.kind === 'chapter_plan' ? '章节计划' : '章节摘要'} · 已采用
                 {artifact.needsRecheck ? (
-                  <Badge variant="outline" className="border-amber-500/40 font-normal text-amber-700 dark:text-amber-400">待复查</Badge>
+                  <Badge variant="outline" className="border-warning/40 font-normal text-warning-strong">待复查</Badge>
                 ) : null}
               </p>
               {adoptedBody(artifact)}
               {artifact.needsRecheck ? (
-                <div role="status" className="mt-1 rounded-lg border border-amber-500/25 bg-amber-500/5 p-2 text-[11px] leading-5 text-amber-800 dark:text-amber-300">
+                <div role="status" className="mt-1 rounded-lg border border-warning/25 bg-warning/5 p-2 text-[11px] leading-5 text-warning-strong">
                   <p>所依据的资料发生变化，请确认原计划/摘要是否仍成立。</p>
                   {(artifact.recheckReasons ?? []).length > 0 ? (
                     <ul className="mt-1 list-disc space-y-0.5 pl-4">

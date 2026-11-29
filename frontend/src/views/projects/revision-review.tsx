@@ -72,7 +72,7 @@ export function BasisDetails({ basis }: { basis?: ProposalBasis[] }) {
                     ? `材料 · ${item.sourceName || '项目资料'}`
                     : `规范 · [${item.cite}] ${item.normTitle ?? ''}`}
                 {item.stance === 'uncertain' && (
-                  <span className="ml-1.5 rounded bg-amber-500/10 px-1 py-0.5 text-[10px] text-amber-700 dark:text-amber-400">依据存疑</span>
+                  <span className="ml-1.5 rounded bg-warning/10 px-1 py-0.5 text-[10px] text-warning-strong">依据存疑</span>
                 )}
               </p>
               {item.note && <p>{item.note}</p>}
@@ -93,7 +93,7 @@ export function BasisDetails({ basis }: { basis?: ProposalBasis[] }) {
 export function ConfidenceNote({ confidence, reason }: { confidence?: string; reason?: string }) {
   if (!confidence || confidence === 'high') return null
   return (
-    <p className="text-[11px] text-amber-700 dark:text-amber-400">
+    <p className="text-[11px] text-warning-strong">
       依据存疑{reason ? `：${reason}` : ''}
     </p>
   )

@@ -261,7 +261,7 @@ describe('ReviewPage', () => {
     render(<ReviewPage />)
     expect(screen.getByText('新报告的独有问题')).toBeInTheDocument()
     expect(screen.queryByText('旧报告的独有问题')).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '查看历史报告' })).toHaveValue('tz-new')
+    expect(screen.getByRole('combobox', { name: '查看历史报告' })).toHaveTextContent('（最新）')
     expect(screen.getByText(/新增 1 条，已消失 1 条，仍存在 0 条/)).toBeInTheDocument()
   })
 

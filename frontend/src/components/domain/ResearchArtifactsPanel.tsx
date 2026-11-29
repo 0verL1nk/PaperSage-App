@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useLatexFiles } from '@/hooks/use-latex'
 import { friendlyErrorMessage } from '@/services/errors'
 import {
@@ -57,7 +58,7 @@ function artifactTitle(artifact: ResearchArtifact): string {
 }
 
 function FieldView({ label, field }: { label: string; field: ResearchField }) {
-  const tone = field.status === 'reported' ? 'text-foreground' : 'text-amber-700'
+  const tone = field.status === 'reported' ? 'text-foreground' : 'text-warning-strong'
   return (
     <div className="grid grid-cols-[5.5rem_1fr] gap-2 text-xs leading-5">
       <span className="text-muted-foreground">{label}</span>
@@ -158,18 +159,24 @@ function PlanEditor({
             <input aria-label={`章节 ${index + 1} 标题`} className="rounded border border-border/60 bg-background px-2 py-1 text-xs" placeholder="标题" value={section.title} onChange={(e) => update(index, { title: e.target.value })} />
             <input aria-label={`章节 ${index + 1} 职责`} className="rounded border border-border/60 bg-background px-2 py-1 text-xs" placeholder="职责" value={section.responsibility} onChange={(e) => update(index, { responsibility: e.target.value })} />
           </div>
-          <select
-            aria-label={`章节 ${index + 1} 对应稿件文件`}
-            className="w-full rounded border border-border/60 bg-background px-2 py-1 text-xs"
-            value={section.filePath ?? ''}
-            onChange={(e) => update(index, { filePath: e.target.value || undefined })}
+          <Select
+            value={section.filePath ?? '__none__'}
+            onValueChange={(value) => update(index, { filePath: value === '__none__' ? undefined : value })}
           >
-            <option value="">未关联稿件文件</option>
-            {section.filePath && !texFiles.some((file) => file.file_path === section.filePath) ? (
-              <option value={section.filePath}>{section.filePath}（当前项目中找不到）</option>
-            ) : null}
-            {texFiles.map((file) => <option key={file.file_path} value={file.file_path}>{file.file_path}</option>)}
-          </select>
+            <SelectTrigger
+              aria-label={`章节 ${index + 1} 对应稿件文件`}
+              className="w-full rounded border-border/60 text-xs"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">未关联稿件文件</SelectItem>
+              {section.filePath && !texFiles.some((file) => file.file_path === section.filePath) ? (
+                <SelectItem value={section.filePath}>{section.filePath}（当前项目中找不到）</SelectItem>
+              ) : null}
+              {texFiles.map((file) => <SelectItem key={file.file_path} value={file.file_path}>{file.file_path}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </div>
       ))}
       <div className="flex justify-end gap-2">
@@ -279,7 +286,7 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
                 {isOpen ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
                 <span className="min-w-0 flex-1 truncate text-xs font-medium">{artifactTitle(artifact)}</span>
                 {artifact.needsRecheck ? (
-                  <Badge variant="outline" className="shrink-0 border-amber-500/40 font-normal text-amber-700 dark:text-amber-400">待复查</Badge>
+                  <Badge variant="outline" className="shrink-0 border-warning/40 font-normal text-warning-strong">待复查</Badge>
                 ) : null}
                 <Badge variant="outline" className="shrink-0 font-normal">{RESEARCH_KIND_LABEL[artifact.kind]}</Badge>
                 <Badge variant={adopted ? 'default' : 'secondary'} className="shrink-0 font-normal">
@@ -289,7 +296,7 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
               {isOpen ? (
                 <div className="space-y-2 border-t border-border/40 px-3 py-2">
                   {artifact.needsRecheck ? (
-                    <div role="status" className="rounded-lg border border-amber-500/25 bg-amber-500/5 p-2 text-[11px] leading-5 text-amber-800 dark:text-amber-300">
+                    <div role="status" className="rounded-lg border border-warning/25 bg-warning/5 p-2 text-[11px] leading-5 text-warning-strong">
                       <p className="font-medium">依据的资料已变化，请先在「待复查」里确认再采用</p>
                       <ul className="mt-1 list-disc space-y-0.5 pl-4">
                         {(artifact.recheckReasons ?? []).map((reason) => <li key={reason}>{reason}</li>)}

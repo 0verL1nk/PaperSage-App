@@ -14,6 +14,7 @@ import { toast } from 'sonner'
 import { Upload, Loader2, Check, X, AlertTriangle, RotateCw, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { FileInput } from '@/components/ui/file-input'
 import { useUploadDocument, useDeleteDocument, useConfirmDocument } from '@/services/files-api'
 import { useUploadStore } from '@/store/upload-store'
 import { ACCEPTED_FILE_TYPES, ACCEPTED_FORMATS_LABEL, MAX_FILE_SIZE_BYTES } from './constants'
@@ -201,7 +202,7 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
           hasItems ? 'py-3' : 'py-10',
         )}
       >
-        <input {...getInputProps()} />
+        <FileInput {...getInputProps()} />
         {hasItems ? (
           <p className="text-xs text-muted-foreground flex items-center justify-center gap-1.5">
             <Plus size={13} />继续拖拽或点击添加文件
@@ -235,7 +236,7 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
                     <span className="flex-none">{fmtSize(u.file.size)}</span>
                     {u.status === 'staged' && u.duplicate && (
                       <span
-                        className="text-amber-600 flex items-center gap-0.5 flex-none"
+                        className="text-warning flex items-center gap-0.5 flex-none"
                         title="项目中已有同名且同大小的文件"
                       >
                         <AlertTriangle size={10} />与已有文件重复
@@ -261,8 +262,8 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
                     <Loader2 size={14} className="animate-spin text-accent-foreground" />
                   )}
                   {u.status === 'staged' && (
-                    <span className="w-5 h-5 rounded-full bg-green-500/10 flex items-center justify-center">
-                      <Check size={12} className="text-green-600" />
+                    <span className="w-5 h-5 rounded-full bg-success/10 flex items-center justify-center">
+                      <Check size={12} className="text-success" />
                     </span>
                   )}
                   {u.status === 'error' && (
