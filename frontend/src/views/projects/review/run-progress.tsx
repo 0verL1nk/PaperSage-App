@@ -50,9 +50,9 @@ export function RunProgress({
 
   const summary = {
     queued: '正在准备检查…',
-    running: `正在检查 ${finished}/${total} 个单元`,
-    succeeded: `检查完成：${total} 个单元`,
-    partial: `${failed} 个单元失败，其余结果已保留`,
+    running: `正在检查 ${finished}/${total} 项`,
+    succeeded: `检查完成：${total} 项`,
+    partial: `${failed} 项检查失败，其余结果已保留`,
     failed: run.error || '检查没能跑完',
     cancelled: '已取消，本次不生成结果',
   }[run.status]
@@ -60,7 +60,7 @@ export function RunProgress({
   return (
     <SectionCard
       title="检查进度"
-      description="只统计真实跑完的单元；失败的范围会在结果里标出来，不会当成没问题。"
+      description="只统计真实跑完的检查项；失败的范围会在结果里标出来，不会当成没问题。"
       actions={live ? (
         <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={cancelling}>
           <Square className="mr-1.5 size-3.5" />{cancelling ? '正在取消…' : '取消检查'}

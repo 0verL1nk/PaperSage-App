@@ -33,11 +33,17 @@ const (
 // ErrProjectNotFound 表示项目不存在或不属于当前用户。
 var ErrProjectNotFound = errors.New("project not found")
 
+// UnitRunner 是检查单元执行所需的 agent 能力（便于编排层单测注入假实现）。
+type UnitRunner interface {
+	StartReviewUnit(agent.ReviewUnitRequest) (store.UUID, error)
+	CancelRun(store.UUID) bool
+}
+
 // Service 是检查域服务：确定性结构入口 + 范围化检查引擎。
 type Service struct {
 	DB       *gorm.DB
 	Files    *latex.FilesService
-	Agent    *agent.Service
+	Agent    UnitRunner
 	Research *research.Service
 	Norms    norms.Provider
 	Cfg      *config.Settings

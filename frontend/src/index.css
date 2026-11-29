@@ -408,8 +408,9 @@ select {
   }
 
   @media (prefers-reduced-motion: reduce) {
-    /* 编译中脉冲点等循环动画统一降级 */
-    .animate-pulse {
+    /* 编译中脉冲点、加载转圈等循环动画统一降级 */
+    .animate-pulse,
+    .animate-spin {
       animation: none;
     }
 
