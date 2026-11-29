@@ -1,6 +1,22 @@
 import * as Monaco from 'monaco-editor'
 // @ts-expect-error lezer-generator output has no type declarations
 import { parser } from './lezer-latex/latex.mjs'
+import { buildCiteCandidates, buildRefCandidates, detectCitationContext, mergeBufferLabels } from './latex/citation-completion'
+import type { BibEntry } from './latex/bibtex'
+import type { LabelOccurrence } from './latex/labels'
+
+/** 页面把快照里的文献与标签放进这里，provider 只读、不发请求。 */
+export type CitationCompletionSource = {
+  entries: () => BibEntry[]
+  labels: () => LabelOccurrence[]
+}
+
+let completionSource: CitationCompletionSource | null = null
+const registeredMonaco = new WeakSet<object>()
+
+export function setCitationCompletionSource(source: CitationCompletionSource | null) {
+  completionSource = source
+}
 
 const LATEX_TOKENIZER: Monaco.languages.IMonarchLanguage = {
   defaultToken: '',
@@ -60,6 +76,9 @@ const LATEX_TOKENIZER: Monaco.languages.IMonarchLanguage = {
 }
 
 export function registerLatexLsp(monaco: typeof Monaco) {
+  // StrictMode 下 effect 会跑两次；provider 只注册一次，source 每次更新。
+  if (registeredMonaco.has(monaco)) return
+  registeredMonaco.add(monaco)
   monaco.languages.register({ id: 'latex' })
   monaco.languages.setMonarchTokensProvider('latex', LATEX_TOKENIZER)
 
@@ -131,7 +150,7 @@ export function registerLatexLsp(monaco: typeof Monaco) {
 
   // 2. Autocomplete (Completion Item Provider)
   monaco.languages.registerCompletionItemProvider('latex', {
-    triggerCharacters: ['\\', '{'],
+    triggerCharacters: ['\\', '{', ','],
     provideCompletionItems: (model: Monaco.editor.ITextModel, position: Monaco.Position) => {
       const textUntilPosition = model.getValueInRange({
         startLineNumber: position.lineNumber,
@@ -139,6 +158,31 @@ export function registerLatexLsp(monaco: typeof Monaco) {
         endLineNumber: position.lineNumber,
         endColumn: position.column
       })
+
+      // \cite{ / \ref{：只返回项目文献或标签候选，不混入命令名。
+      const citationContext = detectCitationContext(textUntilPosition)
+      if (citationContext) {
+        const candidates = citationContext.kind === 'cite'
+          ? buildCiteCandidates(completionSource?.entries() ?? [])
+          : buildRefCandidates(mergeBufferLabels(completionSource?.labels() ?? [], model.getValue()))
+        return {
+          suggestions: candidates.map((candidate) => ({
+            label: candidate.label,
+            kind: Monaco.languages.CompletionItemKind.Reference,
+            detail: candidate.detail,
+            description: candidate.description,
+            documentation: candidate.documentation,
+            filterText: candidate.filterText,
+            insertText: candidate.label,
+            range: {
+              startLineNumber: position.lineNumber,
+              endLineNumber: position.lineNumber,
+              startColumn: citationContext.replaceStart + 1,
+              endColumn: position.column,
+            },
+          })),
+        }
+      }
 
       const suggestions: Monaco.languages.CompletionItem[] = []
       const word = model.getWordUntilPosition(position)
