@@ -18,6 +18,7 @@ import {
 // Query keys（定义在 @/lib/query-keys，供 AI 面板等复用而不引入重依赖）
 import { PAGE_QUERY_TIMEOUT_MS } from '@/services/client'
 import { latexKeys } from '@/lib/query-keys'
+import { projectSnapshotKey } from '@/hooks/use-project-snapshot'
 import { pushFileToDisk } from '@/lib/folder-sync'
 export { latexKeys }
 
@@ -51,6 +52,9 @@ export function useSaveLatexFile(projectId: string) {
         queryKey: latexKeys.content(projectId, variables.filePath),
       })
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
+      if (variables.filePath.toLowerCase().endsWith('.bib')) {
+        queryClient.invalidateQueries({ queryKey: projectSnapshotKey(projectId) })
+      }
       await pushFileToDisk(projectId, variables.filePath, variables.content)
     },
   })
@@ -67,6 +71,7 @@ export function useCreateLatexFile(projectId: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
+      queryClient.invalidateQueries({ queryKey: projectSnapshotKey(projectId) })
     },
   })
 }
@@ -84,6 +89,7 @@ function useInvalidateFilesMutation<TVars>(
     mutationFn,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
+      queryClient.invalidateQueries({ queryKey: projectSnapshotKey(projectId) })
     },
   })
 }
@@ -107,6 +113,7 @@ export function useRenameLatexFile(projectId: string) {
       renameLatexFile(projectId, oldPath, newPath),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
+      queryClient.invalidateQueries({ queryKey: projectSnapshotKey(projectId) })
     },
   })
 }
@@ -118,6 +125,7 @@ export function useRenameLatexFolder(projectId: string) {
       renameLatexFolder(projectId, oldFolder, newFolder),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
+      queryClient.invalidateQueries({ queryKey: projectSnapshotKey(projectId) })
     },
   })
 }
@@ -129,6 +137,7 @@ export function useMoveLatexFile(projectId: string) {
       moveLatexFile(projectId, filePath, newDir),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
+      queryClient.invalidateQueries({ queryKey: projectSnapshotKey(projectId) })
     },
   })
 }

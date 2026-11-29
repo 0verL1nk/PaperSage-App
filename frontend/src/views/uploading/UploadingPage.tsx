@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useParams } from '@tanstack/react-router'
 import * as Resizable from 'react-resizable-panels'
-import { Upload, FolderPlus, FolderOpen, X } from 'lucide-react'
+import { BookMarked, Upload, FolderPlus, FolderOpen, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
@@ -25,6 +25,7 @@ import { DocumentPreviewPanel } from './DocumentPreviewPanel'
 import { MoveDocumentDialog } from './MoveDocumentDialog'
 import { EditRemarkDialog } from './EditRemarkDialog'
 import { CreateFolderDialog } from './CreateFolderDialog'
+import { CitationLibraryDialog } from './CitationLibraryDialog'
 
 export function UploadingPage() {
   const { projectId = '' } = useParams({ strict: false })
@@ -44,6 +45,7 @@ export function UploadingPage() {
   const [moveOpen, setMoveOpen] = useState(false)
   const [remarkOpen, setRemarkOpen] = useState(false)
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
+  const [citationOpen, setCitationOpen] = useState(false)
   const [folderSheetOpen, setFolderSheetOpen] = useState(false)
   const [moveDocIds, setMoveDocIds] = useState<string[]>([])
   const [remarkDocs, setRemarkDocs] = useState<ProjectDocument[]>([])
@@ -224,6 +226,15 @@ export function UploadingPage() {
               <FolderOpen size={13} /> {importing ? '导入中…' : '导入文件夹'}
             </Button>
           )}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-11 shrink-0 gap-1.5 px-2 text-xs lg:h-7"
+            onClick={() => setCitationOpen(true)}
+            aria-label="打开文献库"
+          >
+            <BookMarked size={13} /> 文献库
+          </Button>
           {isMobile ? (
             <Button size="sm" variant="ghost" className="h-9 text-xs gap-1.5" onClick={() => setFolderSheetOpen(true)}>
               <FolderOpen size={13} /> 文件夹
@@ -367,6 +378,8 @@ export function UploadingPage() {
           </div>
         </div>
       )}
+
+      <CitationLibraryDialog open={citationOpen} onOpenChange={setCitationOpen} projectId={projectId} />
 
       <MoveDocumentDialog
         open={moveOpen}
