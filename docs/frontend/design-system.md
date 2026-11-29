@@ -81,7 +81,7 @@ NODE_OPTIONS=--max-old-space-size=2560 pnpm exec vitest run \
 
 ## 5. 后续批次
 
-- P3：`MainLayout` / `WorkspaceLayout` / 项目列表 / 回收站 / 规范库 / 设置 / 管理后台。
+- P3（已完成）：`MainLayout` / `WorkspaceLayout` / 项目列表 / 回收站 / 设置 / 管理后台（含编译错误日志 8 列表格）。
 - P4：准备页 / 检查页 / AI 面板 / 规范库面板。
 - P5：写作页 / 资料库（等 HELE-47 合入后）。
 - P6：认证页 + 全站暗色与 320px 收口。

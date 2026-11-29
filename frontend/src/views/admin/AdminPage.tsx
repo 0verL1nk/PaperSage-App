@@ -5,12 +5,12 @@
  */
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, X, Loader2 } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { LoadingState, SectionCard } from '@/components/shared'
 import { getSystemSettings, putSystemSettings } from '@/services/admin-api'
 
 export function AdminPage() {
@@ -46,62 +46,57 @@ export function AdminPage() {
   }
 
   if (isLoading) {
-    return <div className="flex h-full items-center justify-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>
+    return <LoadingState title="正在加载系统设置" variant="spinner" compact />
   }
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm">注册邮箱域白名单</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            限制新用户注册使用的邮箱域名。<span className="font-medium">example.edu.cn</span> 允许该域及全部子域；
-            <span className="font-medium">*.example.edu.cn</span> 仅允许子域。列表为空 = 不限制。
-          </p>
+    <SectionCard title="注册邮箱域白名单" className="max-w-2xl">
+      <div className="space-y-4">
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          限制新用户注册使用的邮箱域名。<span className="font-medium">example.edu.cn</span> 允许该域及全部子域；
+          <span className="font-medium">*.example.edu.cn</span> 仅允许子域。列表为空 = 不限制。
+        </p>
 
-          <div className="flex gap-2">
-            <Input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && addDomain()}
-              placeholder="example.edu.cn"
-              className="h-9"
-            />
-            <Button size="sm" variant="outline" className="h-9 rounded-lg" onClick={addDomain}>
-              <Plus className="mr-1 size-3.5" />添加
-            </Button>
-          </div>
+        <div className="flex gap-2">
+          <Input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && addDomain()}
+            placeholder="example.edu.cn"
+            className="h-9"
+          />
+          <Button size="sm" variant="outline" className="h-9 rounded-lg" onClick={addDomain}>
+            <Plus className="mr-1 size-3.5" />添加
+          </Button>
+        </div>
 
-          {domains.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {domains.map((d) => (
-                <span
-                  key={d}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium"
+        {domains.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {domains.map((d) => (
+              <span
+                key={d}
+                className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium"
+              >
+                {d}
+                <button
+                  type="button"
+                  onClick={() => setEditDomains(domains.filter((x) => x !== d))}
+                  className="text-muted-foreground/60 hover:text-destructive transition-colors"
+                  aria-label={`移除 ${d}`}
                 >
-                  {d}
-                  <button
-                    type="button"
-                    onClick={() => setEditDomains(domains.filter((x) => x !== d))}
-                    className="text-muted-foreground/60 hover:text-destructive transition-colors"
-                    aria-label={`移除 ${d}`}
-                  >
-                    <X className="size-3" />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-
-          <div className="flex justify-end pt-2">
-            <Button size="sm" className="px-4" disabled={save.isPending} onClick={() => save.mutate()}>
-              {save.isPending ? '保存中…' : '保存'}
-            </Button>
+                  <X className="size-3" />
+                </button>
+              </span>
+            ))}
           </div>
-        </CardContent>
-      </Card>
-    </div>
+        )}
+
+        <div className="flex justify-end pt-2">
+          <Button size="sm" className="px-4" disabled={save.isPending} onClick={() => save.mutate()}>
+            {save.isPending ? '保存中…' : '保存'}
+          </Button>
+        </div>
+      </div>
+    </SectionCard>
   )
 }

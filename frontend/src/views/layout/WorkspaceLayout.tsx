@@ -76,7 +76,7 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
       closeOverflow={() => setIsMoreMenuOpen(false)}
     >
       <div className="flex h-full flex-col bg-background overflow-hidden">
-        <header data-mobile-chrome="topbar" className="desktop-drag relative z-50 flex h-[48px] flex-none select-none items-center gap-1 border-b border-border/40 bg-background/80 pl-1 pr-1 backdrop-blur-xl lg:h-14 lg:gap-4 lg:pl-4">
+        <header data-mobile-chrome="topbar" className="desktop-drag relative z-50 flex h-[48px] flex-none select-none items-center gap-1 border-b border-border bg-background/80 pl-1 pr-1 backdrop-blur-xl lg:h-14 lg:gap-4 lg:pl-4">
           {/* Left: back + project name (mobile name opens the stage sheet) */}
           <div className="desktop-no-drag flex min-w-0 flex-1 items-center gap-1 lg:gap-3">
             <Button
@@ -92,7 +92,7 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
             <div className="mx-1 hidden h-4 w-px bg-border/50 lg:block" />
 
             <Link to="/" className="hidden items-center gap-2 transition-all hover:scale-105 hover:opacity-70 active:scale-95 lg:flex">
-              <div className="flex size-5 items-center justify-center rounded-[4px] bg-foreground shadow-sm">
+              <div className="flex size-5 items-center justify-center rounded-sm bg-foreground shadow-sm">
                 <span className="text-[10px] font-bold text-background italic">S</span>
               </div>
             </Link>
@@ -103,7 +103,7 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
               <Skeleton className="h-4 w-24 rounded" />
             ) : projectFailed && !localGuestProject ? (
               // 读取失败时不要用「未知项目」冒充项目名：等页面自己的错误态给出重试入口。
-              <span className="truncate text-[13px] text-muted-foreground">项目信息暂不可用</span>
+              <span className="truncate text-body-sm text-muted-foreground">项目信息暂不可用</span>
             ) : isMobile ? (
               <button
                 type="button"
@@ -112,18 +112,18 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
                 aria-label={`${projectName}，切换阶段`}
                 className="flex h-[44px] min-w-0 items-center gap-1 rounded-lg px-2 text-foreground transition-colors hover:bg-muted/60"
               >
-                <span className="max-w-[52vw] truncate text-[13px] font-medium">{projectName}</span>
+                <span className="max-w-[52vw] truncate text-body-sm font-medium">{projectName}</span>
                 <ChevronDown className="size-3.5 shrink-0 opacity-50" />
               </button>
             ) : (
               <div className="flex min-w-0 items-center gap-2">
-                <h2 className="max-w-[240px] truncate text-[13px] font-medium text-foreground">{projectName}</h2>
+                <h2 className="max-w-[240px] truncate text-body-sm font-medium text-foreground">{projectName}</h2>
               </div>
             )}
           </div>
 
           {/* Center: Clean Pill Tabs with improved Hover（桌面端不动） */}
-          <div className="desktop-no-drag hidden flex-none items-center rounded-full border border-border/50 bg-muted/60 p-1 shadow-sm lg:flex">
+          <div className="desktop-no-drag hidden flex-none items-center rounded-full border border-border bg-muted p-1 shadow-sm lg:flex">
             {projectTabs.map((tab) => {
               const Icon = tab.icon
               const isActive = activeTab === tab.key
@@ -133,9 +133,9 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleNavigate(tab.path)}
                   className={cn(
-                    "group relative flex min-h-12 items-center gap-1.5 overflow-hidden rounded-full px-4 py-2 text-[13px] font-medium outline-none transition-all duration-300",
+                    "group relative flex min-h-12 items-center gap-1.5 overflow-hidden rounded-full px-4 py-2 text-body-sm font-medium outline-none transition-all duration-300",
                     isActive
-                      ? "bg-background text-primary shadow-[0_2px_10px_-3px_rgba(0,0,0,0.1)] ring-1 ring-border/50"
+                      ? "bg-background text-primary shadow-sm ring-1 ring-border"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
                   )}
                 >
@@ -187,7 +187,7 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
             aria-label="项目阶段"
             data-mobile-stage-nav
             data-mobile-chrome="stage-nav"
-            className="flex flex-none border-b border-border/40 bg-background/80 backdrop-blur-xl lg:hidden"
+            className="flex flex-none border-b border-border bg-background/80 backdrop-blur-xl lg:hidden"
           >
             <div className="flex h-[44px] w-full items-stretch px-1">
               {projectTabs.map((tab) => {
@@ -205,7 +205,7 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
                     )}
                   >
                     {/* 根 CSS 的 button { font: inherit } 会盖掉 button 上的字号类，字号写在 span 上 */}
-                    <span className="block truncate text-[13px]">{t(tab.labelKey)}</span>
+                    <span className="block truncate text-body-sm">{t(tab.labelKey)}</span>
                   </button>
                 )
               })}
@@ -214,9 +214,9 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
         )}
 
         {/* Main Content Area: Now using flex-1 and overflow-hidden for 3-pane internal scroll */}
-        <main className="relative flex flex-1 flex-col overflow-hidden bg-muted/5">
+        <main className="relative flex flex-1 flex-col overflow-hidden bg-background">
           {!isGuest && guestImportPending && (
-            <div className="flex-none border-b border-warning/20 bg-warning/[0.04] px-4 py-2">
+            <div className="flex-none border-b border-warning/20 bg-warning/5 px-4 py-2">
               <GuestSessionBadge compact />
             </div>
           )}
