@@ -146,9 +146,7 @@ for (const template of cases) {
 
     const pdfValidation = await page.evaluate(async ({ base64, expectedText }) => {
       const { PDFJS } = await import('/src/lib/pdf/pdf-js.ts')
-      // Match the worker URL used by WritingPage so the acceptance parser uses
-      // the same PDF.js version and browser worker as the product preview.
-      PDFJS.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${PDFJS.version}/build/pdf.worker.min.mjs`
+      // 导入即用产品同款本地 worker（pdf-js.ts 模块级配置），不再手设 CDN 地址。
       const binary = atob(base64)
       const data = new Uint8Array(binary.length)
       for (let index = 0; index < binary.length; index++) data[index] = binary.charCodeAt(index)

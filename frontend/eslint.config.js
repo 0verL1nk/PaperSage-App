@@ -5,6 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import noBannedCopy from './eslint-rules/no-banned-copy.mjs'
+import noExternalCdn from './eslint-rules/no-external-cdn.mjs'
 import noRawPaletteColor from './eslint-rules/no-raw-palette-color.mjs'
 import noNativeFormControl from './eslint-rules/no-native-form-control.mjs'
 
@@ -12,6 +13,7 @@ import noNativeFormControl from './eslint-rules/no-native-form-control.mjs'
 const localPlugin = {
   rules: {
     'no-banned-copy': noBannedCopy,
+    'no-external-cdn': noExternalCdn,
     'no-raw-palette-color': noRawPaletteColor,
     'no-native-form-control': noNativeFormControl,
   },
@@ -54,6 +56,16 @@ export default defineConfig([
     plugins: { local: localPlugin },
     rules: {
       'local/no-banned-copy': 'error',
+    },
+  },
+  {
+    // 可用性门禁：公共 CDN（unpkg/jsdelivr/cdnjs）在国内常超时，资源必须随构建自托管。
+    // 测试文件不参与打包，允许在断言里出现 CDN 字符串。
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}'],
+    plugins: { local: localPlugin },
+    rules: {
+      'local/no-external-cdn': 'error',
     },
   },
   {
