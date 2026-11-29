@@ -7,6 +7,8 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
+
+	"github.com/0verL1nk/GraduateProject/server/internal/netguard"
 )
 
 // Settings holds application settings loaded from environment variables.
@@ -87,14 +89,22 @@ type Settings struct {
 	// 模型能力目录：后台刷新 models.dev 快照；置空可禁用（此时能力未知，由用户手填）。
 	ModelRegistryURL          string `env:"MODEL_REGISTRY_URL" envDefault:"https://models.dev/api.json"`
 	ModelRegistryRefreshHours int    `env:"MODEL_REGISTRY_REFRESH_HOURS" envDefault:"24"`
-	DataDir                   string `env:"DATA_DIR" envDefault:"./data"`
-	EmbedAPIKey               string `env:"EMBED_API_KEY"`
-	EmbedBaseURL              string `env:"EMBED_BASE_URL"`
-	EmbedModel                string `env:"EMBED_MODEL" envDefault:"BAAI/bge-m3"`
-	SuperuserEmails           string `env:"SUPERUSER_EMAILS" envDefault:""` // bootstrap admin（逗号分隔邮箱）
-	EmailProvider             string `env:"EMAIL_PROVIDER" envDefault:"resend"`
-	FromEmail                 string `env:"FROM_EMAIL" envDefault:"noreply@papersage.dev"`
-	FromName                  string `env:"FROM_NAME" envDefault:"PaperSage"`
+	// 引用解析（DOI / arXiv）：上游地址只由服务端配置，用户输入仅进入 path/query。
+	// 联系人邮箱可选，设置后按 Crossref 规范随请求发送 mailto。
+	CrossrefAPIBase              string        `env:"CROSSREF_API_BASE" envDefault:"https://api.crossref.org"`
+	ArxivAPIBase                 string        `env:"ARXIV_API_BASE" envDefault:"https://export.arxiv.org"`
+	CitationMetadataTimeout      time.Duration `env:"CITATION_METADATA_TIMEOUT" envDefault:"10s"`
+	CitationContactEmail         string        `env:"CITATION_CONTACT_EMAIL"`
+	CitationAllowPrivateMetadata bool          `env:"CITATION_ALLOW_PRIVATE_METADATA" envDefault:"false"`
+	CitationResolvePerMinute     int           `env:"CITATION_RESOLVE_PER_MINUTE" envDefault:"20"`
+	DataDir                      string        `env:"DATA_DIR" envDefault:"./data"`
+	EmbedAPIKey                  string        `env:"EMBED_API_KEY"`
+	EmbedBaseURL                 string        `env:"EMBED_BASE_URL"`
+	EmbedModel                   string        `env:"EMBED_MODEL" envDefault:"BAAI/bge-m3"`
+	SuperuserEmails              string        `env:"SUPERUSER_EMAILS" envDefault:""` // bootstrap admin（逗号分隔邮箱）
+	EmailProvider                string        `env:"EMAIL_PROVIDER" envDefault:"resend"`
+	FromEmail                    string        `env:"FROM_EMAIL" envDefault:"noreply@papersage.dev"`
+	FromName                     string        `env:"FROM_NAME" envDefault:"PaperSage"`
 
 	ResendAPIKey string `env:"RESEND_API_KEY"`
 	ResendDomain string `env:"RESEND_DOMAIN"`
@@ -158,6 +168,19 @@ func Load() (*Settings, error) {
 	}
 	if s.AgentModelIdleTimeout < 0 {
 		return nil, fmt.Errorf("AGENT_MODEL_IDLE_TIMEOUT must not be negative")
+	}
+	if s.CitationMetadataTimeout <= 0 {
+		return nil, fmt.Errorf("CITATION_METADATA_TIMEOUT must be positive")
+	}
+	if s.CitationResolvePerMinute <= 0 {
+		return nil, fmt.Errorf("CITATION_RESOLVE_PER_MINUTE must be positive")
+	}
+	// 启动期校验并归一化上游地址；配置错误直接启动失败，而不是等到请求时才暴露。
+	if s.CrossrefAPIBase, err = netguard.ValidateBaseURL(s.CrossrefAPIBase, s.CitationAllowPrivateMetadata); err != nil {
+		return nil, fmt.Errorf("CROSSREF_API_BASE: %w", err)
+	}
+	if s.ArxivAPIBase, err = netguard.ValidateBaseURL(s.ArxivAPIBase, s.CitationAllowPrivateMetadata); err != nil {
+		return nil, fmt.Errorf("ARXIV_API_BASE: %w", err)
 	}
 	if s.LatexResourceCacheMaxBytes <= 0 {
 		return nil, fmt.Errorf("LATEX_RESOURCE_CACHE_MAX_BYTES must be positive")
