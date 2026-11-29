@@ -35,7 +35,7 @@ export function AdminPage() {
   })
 
   const addDomain = () => {
-    const v = draft.trim().toLowerCase().replace(/^\*\./, '*.')
+    const v = draft.trim().toLowerCase()
     if (!v || domains.includes(v)) return
     if (!/^(\*\.)?[a-z0-9.-]+\.[a-z]{2,}$/.test(v)) {
       toast.error('格式不正确', { description: '示例：example.edu.cn 或 *.example.edu.cn' })
