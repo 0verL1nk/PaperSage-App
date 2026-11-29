@@ -29,9 +29,10 @@ import (
 // 判语义会触犯项目「严禁伪智能」红线。
 
 const (
-	BasisEvidence = "evidence"
-	BasisNorm     = "norm"
-	BasisPlan     = "plan"
+	BasisEvidence  = "evidence"
+	BasisNorm      = "norm"
+	BasisPlan      = "plan"
+	BasisParagraph = "paragraph"
 
 	StanceSupports  = "supports"
 	StanceUncertain = "uncertain"
@@ -53,9 +54,10 @@ var suggestionKinds = map[string]bool{
 // proposalBasisInput 是模型提交的依据声明。除 note/stance 外，其余字段都只是
 // 「指向某个真实对象」的引用号，由服务端解析成可回查的元数据。
 type proposalBasisInput struct {
-	Type       string `json:"type" jsonschema:"description=evidence/norm/plan"`
+	Type       string `json:"type" jsonschema:"description=evidence/norm/plan/paragraph"`
 	Stance     string `json:"stance,omitempty" jsonschema:"description=supports 或 uncertain；依据与建议的关系由你判断，不得把不确定说成支持"`
 	Note       string `json:"note,omitempty" jsonschema:"description=这条依据如何支持本建议（一句话）"`
+	Quote      string `json:"quote,omitempty" jsonschema:"description=type=paragraph 时必填：逐字取自焦点段落的问题句"`
 	EvidenceID string `json:"evidence_id,omitempty" jsonschema:"description=search_evidence 返回的 evidence_id；必须是本次运行检索到的"`
 	Cite       string `json:"cite,omitempty" jsonschema:"description=已采用规范的引用号，如 N-GBT7714@v1"`
 	SectionID  string `json:"section_id,omitempty" jsonschema:"description=已采用章节计划中的章节 id"`
@@ -121,7 +123,8 @@ func truncateRunes(s string, max int) string {
 // resolveProposalBasis 把模型给的引用号解析成本次运行里真实存在的依据。
 // 任一条无法回查就整条拒绝：宁可让模型重试，也不落一条无法核对的依据。
 func resolveProposalBasis(ctx context.Context, db *gorm.DB, provider norms.Provider,
-	projectID, runID store.UUID, inputs []proposalBasisInput, legacyNormRefs []string) ([]proposalBasis, error) {
+	projectID, runID store.UUID, inputs []proposalBasisInput, legacyNormRefs []string,
+	focusParagraph string) ([]proposalBasis, error) {
 
 	var normCites []string
 	for _, in := range inputs {
@@ -223,8 +226,20 @@ func resolveProposalBasis(ctx context.Context, db *gorm.DB, provider norms.Provi
 				SectionTitle: section.Title, Gap: gap,
 				PlanArtifactID: plan.ArtifactID.String(), PlanRevision: plan.Revision,
 			})
+		case BasisParagraph:
+			quote := strings.TrimSpace(in.Quote)
+			if quote == "" {
+				return nil, fmt.Errorf("basis.type=paragraph 需要 quote（逐字取自焦点段落的问题句）")
+			}
+			if focusParagraph == "" || !strings.Contains(focusParagraph, quote) {
+				return nil, fmt.Errorf("paragraph 依据的 quote 必须逐字出现在当前焦点段落中")
+			}
+			out = append(out, proposalBasis{
+				Type: BasisParagraph, Stance: stance, Note: strings.TrimSpace(in.Note),
+				Quote: truncateRunes(quote, 200),
+			})
 		default:
-			return nil, fmt.Errorf("未知的 basis.type %q：只能是 evidence/norm/plan", in.Type)
+			return nil, fmt.Errorf("未知的 basis.type %q：只能是 evidence/norm/plan/paragraph", in.Type)
 		}
 	}
 	// 旧聊天契约的规范引用折算为 basis，避免前端两套字段并存。
@@ -273,7 +288,7 @@ func validateSuggestionQuality(in proposeEditArgs, basis []proposalBasis) error 
 		return fmt.Errorf("动态建议必须给出 confidence=high 并说明理由")
 	}
 	if len(basis) == 0 {
-		return fmt.Errorf("动态建议必须至少给出一条依据：材料原文（evidence）、已采用规范（norm）或章节计划缺口（plan）")
+		return fmt.Errorf("动态建议必须至少给出一条依据：材料原文（evidence）、已采用规范（norm）、章节计划缺口（plan）或段落原文（paragraph）")
 	}
 	hasSupport := false
 	for _, b := range basis {
@@ -427,7 +442,11 @@ func createProposal(ctx context.Context, db *gorm.DB, stg storage.Storage, provi
 		return "", err
 	}
 
-	basis, err := resolveProposalBasis(ctx, db, provider, projectID, runID, in.Basis, in.NormRefs)
+	focusParagraph := ""
+	if strict != nil {
+		focusParagraph = strict.ParagraphText
+	}
+	basis, err := resolveProposalBasis(ctx, db, provider, projectID, runID, in.Basis, in.NormRefs, focusParagraph)
 	if err != nil {
 		return "", err
 	}

@@ -70,7 +70,9 @@ export function BasisDetails({ basis }: { basis?: ProposalBasis[] }) {
                   ? `章节计划 · ${item.sectionTitle ?? item.sectionId ?? ''}`
                   : item.type === 'evidence'
                     ? `材料 · ${item.sourceName || '项目资料'}`
-                    : `规范 · [${item.cite}] ${item.normTitle ?? ''}`}
+                    : item.type === 'paragraph'
+                      ? '段落原文'
+                      : `规范 · [${item.cite}] ${item.normTitle ?? ''}`}
                 {item.stance === 'uncertain' && (
                   <span className="ml-1.5 rounded bg-warning/10 px-1 py-0.5 text-[10px] text-warning-strong">依据存疑</span>
                 )}

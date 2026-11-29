@@ -38,6 +38,8 @@ export function formatBasisSummary(basis?: ProposalBasis[]): string {
       ? `章节计划${first.planRevision ? ` v${first.planRevision}` : ''}${first.sectionTitle ? ` · ${first.sectionTitle}` : ''}`
       : first.type === 'evidence'
         ? `材料《${first.sourceName || '项目资料'}》`
-        : `规范 [${first.cite}]${first.normTitle ? ` ${first.normTitle}` : ''}`
+        : first.type === 'paragraph'
+          ? '段落原文'
+          : `规范 [${first.cite}]${first.normTitle ? ` ${first.normTitle}` : ''}`
   return basis.length > 1 ? `${lead}（共 ${basis.length} 条）` : lead
 }
