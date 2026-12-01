@@ -162,6 +162,70 @@ func TestRevisionConflictAndReject(t *testing.T) {
 	assert.Equal(t, store.ResearchArtifactRevisionRejected, rejected.Revisions[0].Status)
 }
 
+// 误点「忽略」后必须能回到待确认：恢复翻转同一条版本，不复制内容，也不动已采用的版本。
+func TestRestoreRejectedRevision(t *testing.T) {
+	svc, _, uid, _, pid := setup(t)
+	ctx := context.Background()
+	created, err := svc.Create(ctx, uid, pid, createRequest{Kind: store.ResearchArtifactChapterPlan, Payload: planPayload()})
+	require.NoError(t, err)
+	artifactID := store.UUID{UUID: created.ID}
+
+	_, err = svc.Adopt(ctx, uid, pid, artifactID, decisionRequest{Revision: 1, ExpectedRevision: 1})
+	require.NoError(t, err)
+	_, err = svc.AddRevision(ctx, uid, pid, artifactID, revisionRequest{ExpectedRevision: 1, Payload: planPayload(), Origin: "agent"})
+	require.NoError(t, err)
+	_, err = svc.Reject(ctx, uid, pid, artifactID, decisionRequest{Revision: 2, ExpectedRevision: 2})
+	require.NoError(t, err)
+
+	restored, err := svc.Restore(ctx, uid, pid, artifactID, decisionRequest{Revision: 2, ExpectedRevision: 2})
+	require.NoError(t, err)
+	assert.Equal(t, store.ResearchArtifactRevisionCandidate, restored.Current.Status)
+	require.NotNil(t, restored.AdoptedRevision)
+	assert.Equal(t, 1, *restored.AdoptedRevision, "恢复待确认不得改动已采用的版本")
+
+	// 幂等：已是待确认时重复恢复直接返回当前状态。
+	again, err := svc.Restore(ctx, uid, pid, artifactID, decisionRequest{Revision: 2, ExpectedRevision: 2})
+	require.NoError(t, err)
+	assert.Equal(t, store.ResearchArtifactRevisionCandidate, again.Current.Status)
+
+	// 恢复后可以正常采用。
+	adopted, err := svc.Adopt(ctx, uid, pid, artifactID, decisionRequest{Revision: 2, ExpectedRevision: 2})
+	require.NoError(t, err)
+	assert.Equal(t, 2, *adopted.AdoptedRevision)
+}
+
+func TestRestoreRejectsNonRejectedOrStaleRevision(t *testing.T) {
+	svc, _, uid, _, pid := setup(t)
+	ctx := context.Background()
+	created, err := svc.Create(ctx, uid, pid, createRequest{Kind: store.ResearchArtifactChapterPlan, Payload: planPayload()})
+	require.NoError(t, err)
+	artifactID := store.UUID{UUID: created.ID}
+
+	// 已采用的版本不能恢复成待确认。
+	_, err = svc.Adopt(ctx, uid, pid, artifactID, decisionRequest{Revision: 1, ExpectedRevision: 1})
+	require.NoError(t, err)
+	var apiErr *httpapi.APIError
+	_, err = svc.Restore(ctx, uid, pid, artifactID, decisionRequest{Revision: 1, ExpectedRevision: 1})
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.Code)
+
+	// 基准版本过期：先返回 409，避免覆盖别处的新版本。
+	_, err = svc.Restore(ctx, uid, pid, artifactID, decisionRequest{Revision: 1, ExpectedRevision: 9})
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusConflict, apiErr.Code)
+
+	// 只有当前版本能恢复：v2 被忽略后又出了 v3，旧版本不再有恢复入口。
+	_, err = svc.AddRevision(ctx, uid, pid, artifactID, revisionRequest{ExpectedRevision: 1, Payload: planPayload(), Origin: "agent"})
+	require.NoError(t, err)
+	_, err = svc.Reject(ctx, uid, pid, artifactID, decisionRequest{Revision: 2, ExpectedRevision: 2})
+	require.NoError(t, err)
+	_, err = svc.AddRevision(ctx, uid, pid, artifactID, revisionRequest{ExpectedRevision: 2, Payload: planPayload(), Origin: "agent"})
+	require.NoError(t, err)
+	_, err = svc.Restore(ctx, uid, pid, artifactID, decisionRequest{Revision: 2, ExpectedRevision: 3})
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.Code)
+}
+
 func TestCrossProjectIsolation(t *testing.T) {
 	svc, db, uid, other, pid := setup(t)
 	source := seedSource(t, db, pid)
@@ -490,7 +554,12 @@ func TestArtifactRoutesResolveProject(t *testing.T) {
 	require.Equal(t, http.StatusOK, rejected.Code, rejected.Body.String())
 	assert.Contains(t, rejected.Body.String(), `"status":"rejected"`)
 
-	// 5. 删除：之后列表为空
+	// 5. 恢复为待确认
+	restored := do(http.MethodPost, base+"/restore", map[string]any{"revision": 3, "expectedRevision": 3})
+	require.Equal(t, http.StatusOK, restored.Code, restored.Body.String())
+	assert.Contains(t, restored.Body.String(), `"status":"candidate"`)
+
+	// 6. 删除：之后列表为空
 	require.Equal(t, http.StatusOK, do(http.MethodDelete, base, nil).Code)
 	listed := do(http.MethodGet, httpapi.APIVersion+"/projects/"+pid.String()+"/research-artifacts", nil)
 	require.Equal(t, http.StatusOK, listed.Code, listed.Body.String())
@@ -498,7 +567,7 @@ func TestArtifactRoutesResolveProject(t *testing.T) {
 }
 
 // 回归：检查页用 ?kind=chapter_review 读取历史报告。kind 白名单曾漏掉
-// chapter_review，线上每次进入检查页都会返回 400「不支持的产物类型」。
+// chapter_review，线上每次进入检查页都会返回 400「不支持的整理记录类型」。
 func TestListChapterReviewKindIsAccepted(t *testing.T) {
 	svc, db, uid, _, pid := setup(t)
 	cfg := &config.Settings{SecretKey: "t"}
@@ -513,7 +582,7 @@ func TestListChapterReviewKindIsAccepted(t *testing.T) {
 	api.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.NotContains(t, rec.Body.String(), "不支持的产物类型")
+	assert.NotContains(t, rec.Body.String(), "不支持的整理记录类型")
 }
 
 // 规范依据必须逐条命中本次生效清单：模型编造一条编号要被拒，而不是落进报告。
