@@ -64,7 +64,7 @@ function IssueRow({ issue, onSelectIssue, action }: {
   const isError = issue.severity === 'error'
   const icon = isError
     ? <AlertCircle size={14} className="mt-0.5 shrink-0 text-destructive" />
-    : <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600" />
+    : <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warning" />
   const body = (
     <>
       {icon}
@@ -110,9 +110,9 @@ export function CompileWarningSummary({ issues, onSelectIssue }: {
   const warnings = issues.filter((issue) => issue.severity === 'warning')
   if (warnings.length === 0) return null
   return (
-    <details className="mx-auto max-w-2xl rounded-lg border border-amber-500/25 bg-background/95 p-3 text-sm shadow-sm backdrop-blur">
+    <details className="mx-auto max-w-2xl rounded-lg border border-warning/25 bg-background/95 p-3 text-sm shadow-sm backdrop-blur">
       <summary className="flex min-h-11 cursor-pointer select-none items-center gap-2 font-medium">
-        <AlertTriangle size={15} className="shrink-0 text-amber-600" />
+        <AlertTriangle size={15} className="shrink-0 text-warning" />
         本次编译有 {warnings.length} 条警告
       </summary>
       <ul className="mt-2 space-y-1.5">
@@ -303,14 +303,14 @@ export function CompileFailurePanel({
                   <pre className="max-h-40 overflow-x-auto whitespace-pre-wrap rounded-lg bg-destructive/5 p-2 text-[11px] text-destructive/90">
                     {diagnosis.result.patch.oldText}
                   </pre>
-                  <pre className="max-h-40 overflow-x-auto whitespace-pre-wrap rounded-lg bg-green-500/5 p-2 text-[11px] text-green-700">
+                  <pre className="max-h-40 overflow-x-auto whitespace-pre-wrap rounded-lg bg-success/5 p-2 text-[11px] text-success">
                     {diagnosis.result.patch.newText}
                   </pre>
                   {diagnosis.result.patch.note && (
                     <p className="text-[11px] text-muted-foreground">修改说明：{diagnosis.result.patch.note}</p>
                   )}
                   {diagnosis.decision === 'applied' ? (
-                    <p role="status" className="text-xs text-green-700">修复已应用，请重新编译验证效果。</p>
+                    <p role="status" className="text-xs text-success">修复已应用，请重新编译验证效果。</p>
                   ) : diagnosis.decision === 'rejected' ? (
                     <p role="status" className="text-xs text-muted-foreground">已忽略本次修复建议，稿件未被修改。</p>
                   ) : (
