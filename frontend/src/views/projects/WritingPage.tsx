@@ -39,6 +39,9 @@ import { useTheme } from '@/app/theme-context'
 import { resolveDark } from '@/app/theme-context'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog'
+import {
   useLatexFiles, useLatexFileContent, useSaveLatexFile,
   useCreateLatexFile, useDeleteLatexFile,
   useDeleteLatexFolder, useRenameLatexFile, useRenameLatexFolder,
@@ -62,8 +65,8 @@ import { useChatStore } from '@/store/chat-store'
 import { useSessionStore } from '@/store'
 import { LatexEnvironmentSetup } from '@/components/domain/latex-environment-setup'
 import { FolderSyncDialog } from '@/components/domain/folder-sync-dialog'
-import { classifyCompileFailure, compileFailureMessage, compileRawLogText } from '@/lib/latex/compile-error'
-import { createLatexFile, fetchLatexFileBytes, fetchLatexFileContent, uploadLatexFile } from '@/services/latex-api'
+import { classifyCompileFailure, compileFailureMessage, compileRawLogText, isLatexAuxiliaryFile } from '@/lib/latex/compile-error'
+import { createLatexFile, deleteLatexFile, fetchLatexFileBytes, fetchLatexFileContent, saveLatexFile, uploadLatexFile } from '@/services/latex-api'
 import { cancelProjectCompile, retryBrowserUpload, startCompile } from '@/lib/compile-manager'
 import { isCompileActive, useCompileStore, type ProjectCompileState } from '@/store/compile-store'
 import {
@@ -74,7 +77,9 @@ import {
   importEntries,
   TEXT_FILE_EXTENSIONS,
   type DroppedImportFile,
+  type ImportEntry,
   type ImportFailure,
+  type ImportPlan,
   type SkippedImportFile,
 } from '@/lib/project-import'
 import { base64File, getDesktopService, isDesktop, onDesktopFilesDropped } from '@/lib/desktop'
@@ -119,6 +124,8 @@ const COMPILER_OPTIONS = [
 
 const XELATEX_PACKAGES = ['ctex', 'fontspec', 'xeCJK', 'polyglossia']
 const XELATEX_RE = new RegExp(`\\\\usepackage(?:\\[[^\\]]*\\])?\\{(?:${XELATEX_PACKAGES.join('|')})\\}`)
+// 中文模板常用 ctex 文档类（ctexbook/ctexart…），未必再 \usepackage{ctex}。
+const XELATEX_CLASS_RE = /\\documentclass(?:\[[^\]]*\])?\{(?:ctex|ctexart|ctexbook|ctexrep|ctexbeamer)\}/i
 // % !TEX TS-program = xelatex  or  % !TEX program = xelatex
 const TEX_MAGIC_RE = /^%\s*!TEX\s+(?:TS-)?program\s*=\s*(\S+)/mi
 
@@ -128,7 +135,7 @@ function detectCompiler(content: string): string {
     const prog = magic[1].toLowerCase()
     if (['pdflatex', 'xelatex', 'lualatex'].includes(prog)) return prog
   }
-  return XELATEX_RE.test(content) ? 'xelatex' : 'pdflatex'
+  return XELATEX_RE.test(content) || XELATEX_CLASS_RE.test(content) ? 'xelatex' : 'pdflatex'
 }
 
 function getLanguageByExt(path: string): string {
@@ -161,6 +168,47 @@ function summarizeFailures(failed: ImportFailure[]): string {
   const lines = failed.slice(0, 3).map((item) => `${item.path}：${item.message}`)
   if (failed.length > 3) lines.push(`等共 ${failed.length} 个文件失败`)
   return lines.join('；')
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** 导入模板时同名文件要用户拍板：覆盖会替换原内容，跳过则保留项目里的文件。 */
+function importConflictDescription(conflicts: ImportEntry[]): string {
+  const names = conflicts.slice(0, 5).map((entry) => entry.path).join('、')
+  const suffix = conflicts.length > 5 ? ` 等 ${conflicts.length} 个文件` : ''
+  return `模板里有 ${conflicts.length} 个文件与项目现有文件同名：${names}${suffix}。选择「覆盖同名文件」会用模板内容替换它们（推荐导入模板）；选择「跳过同名文件」则保留项目里的原文件。`
+}
+
+// 编译入口按项目记住：导入模板换过入口后，下次打开也不该再误编占位 main.tex。
+const COMPILE_ROOT_STORAGE_PREFIX = 'papersage_compile_root:'
+
+interface CompileRootPreference {
+  path: string
+  compiler: string
+}
+
+function loadCompileRoot(projectId: string): CompileRootPreference | null {
+  if (!projectId) return null
+  try {
+    const raw = window.localStorage.getItem(COMPILE_ROOT_STORAGE_PREFIX + projectId)
+    const parsed = raw ? JSON.parse(raw) as Partial<CompileRootPreference> | null : null
+    if (!parsed || typeof parsed.path !== 'string' || !parsed.path) return null
+    return { path: parsed.path, compiler: typeof parsed.compiler === 'string' ? parsed.compiler : 'pdflatex' }
+  } catch {
+    return null
+  }
+}
+
+function saveCompileRoot(projectId: string, preference: CompileRootPreference | null): void {
+  if (!projectId) return
+  try {
+    if (preference) window.localStorage.setItem(COMPILE_ROOT_STORAGE_PREFIX + projectId, JSON.stringify(preference))
+    else window.localStorage.removeItem(COMPILE_ROOT_STORAGE_PREFIX + projectId)
+  } catch {
+    // 存储不可用时只在本次会话生效。
+  }
 }
 
 function isPdfFile(path: string): boolean {
@@ -228,7 +276,11 @@ export function WritingPage() {
   const popoverReturnFocus = useRef<HTMLElement | null>(null)
   const sidebarPanel = Resizable.usePanelRef()
   const [activeFilePath, setActiveFilePath] = useState<string | null>(null)
-  const [compiler, setCompiler] = useState('pdflatex')
+  const [compiler, setCompiler] = useState(() => loadCompileRoot(projectId)?.compiler === 'xelatex' ? 'xelatex' : 'pdflatex')
+  const [compileRoot, setCompileRoot] = useState<string | null>(() => loadCompileRoot(projectId)?.path ?? null)
+  const [pendingImport, setPendingImport] = useState<{ plan: ImportPlan; toastId: string | number } | null>(null)
+  const [pendingEntry, setPendingEntry] = useState<{ path: string; compiler: 'pdflatex' | 'xelatex' } | null>(null)
+  const [isApplyingImport, setIsApplyingImport] = useState(false)
   const [numPages, setNumPages] = useState(0)
   const [displayScale, setDisplayScale] = useState(0.9)
   const [renderScale, setRenderScale] = useState(0.9)
@@ -248,6 +300,8 @@ export function WritingPage() {
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const renderDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeFilePathRef = useRef<string | null>(null)
+  const compileRootRef = useRef<string | null>(compileRoot)
+  compileRootRef.current = compileRoot
 
   const monaco = useMonaco()
   // 编辑器主题跟随应用主题（Monaco 不吃 CSS token，需显式切换）
@@ -288,10 +342,12 @@ export function WritingPage() {
     const focus = paragraphAt(model.getValue(), offset)
     return focus ? { filePath: path, focus } : null
   }, [])
+  const beforeApplyRef = useRef<(() => Promise<void>) | null>(null)
   const writingSuggestion = useWritingSuggestion(
     projectId,
     getSuggestionFocus,
     !isGuest && isEditable && !!activeFilePath,
+    () => beforeApplyRef.current?.() ?? Promise.resolve(),
   )
   // Monaco onMount 只跑一次；用 ref 拿最新回调，否则自动检查开关打开后
   // 光标回调仍捕获首次渲染时 autoCheck=false 的闭包。
@@ -512,6 +568,7 @@ export function WritingPage() {
 
   const saveMutation = useSaveLatexFile(projectId)
   const autoSave = useAutoSave(saveMutation)
+  useEffect(() => { beforeApplyRef.current = () => autoSave.saveNow() }, [autoSave])
   const { saveNow: saveBeforeUpdate } = autoSave
   useEffect(() => {
     const prepare = (event: WindowEventMap[typeof PREPARE_UPDATE_EVENT]) => {
@@ -616,7 +673,8 @@ export function WritingPage() {
       if (applied) {
         queueMicrotask(() => {
           setEditorContent(fileContent.content)
-          if (activeFilePathRef.current === 'main.tex') {
+          // 已经为模板指定了编译入口时，不让占位 main.tex 的内容覆盖入口的编译器。
+          if (activeFilePathRef.current === 'main.tex' && !compileRootRef.current) {
             setCompiler(detectCompiler(fileContent.content))
           }
         })
@@ -724,63 +782,57 @@ export function WritingPage() {
   filesRef.current = files
   const isImportingRef = useRef(false)
 
-  const importSources = useCallback(async (sources: DroppedImportFile[]) => {
-    if (sources.length === 0) {
-      toast.error('没有找到可导入的文件', { description: '请选择 LaTeX 工程文件、文件夹或 ZIP 压缩包。' })
-      return
-    }
-    if (isImportingRef.current) {
-      toast.info('正在导入，请等待当前导入完成。')
-      return
-    }
-    isImportingRef.current = true
-    const toastId = toast.loading('正在读取导入内容…')
+  const applyImport = useCallback(async (plan: ImportPlan, mode: 'overwrite' | 'skip', toastId: string | number) => {
+    setIsApplyingImport(true)
     try {
-      const existingPaths = new Set(filesRef.current.map((file) => file.file_path))
-      const plan = await buildImportPlan(sources, existingPaths)
-      if (plan.entries.length === 0) {
-        toast.error('没有可导入的文件', {
-          id: toastId,
-          description: plan.skipped.length
-            ? summarizeSkipped(plan.skipped)
-            : '压缩包或文件夹里没有可导入的文件。请确认其中包含论文工程需要的 .tex、.bib 或图片文件。',
-        })
-        return
+      const overwrite = mode === 'overwrite'
+      const conflictPaths = new Set(plan.conflicts.map((entry) => entry.path))
+      const entries = overwrite ? [...plan.entries, ...plan.conflicts] : plan.entries
+      // 先把本地草稿落盘，避免「覆盖」后被旧草稿的自动保存写回去。
+      if (overwrite) await autoSave.saveNow()
+      const outcome = await importEntries(entries, async (entry) => {
+        const replaces = overwrite && conflictPaths.has(entry.path)
+        if (entry.isText) {
+          const content = entry.content ?? await entry.file.text()
+          if (replaces) await saveLatexFile(projectId, entry.path, content)
+          else await createLatexFile(projectId, entry.path, content)
+        } else {
+          // 二进制文件没有原地更新接口：覆盖 = 删除后重新上传（用户已在对话框确认）。
+          if (replaces) await deleteLatexFile(projectId, entry.path)
+          await uploadLatexFile(projectId, entry.path, entry.file)
+        }
+      }, (done, total) => toast.loading('正在导入工程…', {
+        id: toastId,
+        description: `已写入 ${done} / ${total} 个文件`,
+      }))
+      await refetchFiles()
+      if (overwrite && activeFilePath && conflictPaths.has(activeFilePath)) {
+        // 编辑器可能还留着被覆盖前的旧内容；编译优先用这份内容，必须同步。
+        const fresh = await refetchFileContent()
+        if (fresh.data) setEditorContent(fresh.data.content)
       }
 
-      const outcome = await importEntries(
-        plan.entries,
-        async (entry) => {
-          if (entry.isText) {
-            await createLatexFile(projectId, entry.path, entry.content ?? await entry.file.text())
-          } else {
-            await uploadLatexFile(projectId, entry.path, entry.file)
-          }
-        },
-        (done, total) => toast.loading('正在导入工程…', {
-          id: toastId,
-          description: `已写入 ${done} / ${total} 个文件`,
-        }),
-      )
-      await refetchFiles()
-
-      const mainCandidate = outcome.imported.find((entry) => entry.isText
-        && /\.tex$/i.test(entry.path)
-        && !entry.path.includes('/')
-        && entry.content?.includes('\\documentclass'))
-        ?? outcome.imported.find((entry) => /\.tex$/i.test(entry.path) && !entry.path.includes('/'))
-        ?? outcome.imported.find((entry) => /\.tex$/i.test(entry.path))
+      const importedTex = outcome.imported.filter((entry) => entry.isText && /\.tex$/i.test(entry.path))
+      const mainCandidate = importedTex.find((entry) => !entry.path.includes('/') && entry.content?.includes('\\documentclass'))
+        ?? importedTex.find((entry) => !entry.path.includes('/'))
+        ?? importedTex[0]
       if (mainCandidate) handleSelectFile(mainCandidate.path)
+
+      const entryCandidate = importedTex.find((entry) => !entry.path.includes('/') && entry.content?.includes('\\documentclass'))
+      const projectHasMain = filesRef.current.some((file) => file.file_path === 'main.tex')
+        || entries.some((entry) => entry.path === 'main.tex')
+      if (entryCandidate && entryCandidate.path !== 'main.tex' && projectHasMain) {
+        // 模板入口不是 main.tex：一键把它设为编译入口并切到探测出的编译器。
+        const detected = detectCompiler(entryCandidate.content ?? '')
+        setPendingEntry({ path: entryCandidate.path, compiler: detected === 'xelatex' ? 'xelatex' : 'pdflatex' })
+      }
 
       const details: string[] = []
       if (plan.skipped.length) details.push(summarizeSkipped(plan.skipped) + '。')
-      if (mainCandidate) {
-        const keepsDefaultMain = mainCandidate.path !== 'main.tex'
-          && filesRef.current.some((file) => file.file_path === 'main.tex')
-        details.push(keepsDefaultMain
-          ? `已打开 ${mainCandidate.path}。项目自带的 main.tex 仍是编译入口，编译该模板前请先在文件树中删除 main.tex。`
-          : `已打开 ${mainCandidate.path}。`)
+      if (plan.conflicts.length && !overwrite) {
+        details.push(`已跳过 ${plan.conflicts.length} 个同名文件，项目里的原文件保持不变。`)
       }
+      if (mainCandidate && !entryCandidate) details.push(`已打开 ${mainCandidate.path}。`)
       if (outcome.failed.length) details.push(summarizeFailures(outcome.failed) + '。')
 
       if (outcome.failed.length === 0) {
@@ -796,6 +848,43 @@ export function WritingPage() {
       } else {
         toast.error('导入失败', { id: toastId, description: details.join(' ') })
       }
+    } finally {
+      setIsApplyingImport(false)
+    }
+  }, [activeFilePath, autoSave, handleSelectFile, projectId, refetchFileContent, refetchFiles])
+
+  const importSources = useCallback(async (sources: DroppedImportFile[]) => {
+    if (sources.length === 0) {
+      toast.error('没有找到可导入的文件', { description: '请选择 LaTeX 工程文件、文件夹或 ZIP 压缩包。' })
+      return
+    }
+    if (isImportingRef.current) {
+      toast.info('正在导入，请等待当前导入完成。')
+      return
+    }
+    isImportingRef.current = true
+    const toastId = toast.loading('正在读取导入内容…')
+    let deferred = false
+    try {
+      const existingPaths = new Set(filesRef.current.map((file) => file.file_path))
+      const plan = await buildImportPlan(sources, existingPaths)
+      if (plan.entries.length === 0 && plan.conflicts.length === 0) {
+        toast.error('没有可导入的文件', {
+          id: toastId,
+          description: plan.skipped.length
+            ? summarizeSkipped(plan.skipped)
+            : '压缩包或文件夹里没有可导入的文件。请确认其中包含论文工程需要的 .tex、.bib 或图片文件。',
+        })
+        return
+      }
+      if (plan.conflicts.length > 0) {
+        // 同名文件先问用户：静默跳过会让模板的 main.tex 丢失，编译仍是占位内容（HELE-63）。
+        deferred = true
+        toast.dismiss(toastId)
+        setPendingImport({ plan, toastId })
+        return
+      }
+      await applyImport(plan, 'skip', toastId)
     } catch (error) {
       toast.error('导入失败', {
         id: toastId,
@@ -804,9 +893,34 @@ export function WritingPage() {
           : '导入过程中出现未知错误，请重试；如果仍然失败，可以把压缩包解压后逐个上传文件。',
       })
     } finally {
+      if (!deferred) isImportingRef.current = false
+    }
+  }, [applyImport])
+
+  const resolveImport = useCallback(async (mode: 'overwrite' | 'skip') => {
+    const pending = pendingImport
+    if (!pending) return
+    setPendingImport(null)
+    try {
+      await applyImport(pending.plan, mode, pending.toastId)
+    } finally {
       isImportingRef.current = false
     }
-  }, [projectId, refetchFiles, handleSelectFile])
+  }, [applyImport, pendingImport])
+
+  const confirmCompileEntry = useCallback(() => {
+    if (!pendingEntry) return
+    const entry = pendingEntry
+    setPendingEntry(null)
+    setCompileRoot(entry.path)
+    setCompiler(entry.compiler)
+    saveCompileRoot(projectId, entry)
+    handleSelectFile(entry.path)
+    const label = COMPILER_OPTIONS.find((option) => option.value === entry.compiler)?.label ?? entry.compiler
+    toast.success(`已把 ${entry.path} 设为编译入口`, {
+      description: `编译器已切换为 ${label}，下次打开这个项目仍会用它。`,
+    })
+  }, [handleSelectFile, pendingEntry, projectId])
 
   const importSourcesRef = useRef(importSources)
   importSourcesRef.current = importSources
@@ -922,7 +1036,9 @@ export function WritingPage() {
       return
     }
     setPreviewError(null)
+    const storedRoot = compileRoot && files.some((file) => file.file_path === compileRoot) ? compileRoot : null
     const rootFile = requestedRootFile
+      || storedRoot
       || files.find((f) => f.file_path === 'main.tex')?.file_path
       || activeFilePath
       || files[0]?.file_path
@@ -935,16 +1051,25 @@ export function WritingPage() {
       isGuest,
       // Snapshot the files now; the manager keeps running after this page unmounts.
       prepare: async () => {
-        await autoSave.saveNow()
+        try {
+          await autoSave.saveNow()
+        } catch (error) {
+          // 子步骤写进消息：诊断能看出是保存草稿还是读取某个文件失败（生产 01a21d56）。
+          throw new Error(`准备编译时保存当前文件失败：${errorText(error)}`, { cause: error })
+        }
         return Promise.all(files.map(async (file) => {
-          const extension = file.file_path.split('.').pop()?.toLowerCase() ?? ''
-          if (file.content_type.startsWith('text/') || TEXT_FILE_EXTENSIONS.has(extension)) {
-            const content = file.file_path === activeFilePath && isEditable
-              ? editorContent
-              : (await fetchLatexFileContent(projectId, file.file_path, { skipGlobalLoading: true })).content
-            return { path: file.file_path, content }
+          try {
+            const extension = file.file_path.split('.').pop()?.toLowerCase() ?? ''
+            if (file.content_type.startsWith('text/') || TEXT_FILE_EXTENSIONS.has(extension)) {
+              const content = file.file_path === activeFilePath && isEditable
+                ? editorContent
+                : (await fetchLatexFileContent(projectId, file.file_path, { skipGlobalLoading: true })).content
+              return { path: file.file_path, content }
+            }
+            return { path: file.file_path, content: await fetchLatexFileBytes(projectId, file.file_path) }
+          } catch (error) {
+            throw new Error(`准备编译时读取文件 ${file.file_path} 失败：${errorText(error)}`, { cause: error })
           }
-          return { path: file.file_path, content: await fetchLatexFileBytes(projectId, file.file_path) }
         }))
       },
     })
@@ -1102,7 +1227,10 @@ export function WritingPage() {
   const loadedResourceCount = resourceList.filter((resource) => resource.state === 'loaded' || resource.state === 'cacheWarning').length
   const cachedResourceCount = resourceList.filter((resource) => resource.state === 'loaded' && resource.cached).length
 
-  const hasMissingResource = resourceList.some((resource) => resource.state === 'missing' || resource.status === 404)
+  // 只有 5xx/网络/完整性失败才算资源故障；辅助文件 404 与 TeX 探测是正常流程（HELE-63）。
+  const hasMissingResource = resourceList.some(
+    (resource) => resource.state === 'failed' && !isLatexAuxiliaryFile(resource.name),
+  )
   const compileFailureKind = classifyCompileFailure(compileError, compileLogs, hasMissingResource)
   const compileFailureText = compileFailureMessage(compileFailureKind)
   const compileRawLog = compileRawLogText(compileError, compileLogs)
@@ -1124,7 +1252,10 @@ export function WritingPage() {
 
   const compileToolbar = (
     <>
-      <Select value={compiler} onValueChange={setCompiler}>
+      <Select value={compiler} onValueChange={(value) => {
+        setCompiler(value)
+        if (compileRoot) saveCompileRoot(projectId, { path: compileRoot, compiler: value })
+      }}>
         <SelectTrigger
           aria-label="选择 LaTeX 编译器"
           className={cn(
@@ -1144,6 +1275,14 @@ export function WritingPage() {
           ))}
         </SelectContent>
       </Select>
+      {compileRoot && compileRoot !== 'main.tex' && files.some((file) => file.file_path === compileRoot) && (
+        <span
+          className="hidden max-w-[140px] truncate text-[10px] text-muted-foreground sm:inline"
+          title={`当前编译入口：${compileRoot}`}
+        >
+          入口 {compileRoot}
+        </span>
+      )}
       <Button
         variant="ghost"
         size="icon-sm"
@@ -1871,6 +2010,40 @@ export function WritingPage() {
           }}
         />
       )}
+      <Dialog open={pendingImport !== null} onOpenChange={(open) => { if (!open && !isApplyingImport) void resolveImport('skip') }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>导入的模板与项目现有文件重名</DialogTitle>
+            <DialogDescription>
+              {pendingImport ? importConflictDescription(pendingImport.plan.conflicts) : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => void resolveImport('skip')} disabled={isApplyingImport}>
+              跳过同名文件
+            </Button>
+            <Button onClick={() => void resolveImport('overwrite')} disabled={isApplyingImport}>
+              {isApplyingImport ? '正在覆盖导入…' : '覆盖同名文件（推荐导入模板）'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={pendingEntry !== null} onOpenChange={(open) => { if (!open) setPendingEntry(null) }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>检测到模板的编译入口</DialogTitle>
+            <DialogDescription>
+              {pendingEntry
+                ? `模板入口是 ${pendingEntry.path}，项目里的 main.tex 仍是占位内容，直接编译只会得到示例页。是否把 ${pendingEntry.path} 设为编译入口，并切换为 ${COMPILER_OPTIONS.find((option) => option.value === pendingEntry.compiler)?.label ?? pendingEntry.compiler}？`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setPendingEntry(null)}>暂不切换</Button>
+            <Button onClick={confirmCompileEntry}>用它编译</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <DeleteConfirmDialog />
     </div>
   )

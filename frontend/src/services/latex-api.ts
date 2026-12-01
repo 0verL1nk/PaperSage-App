@@ -5,8 +5,8 @@ import { useSessionStore } from '@/store'
 import { LATEX } from './api-routes'
 import { createPdfSource } from '@/lib/pdf/range-transport'
 import {
-  createGuestLatexBlobFile, createGuestLatexFile, deleteGuestLatexFile, deleteGuestLatexFolder, getGuestLatexFile,
-  listGuestLatexFiles, moveGuestLatexFile, renameGuestLatexFile, renameGuestLatexFolder,
+  createGuestLatexBlobFile, createGuestLatexFile, deleteGuestLatexFile, deleteGuestLatexFolder, getGuestLatexBlob,
+  getGuestLatexFile, listGuestLatexFiles, moveGuestLatexFile, renameGuestLatexFile, renameGuestLatexFolder,
   saveGuestLatexFile, GuestCapabilityError,
 } from './guest-local-workspace'
 
@@ -218,6 +218,12 @@ export function sendBrowserCompileHeartbeat(projectId: string, jobId: string) {
 }
 
 export async function fetchLatexFileBytes(projectId: string, filePath: string): Promise<Uint8Array> {
+  // 游客工程只存在本机 IndexedDB：走 HTTP 会 401（生产 01a2218d）。
+  if (useSessionStore.getState().isGuest) {
+    const blob = await getGuestLatexBlob(projectId, filePath)
+    if (!blob) throw new Error(`无法读取文件 ${filePath}：本地游客工程中不存在该文件`)
+    return new Uint8Array(await blob.arrayBuffer())
+  }
   const blob = await downloadBlob(`${LATEX.fileContent(projectId, filePath)}?raw=true`)
   return new Uint8Array(await blob.arrayBuffer())
 }

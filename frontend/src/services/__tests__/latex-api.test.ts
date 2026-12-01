@@ -10,11 +10,19 @@ vi.mock('react-pdf', () => ({
   },
 }))
 
+const guestState = vi.hoisted(() => ({ isGuest: false }))
+const guestBlob = vi.hoisted(() => vi.fn())
+
 // Mock store for getAccessToken used in getPdfRangeSource
 vi.mock('@/store', () => ({
   getAccessToken: vi.fn().mockReturnValue('test-token'),
-  useSessionStore: { getState: () => ({ isGuest: false }) },
+  useSessionStore: { getState: () => ({ isGuest: guestState.isGuest }) },
 }))
+
+vi.mock('../guest-local-workspace', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../guest-local-workspace')>()
+  return { ...actual, getGuestLatexBlob: guestBlob }
+})
 
 // Mock PDF range transport
 vi.mock('@/lib/pdf/range-transport', () => ({
@@ -48,6 +56,7 @@ vi.mock('jszip', () => {
 import { getJson, postJson, putJson, deleteFetch, downloadBlob } from '../client'
 import {
   fetchLatexFiles,
+  fetchLatexFileBytes,
   fetchLatexFileContent,
   saveLatexFile,
   createLatexFile,
@@ -83,6 +92,34 @@ describe('latex-api', () => {
 
       expect(mockedGetJson).toHaveBeenCalledWith('/api/v1/projects/proj-1/latex-files/', undefined)
       expect(result).toEqual(mockFiles)
+    })
+  })
+
+  describe('fetchLatexFileBytes', () => {
+    it('reads guest binary files from the local workspace instead of the authenticated API', async () => {
+      guestState.isGuest = true
+      guestBlob.mockResolvedValue(new Blob([new Uint8Array([1, 2, 3])]))
+
+      try {
+        const bytes = await fetchLatexFileBytes('proj-1', 'figures/logo.png')
+
+        expect(guestBlob).toHaveBeenCalledWith('proj-1', 'figures/logo.png')
+        expect(Array.from(bytes)).toEqual([1, 2, 3])
+        expect(mockedDownloadBlob).not.toHaveBeenCalled()
+      } finally {
+        guestState.isGuest = false
+      }
+    })
+
+    it('reports a readable error when the guest file is missing', async () => {
+      guestState.isGuest = true
+      guestBlob.mockResolvedValue(null)
+
+      try {
+        await expect(fetchLatexFileBytes('proj-1', 'missing.png')).rejects.toThrow('本地游客工程中不存在该文件')
+      } finally {
+        guestState.isGuest = false
+      }
     })
   })
 

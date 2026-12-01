@@ -39,6 +39,7 @@ export function useWritingSuggestion(
   projectId: string,
   getFocus: () => SuggestionFocusTarget | null,
   enabled: boolean,
+  beforeApply?: () => Promise<void>,
 ) {
   const queryClient = useQueryClient()
   const proposalsQuery = useQuery({
@@ -97,9 +98,11 @@ export function useWritingSuggestion(
   }, [invalidate, projectId, queryClient])
 
   const applyComment = useCallback(async (proposal: agentApi.AgentChangeProposal) => {
+    // 采纳前先落盘本地草稿：否则旧缓冲会在采纳后覆盖服务端的新正文
+    if (beforeApply) await beforeApply()
     await agentApi.applyProposal(proposal.id)
     await refreshAfterDecision(proposal)
-  }, [refreshAfterDecision])
+  }, [beforeApply, refreshAfterDecision])
 
   const rejectComment = useCallback(async (
     proposal: agentApi.AgentChangeProposal, reasonCode?: string, note?: string,

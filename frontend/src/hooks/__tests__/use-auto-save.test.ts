@@ -155,6 +155,18 @@ describe('useAutoSave', () => {
     expect(result.current.getContent()).toBe('my local edit')
   })
 
+  it('accepts server content after a successful save so applied comments refresh the editor', async () => {
+    const mutation = createMockMutation()
+    const { result } = renderHook(() => useAutoSave(mutation))
+
+    result.current.setActiveFile('main.tex')
+    result.current.onChange('local draft')
+    await act(async () => { vi.advanceTimersByTime(1500) })
+
+    expect(result.current.applyServerContent('server content after apply')).toBe(true)
+    expect(result.current.getContent()).toBe('server content after apply')
+  })
+
   it('saveNow immediately saves and clears timer', async () => {
     const mutation = createMockMutation()
     const { result } = renderHook(() => useAutoSave(mutation))

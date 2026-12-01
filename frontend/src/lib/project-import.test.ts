@@ -151,17 +151,31 @@ describe('buildImportPlan', () => {
     ])
   })
 
-  it('skips files that collide with the project or with each other', async () => {
+  it('reports project collisions separately so the caller can ask about overwriting', async () => {
     const plan = await buildImportPlan(
       [dropped('main.tex'), dropped('body/ch1.tex'), dropped('body/ch1.tex')],
       new Set(['main.tex']),
     )
 
     expect(plan.entries.map((entry) => entry.path)).toEqual(['body/ch1.tex'])
+    expect(plan.conflicts.map((entry) => entry.path)).toEqual(['main.tex'])
     expect(plan.skipped).toEqual([
-      { path: 'main.tex', reason: '项目内已存在同名文件' },
       { path: 'body/ch1.tex', reason: '导入内容中路径重复' },
     ])
+  })
+
+  it('keeps one conflict per path and still reads its template content', async () => {
+    const zip = await makeZip('thesis.zip', {
+      'main.tex': '\\documentclass{book}\\begin{document}template\\end{document}',
+      'body/ch1.tex': 'chapter one',
+    })
+
+    const plan = await buildImportPlan([{ file: zip, path: 'thesis.zip' }], new Set(['main.tex']))
+
+    expect(plan.entries.map((entry) => entry.path)).toEqual(['body/ch1.tex'])
+    expect(plan.conflicts).toHaveLength(1)
+    expect(plan.conflicts[0].path).toBe('main.tex')
+    expect(plan.conflicts[0].content).toContain('template')
   })
 
   it('enforces per-file size limits', async () => {
