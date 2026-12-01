@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
@@ -246,8 +247,109 @@ func TestPurgeProjectRunsCleanupHook(t *testing.T) {
 	require.NoError(t, ts.DB.Delete(&p).Error)
 
 	var purged store.UUID
-	ts.ProjectService.OnPurge = func(_ context.Context, id store.UUID) { purged = id }
+	ts.ProjectService.OnPurge = func(_ context.Context, id store.UUID, _ []string) { purged = id }
 	resp := ts.Do(t, http.MethodDelete, "/api/v1/projects/trash/project/"+p.ID.String(), nil)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, p.ID, purged, "永久删除项目必须触发对象存储与派生索引清理")
+}
+
+func strPtr(s string) *string { return &s }
+func intPtr(i int) *int       { return &i }
+
+// countRows 统计某表满足条件的行数（含软删行）。
+func countRows[T any](t *testing.T, db *gorm.DB, query string, args ...any) int64 {
+	t.Helper()
+	var n int64
+	require.NoError(t, db.Unscoped().Model(new(T)).Where(query, args...).Count(&n).Error)
+	return n
+}
+
+// seedProjectSourceChain 造一条完整资料链：project_sources → source_versions
+// （含自引用 restored_from）→ source_extractions → source_segments，外加
+// documents / latex_files / agent_artifacts。返回项目与其主来源。
+func seedProjectSourceChain(t *testing.T, db *gorm.DB, ownerID store.UUID, name string) (store.Project, store.ProjectSource) {
+	t.Helper()
+	p := store.Project{Name: name, OwnerID: ownerID, Status: "active"}
+	require.NoError(t, db.Create(&p).Error)
+
+	src := store.ProjectSource{ProjectID: p.ID, Kind: "document", CurrentRevision: 2}
+	require.NoError(t, db.Create(&src).Error)
+
+	v1 := store.SourceVersion{SourceID: src.ID, Revision: 1, S3Key: "sources/original.pdf", ContentSHA256: "sha-v1", SizeBytes: 10}
+	require.NoError(t, db.Create(&v1).Error)
+	v2 := store.SourceVersion{SourceID: src.ID, Revision: 2, S3Key: "sources/original.pdf", ContentSHA256: "sha-v2", SizeBytes: 10, RestoredFromID: &v1.ID}
+	require.NoError(t, db.Create(&v2).Error)
+
+	extraction := store.SourceExtraction{SourceVersionID: v2.ID, ExtractorVersion: "v1", TextS3Key: strPtr("sources/original.pdf.txt")}
+	require.NoError(t, db.Create(&extraction).Error)
+	segment := store.SourceSegment{ExtractionID: extraction.ID, Ordinal: 0, StartByte: 0, EndByte: 10, LocatorKind: "page", PhysicalPage: intPtr(1)}
+	require.NoError(t, db.Create(&segment).Error)
+
+	require.NoError(t, db.Create(&store.Document{
+		Name: "original.pdf", Type: "application/pdf", S3Key: "documents/original.pdf",
+		ProjectID: p.ID, OwnerID: ownerID, SourceID: &src.ID,
+	}).Error)
+	require.NoError(t, db.Create(&store.LatexFile{ProjectID: p.ID, FilePath: "main.tex", S3Key: strPtr("latex/main.tex")}).Error)
+	require.NoError(t, db.Create(&store.AgentArtifact{
+		ProjectID: p.ID, Kind: "text", S3Key: "artifacts/report.txt", Mime: "text/plain",
+	}).Error)
+	return p, src
+}
+
+func TestPurgeProjectWithMaterialsRemovesWholeSourceChain(t *testing.T) {
+	ts := testutil.New(t)
+	p, src := seedProjectSourceChain(t, ts.DB, ts.UserID(), "含资料项目")
+	require.NoError(t, ts.DB.Delete(&p).Error)
+
+	var purgedID store.UUID
+	var purgedKeys []string
+	ts.ProjectService.OnPurge = func(_ context.Context, id store.UUID, keys []string) {
+		purgedID, purgedKeys = id, keys
+	}
+
+	resp := ts.Do(t, http.MethodDelete, "/api/v1/projects/trash/project/"+p.ID.String(), nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	assert.Equal(t, p.ID, purgedID)
+	assert.ElementsMatch(t, []string{
+		"documents/original.pdf",
+		"sources/original.pdf",
+		"sources/original.pdf.txt",
+		"latex/main.tex",
+		"artifacts/report.txt",
+	}, purgedKeys, "对象 key 必须去重，并覆盖资料原文件、抽取文本、稿件与产物")
+
+	assert.Zero(t, countRows[store.Document](t, ts.DB, "project_id = ?", p.ID))
+	assert.Zero(t, countRows[store.LatexFile](t, ts.DB, "project_id = ?", p.ID))
+	assert.Zero(t, countRows[store.ProjectSource](t, ts.DB, "project_id = ?", p.ID))
+	assert.Zero(t, countRows[store.SourceVersion](t, ts.DB, "source_id = ?", src.ID))
+	assert.Zero(t, countRows[store.SourceExtraction](t, ts.DB, "source_version_id IN (?)",
+		ts.DB.Model(&store.SourceVersion{}).Select("id").Where("source_id = ?", src.ID)))
+	assert.Zero(t, countRows[store.SourceSegment](t, ts.DB, "extraction_id IN (?)",
+		ts.DB.Model(&store.SourceExtraction{}).Select("id").Where("source_version_id IN (?)",
+			ts.DB.Model(&store.SourceVersion{}).Select("id").Where("source_id = ?", src.ID))))
+	assert.Zero(t, countRows[store.Project](t, ts.DB, "id = ?", p.ID))
+
+	// 已彻底删除的项目再次删除 → 404（只有零行才是「不在回收站」）。
+	resp = ts.Do(t, http.MethodDelete, "/api/v1/projects/trash/project/"+p.ID.String(), nil)
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+}
+
+func TestPurgeProjectDBErrorIsNot404(t *testing.T) {
+	ts := testutil.New(t)
+	p, _ := seedProjectSourceChain(t, ts.DB, ts.UserID(), "删除会失败的项目")
+	require.NoError(t, ts.DB.Delete(&p).Error)
+	// 注入等价的执行期故障：段表不存在 → 事务内 DELETE 失败。
+	require.NoError(t, ts.DB.Migrator().DropTable(&store.SourceSegment{}))
+
+	resp := ts.Do(t, http.MethodDelete, "/api/v1/projects/trash/project/"+p.ID.String(), nil)
+	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+	var envelope map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&envelope))
+	assert.Equal(t, "Project purge failed", envelope["info"], "执行错误必须显式报错，不能包装成「不在回收站」")
+
+	var remaining int64
+	require.NoError(t, ts.DB.Unscoped().Model(&store.Project{}).
+		Where("id = ? AND deleted_at IS NOT NULL", p.ID).Count(&remaining).Error)
+	assert.EqualValues(t, 1, remaining, "删除执行失败必须回滚，项目仍留在回收站")
 }
