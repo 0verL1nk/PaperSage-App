@@ -2,7 +2,7 @@
  * TrashPage tests
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
@@ -13,7 +13,9 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 
-// Mock the API hooks
+const { mutateAsync } = vi.hoisted(() => ({ mutateAsync: vi.fn() }))
+
+// Mock the API hooks（ConfirmDialog 用真实组件，验证失败态确实渲染在对话框内）
 vi.mock('@/services/projects-api', () => ({
   useTrash: vi.fn(),
   useRestoreProject: vi.fn(() => ({
@@ -21,7 +23,7 @@ vi.mock('@/services/projects-api', () => ({
     isPending: false,
   })),
   usePermanentDeleteProject: vi.fn(() => ({
-    mutateAsync: vi.fn(),
+    mutateAsync,
     isPending: false,
   })),
 }))
@@ -40,12 +42,13 @@ vi.mock('lucide-react', () => ({
   LoaderCircle: () => <span>LoaderCircle</span>,
 }))
 
-// Mock ConfirmDialog
-vi.mock('@/components/ui/confirm-dialog', () => ({
-  ConfirmDialog: () => null,
+// 真实 ConfirmDialog 依赖 useTranslation
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
 }))
 
 import { useTrash } from '@/services/projects-api'
+import { FrontendApiError } from '@/services/errors'
 import { TrashPage } from './TrashPage'
 
 // Test wrapper
@@ -61,67 +64,88 @@ function TestWrapper({ children }: { children: ReactNode }) {
   )
 }
 
+const deletedProject = {
+  type: 'project',
+  id: 'trash-1',
+  name: '含资料项目',
+  deleted_at: '2024-01-01T00:00:00Z',
+}
+
+function renderWithItems(items: unknown[]) {
+  vi.mocked(useTrash).mockReturnValue({
+    data: items,
+    isLoading: false,
+    error: null,
+  } as never)
+  return render(
+    <TestWrapper>
+      <TrashPage />
+    </TestWrapper>
+  )
+}
+
+async function openPurgeDialog() {
+  fireEvent.click(await screen.findByRole('button', { name: /彻底删除/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '永久删除' }))
+}
+
 describe('TrashPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mutateAsync.mockReset()
   })
 
   it('should render trash page', () => {
-    vi.mocked(useTrash).mockReturnValue({
-      data: [],
-      isLoading: false,
-      error: null,
-    } as never)
-
-    render(
-      <TestWrapper>
-        <TrashPage />
-      </TestWrapper>
-    )
-
+    renderWithItems([])
     expect(screen.getByText('回收站')).toBeInTheDocument()
   })
 
   it('should display deleted items when loaded', async () => {
-    vi.mocked(useTrash).mockReturnValue({
-      data: [
-        {
-          type: 'project',
-          id: 'trash-1',
-          name: 'Deleted Project 1',
-          deleted_at: '2024-01-01T00:00:00Z',
-        },
-      ],
-      isLoading: false,
-      error: null,
-    } as never)
-
-    render(
-      <TestWrapper>
-        <TrashPage />
-      </TestWrapper>
-    )
+    renderWithItems([deletedProject])
 
     await waitFor(() => {
-      expect(screen.getByText('Deleted Project 1')).toBeInTheDocument()
+      expect(screen.getByText('含资料项目')).toBeInTheDocument()
     })
   })
 
   it('should show empty state when no items', async () => {
-    vi.mocked(useTrash).mockReturnValue({
-      data: [],
-      isLoading: false,
-      error: null,
-    } as never)
-
-    render(
-      <TestWrapper>
-        <TrashPage />
-      </TestWrapper>
-    )
+    renderWithItems([])
 
     await waitFor(() => {
       expect(screen.getByText('回收站是空的')).toBeInTheDocument()
     })
+  })
+
+  it('shows the failure reason inside the dialog and stays open', async () => {
+    mutateAsync.mockRejectedValue(new FrontendApiError('永久删除失败，请稍后重试。', {
+      kind: 'backend',
+      code: 500,
+      info: 'Project purge failed',
+    }))
+    renderWithItems([deletedProject])
+
+    await openPurgeDialog()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('永久删除失败，请稍后重试。')
+    expect(screen.getByText(/确定要永久删除/)).toBeInTheDocument()
+
+    // 失败后仍可取消关闭，不是死路。
+    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }))
+    await waitFor(() => {
+      expect(screen.queryByText(/确定要永久删除/)).not.toBeInTheDocument()
+    })
+  })
+
+  it('closes the dialog after a successful permanent delete', async () => {
+    mutateAsync.mockResolvedValue({ id: 'trash-1' })
+    renderWithItems([deletedProject])
+
+    await openPurgeDialog()
+
+    await waitFor(() => {
+      expect(screen.queryByText(/确定要永久删除/)).not.toBeInTheDocument()
+    })
+    expect(mutateAsync).toHaveBeenCalledWith('trash-1')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
