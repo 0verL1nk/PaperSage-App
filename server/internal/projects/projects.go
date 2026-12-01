@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"log/slog"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -27,7 +28,8 @@ type Service struct {
 	DB       *gorm.DB
 	OnCreate TemplateCreator
 	// OnPurge 永久删除项目后清理对象存储与派生索引（装配层注入，失败只记日志）。
-	OnPurge func(ctx context.Context, projectID store.UUID)
+	// objectKeys 是事务提交前收集、去重后的对象存储 key。
+	OnPurge func(ctx context.Context, projectID store.UUID, objectKeys []string)
 }
 
 // NewService wires the projects domain.
@@ -397,7 +399,13 @@ func (s *Service) restoreProject(c *gin.Context) {
 	res := s.DB.WithContext(ctx).Model(&store.Project{}).
 		Unscoped().Where("id = ? AND owner_id = ? AND deleted_at IS NOT NULL", store.UUID{UUID: pid}, store.UUID{UUID: uid}).
 		Update("deleted_at", nil)
-	if res.Error != nil || res.RowsAffected == 0 {
+	if res.Error != nil {
+		slog.Error("projects: restore failed", "project", pid.String(), "err", res.Error)
+		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 500, Info: "Project restore failed"})
+		return
+	}
+	// 零行只表示项目不在回收站；执行错误已在上面按 500 返回，二者不可合并。
+	if res.RowsAffected == 0 {
 		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 404, Info: "Project not found in trash"})
 		return
 	}
@@ -412,17 +420,157 @@ func (s *Service) purgeProject(c *gin.Context) {
 		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
 		return
 	}
-	res := s.DB.WithContext(ctx).
-		Unscoped().Where("id = ? AND owner_id = ? AND deleted_at IS NOT NULL", store.UUID{UUID: pid}, store.UUID{UUID: uid}).
-		Delete(&store.Project{})
-	if res.Error != nil || res.RowsAffected == 0 {
+	projectID := store.UUID{UUID: pid}
+	objectKeys, err := s.deleteProjectRows(ctx, projectID, store.UUID{UUID: uid})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 404, Info: "Project not found in trash"})
 		return
 	}
+	if err != nil {
+		slog.Error("projects: purge failed", "project", pid.String(), "err", err)
+		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: 500, Info: "Project purge failed"})
+		return
+	}
+	// 提交后再清理对象存储与派生索引：数据已删，清理失败只记日志、不回滚。
 	if s.OnPurge != nil {
-		s.OnPurge(ctx, store.UUID{UUID: pid})
+		s.OnPurge(ctx, projectID, objectKeys)
 	}
 	_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(gin.H{"id": pid.String(), "permanently_deleted": true}, ""))
+}
+
+// deleteProjectRows 在单个事务里按外键依赖顺序硬删项目及其资料链，返回待清理的
+// 对象存储 key（去重，含软删行）。资料链（project_sources → source_versions →
+// source_extractions → source_segments，以及 documents/latex_files 指向
+// project_sources 的复合外键）均为 ON DELETE RESTRICT，必须先显式删除；其余
+// 项目子表由 projects 的 CASCADE / SET NULL 在最后一步兜底。
+//
+// shortcut: 同步事务按当前单项目资料量级（数十份）设计；若实测主操作明显超 3 秒，
+// 再评估改为异步可恢复删除。
+func (s *Service) deleteProjectRows(ctx context.Context, projectID, ownerID store.UUID) ([]string, error) {
+	keys := make([]string, 0, 8)
+	seen := make(map[string]struct{})
+	addKey := func(key string) {
+		if key == "" {
+			return
+		}
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		keys = append(keys, key)
+	}
+
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var p store.Project
+		if err := tx.Unscoped().
+			Where("id = ? AND owner_id = ? AND deleted_at IS NOT NULL", projectID, ownerID).
+			First(&p).Error; err != nil {
+			return err
+		}
+
+		// 先收集对象 key：子行删除后这些字段就查不到了。
+		var docs []store.Document
+		if err := tx.Unscoped().Where("project_id = ?", projectID).Find(&docs).Error; err != nil {
+			return err
+		}
+		for _, d := range docs {
+			addKey(d.S3Key)
+		}
+		var files []store.LatexFile
+		if err := tx.Unscoped().Where("project_id = ?", projectID).Find(&files).Error; err != nil {
+			return err
+		}
+		for _, f := range files {
+			if f.S3Key != nil {
+				addKey(*f.S3Key)
+			}
+		}
+		var sources []store.ProjectSource
+		if err := tx.Where("project_id = ?", projectID).Find(&sources).Error; err != nil {
+			return err
+		}
+		sourceIDs := make([]store.UUID, 0, len(sources))
+		for _, src := range sources {
+			sourceIDs = append(sourceIDs, src.ID)
+		}
+		var versions []store.SourceVersion
+		if len(sourceIDs) > 0 {
+			if err := tx.Where("source_id IN ?", sourceIDs).Find(&versions).Error; err != nil {
+				return err
+			}
+		}
+		versionIDs := make([]store.UUID, 0, len(versions))
+		for _, v := range versions {
+			versionIDs = append(versionIDs, v.ID)
+			addKey(v.S3Key)
+		}
+		var extractions []store.SourceExtraction
+		if len(versionIDs) > 0 {
+			if err := tx.Where("source_version_id IN ?", versionIDs).Find(&extractions).Error; err != nil {
+				return err
+			}
+		}
+		extractionIDs := make([]store.UUID, 0, len(extractions))
+		for _, e := range extractions {
+			extractionIDs = append(extractionIDs, e.ID)
+			if e.TextS3Key != nil {
+				addKey(*e.TextS3Key)
+			}
+		}
+		var artifacts []store.AgentArtifact
+		if err := tx.Where("project_id = ?", projectID).Find(&artifacts).Error; err != nil {
+			return err
+		}
+		for _, a := range artifacts {
+			addKey(a.S3Key)
+		}
+
+		// 按外键依赖顺序删除：自引用 → 段 → 抽取 → 文档/稿件 → 版本 → 来源 → 项目。
+		if len(sourceIDs) > 0 {
+			if err := tx.Model(&store.SourceVersion{}).Where("source_id IN ?", sourceIDs).
+				Update("restored_from_id", nil).Error; err != nil {
+				return err
+			}
+		}
+		if len(extractionIDs) > 0 {
+			if err := tx.Where("extraction_id IN ?", extractionIDs).Delete(&store.SourceSegment{}).Error; err != nil {
+				return err
+			}
+		}
+		if len(versionIDs) > 0 {
+			if err := tx.Where("source_version_id IN ?", versionIDs).Delete(&store.SourceExtraction{}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Unscoped().Where("project_id = ?", projectID).Delete(&store.Document{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Unscoped().Where("project_id = ?", projectID).Delete(&store.LatexFile{}).Error; err != nil {
+			return err
+		}
+		if len(sourceIDs) > 0 {
+			if err := tx.Where("source_id IN ?", sourceIDs).Delete(&store.SourceVersion{}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Where("project_id = ?", projectID).Delete(&store.ProjectSource{}).Error; err != nil {
+			return err
+		}
+		res := tx.Unscoped().
+			Where("id = ? AND owner_id = ? AND deleted_at IS NOT NULL", projectID, ownerID).
+			Delete(&store.Project{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return keys, nil
 }
 
 func (s *Service) getProject(c *gin.Context) {

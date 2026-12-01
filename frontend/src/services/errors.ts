@@ -65,6 +65,8 @@ const INFO_ZH: Record<string, string> = {
   'Admin access required': '需要管理员权限',
   'Project not found': '项目不存在或已被删除',
   'Project not found in trash': '回收站中没有该项目',
+  'Project purge failed': '永久删除失败，请稍后重试。',
+  'Project restore failed': '恢复失败，请稍后重试。',
   'Folder not found': '文件夹不存在或已被删除',
   'Parent folder not found': '目标父文件夹不存在',
   'Target folder not found': '目标文件夹不存在',

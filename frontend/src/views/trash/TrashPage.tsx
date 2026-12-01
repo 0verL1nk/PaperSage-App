@@ -7,12 +7,14 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState, ErrorState, LoadingState, PageContainer, PageHeader } from '@/components/shared'
 import { useTrash, useRestoreProject, usePermanentDeleteProject } from '@/services/projects-api'
 import type { TrashItem } from '@/services/projects-api'
+import { friendlyErrorMessage } from '@/services/errors'
 
 export function TrashPage() {
   const { data: items = [], isLoading, error } = useTrash()
   const restoreProject = useRestoreProject()
   const permanentDelete = usePermanentDeleteProject()
   const [deleteTarget, setDeleteTarget] = useState<TrashItem | null>(null)
+  const [purgeError, setPurgeError] = useState<string | null>(null)
 
   const handleRestore = async (item: TrashItem) => {
     if (item.type === 'project') {
@@ -21,8 +23,14 @@ export function TrashPage() {
   }
 
   const handlePermanentDelete = async () => {
-    if (deleteTarget?.type === 'project') {
+    if (deleteTarget?.type !== 'project') return
+    setPurgeError(null)
+    try {
       await permanentDelete.mutateAsync(deleteTarget.id)
+    } catch (error) {
+      // 失败时把原因留在对话框内并保持打开（由 ConfirmDialog 捕获，允许重试或取消）。
+      setPurgeError(friendlyErrorMessage(error))
+      throw error
     }
     setDeleteTarget(null)
   }
@@ -102,7 +110,10 @@ export function TrashPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => setDeleteTarget(item)}
+                  onClick={() => {
+                    setPurgeError(null)
+                    setDeleteTarget(item)
+                  }}
                   disabled={permanentDelete.isPending}
                   className="min-h-11 text-muted-foreground hover:text-destructive"
                 >
@@ -117,7 +128,11 @@ export function TrashPage() {
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        onOpenChange={(open) => {
+          if (open) return
+          setDeleteTarget(null)
+          setPurgeError(null)
+        }}
         title="永久删除"
         description={
           deleteTarget
@@ -128,6 +143,7 @@ export function TrashPage() {
         variant="destructive"
         onConfirm={handlePermanentDelete}
         isPending={permanentDelete.isPending}
+        errorMessage={purgeError}
       />
     </PageContainer>
   )
