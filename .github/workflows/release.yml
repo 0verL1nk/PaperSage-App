@@ -300,7 +300,9 @@ jobs:
   deploy:
     needs: [validate, release]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 跨境晚高峰上传明显变慢，10 分钟会在传输途中被取消（v0.10.4/0.10.5/0.11.0 均复现）。
+    # 20 分钟覆盖「慢速但成功」与下面 3 次退避重试，同时仍是有限预算。
+    timeout-minutes: 20
     environment: production-server
     concurrency:
       group: papersage-production-server
@@ -340,10 +342,52 @@ jobs:
           printf '%s\n' "$SERVER_SSH_KEY" > "$key"
           printf '%s\n' "$SERVER_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$key" "$HOME/.ssh/known_hosts"
-          options=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15)
+          # 跨境链路会在晚高峰静默断连：保活探测让假死连接尽快失败并交给重试，而不是干等。
+          options=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
+          # rsync 的 -e 只接受一整条命令串，所以单独拼一份带同样保活参数的 SSH 前缀。
+          rsync_ssh="ssh -i $(printf '%q' "$key") -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=6"
           remote="$SERVER_USER@$SERVER_HOST"
-          scp -C "${options[@]}" "bundle/papersage_${RELEASE_TAG#v}_linux_amd64.tar.gz" \
-            "$remote:/var/lib/papersage-deploy/uploads/$RELEASE_TAG-$RELEASE_COMMIT.tar.gz"
+          source_file="bundle/papersage_${RELEASE_TAG#v}_linux_amd64.tar.gz"
+          destination="/var/lib/papersage-deploy/uploads/$RELEASE_TAG-$RELEASE_COMMIT.tar.gz"
+
+          transfer() {
+            if [ "$transfer_mode" = rsync ]; then
+              # --partial 保留已传分片，重试时从断点续传，不再从零开始。
+              rsync -avz --partial --timeout=120 -e "$rsync_ssh" "$source_file" "$remote:$destination"
+            else
+              scp -C "${options[@]}" "$source_file" "$remote:$destination"
+            fi
+          }
+
+          # 先探测远端能力：装了 rsync 走断点续传，没装退回 scp（只能整包重传）。
+          # 探测失败不单独判死：主机暂时不可达时交给 scp 暴露真实错误并进入重试。
+          probe_status=0
+          ssh "${options[@]}" "$remote" 'command -v rsync >/dev/null 2>&1' || probe_status=$?
+          if [ "$probe_status" -eq 0 ]; then
+            transfer_mode=rsync
+          else
+            transfer_mode=scp
+            echo "remote rsync probe failed (ssh exit $probe_status); using scp without resume"
+          fi
+
+          # 首次 + 最多 3 次指数退避重试（15s/30s/60s）。
+          max_retries=3
+          for ((attempt = 1; attempt <= max_retries + 1; attempt++)); do
+            started=$SECONDS
+            if transfer; then
+              echo "transfer succeeded on attempt $attempt after $((SECONDS - started))s ($transfer_mode)"
+              break
+            fi
+            if [ "$attempt" -gt "$max_retries" ]; then
+              echo "::error::transfer failed after $((max_retries + 1)) attempts; check connectivity and remote disk space"
+              exit 1
+            fi
+            backoff=$((15 * 2 ** (attempt - 1)))
+            echo "transfer attempt $attempt failed after $((SECONDS - started))s; retrying in ${backoff}s"
+            sleep "$backoff"
+          done
+
           # shellcheck disable=SC2029 # 变量按设计在客户端展开，取值已在上方校验
           ssh "${options[@]}" "$remote" \
             "sudo -n /usr/local/sbin/papersage-release activate '$RELEASE_TAG' '$RELEASE_COMMIT' '$ARCHIVE_CHECKSUM'"
