@@ -34,7 +34,16 @@ test.describe('Compile error navigation', () => {
       '--- BibTeX main ---',
       "I couldn't open database file missing.bib",
     ].join('\n')
-    await stubCompiler(page, `export async function compileLatexInBrowser() { throw new Error(${JSON.stringify(log)}) }`)
+    // 桩模块保持静态源码：编译日志通过 init script 注入，避免把动态内容拼进
+    // 可执行代码（CodeQL js/bad-code-sanitization）。
+    await page.addInitScript((compileLog: string) => {
+      ;(globalThis as unknown as { __PAPERSAGE_E2E_COMPILE_LOG__?: string }).__PAPERSAGE_E2E_COMPILE_LOG__ = compileLog
+    }, log)
+    await stubCompiler(page, `
+      export async function compileLatexInBrowser() {
+        throw new Error(globalThis.__PAPERSAGE_E2E_COMPILE_LOG__)
+      }
+    `)
 
     await page.route(BROWSER_JOB_URL, async (route) => {
       await route.fulfill({
