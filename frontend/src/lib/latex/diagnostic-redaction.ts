@@ -7,7 +7,7 @@
  */
 
 const MAX_LOG_EXCERPT_BYTES = 32 * 1024
-const MAX_MESSAGE_CHARS = 500
+export const MAX_DIAGNOSTIC_MESSAGE_CHARS = 500
 
 // eslint-disable-next-line no-control-regex -- 这些控制字符正是要剥离的目标
 const ANSI_CSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g
@@ -69,5 +69,5 @@ export function redactDiagnosticMessage(kind: string, message: string): string {
     const bang = message.split(/\r?\n/).map((line) => line.trim()).find((line) => line.startsWith('!'))
     if (bang) text = bang
   }
-  return Array.from(text.trim()).slice(0, MAX_MESSAGE_CHARS).join('')
+  return Array.from(text.trim()).slice(0, MAX_DIAGNOSTIC_MESSAGE_CHARS).join('')
 }

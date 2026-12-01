@@ -38,10 +38,11 @@ export function createBackendEnvelopeError(payload: {
   code: number
   info?: string
   details?: unknown
-}) {
+}, status?: number) {
   return new FrontendApiError(translateBackendInfo(payload.info) || '请求失败，请稍后重试。', {
     kind: 'backend',
     code: payload.code,
+    status,
     info: payload.info,
     details: payload.details,
   })

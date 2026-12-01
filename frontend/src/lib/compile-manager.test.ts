@@ -30,6 +30,7 @@ vi.mock('@/services/latex-api', () => ({
 }))
 
 import { cancelProjectCompile, retryBrowserUpload, startCompile, type StartCompileOptions } from './compile-manager'
+import { FrontendApiError } from '@/services/errors'
 import { useCompileStore } from '@/store/compile-store'
 
 const pdf = new Uint8Array([37, 80, 68, 70])
@@ -316,6 +317,85 @@ describe('compile manager', () => {
     expect(payload.project_id).toBeUndefined()
     expect(payload.compile_job_id).toBeUndefined()
     expect(payload.failure_kind).toBe('resource')
+  })
+
+  it('does not report an auxiliary-file 404 as a resource failure (HELE-63)', async () => {
+    mocks.compileLatexInBrowser.mockImplementation(async (_files: unknown, _root: string, _compiler: string, opts: {
+      onProgress: (progress: Record<string, unknown>) => void
+    }) => {
+      opts.onProgress({
+        stage: 'resource',
+        message: '资源不存在：main.aux',
+        resource: { kind: 'package', name: 'main.aux', state: 'missing', status: 404 },
+      })
+      throw new Error('! Undefined control sequence.\nl.12 \\undefinedcommandxyz')
+    })
+
+    await started()
+
+    await vi.waitFor(() => expect(mocks.reportCompileDiagnostic).toHaveBeenCalledTimes(1))
+    const payload = mocks.reportCompileDiagnostic.mock.calls[0][0]
+    expect(payload.failure_kind).toBe('latex')
+    expect(payload.failed_resources).toEqual([])
+  })
+
+  it('keeps a failed resource out of the report when it is an auxiliary file', async () => {
+    mocks.compileLatexInBrowser.mockImplementation(async (_files: unknown, _root: string, _compiler: string, opts: {
+      onProgress: (progress: Record<string, unknown>) => void
+    }) => {
+      opts.onProgress({
+        stage: 'resource',
+        message: '资源加载失败：main.aux（HTTP 503）',
+        resource: { kind: 'package', name: 'main.aux', state: 'failed', status: 503 },
+      })
+      throw new Error('! Emergency stop.')
+    })
+
+    await started()
+
+    await vi.waitFor(() => expect(mocks.reportCompileDiagnostic).toHaveBeenCalledTimes(1))
+    const payload = mocks.reportCompileDiagnostic.mock.calls[0][0]
+    expect(payload.failure_kind).toBe('latex')
+    expect(payload.failed_resources).toEqual([])
+  })
+
+  it('keeps the real HTTP status and backend reason in the diagnostic', async () => {
+    mocks.createBrowserCompileJob.mockRejectedValueOnce(
+      new FrontendApiError('请求失败，请稍后重试。', {
+        kind: 'backend',
+        code: 500,
+        status: 200,
+        info: 'upstream unavailable',
+      }),
+    )
+
+    await started()
+
+    await vi.waitFor(() => expect(mocks.reportCompileDiagnostic).toHaveBeenCalledTimes(1))
+    const payload = mocks.reportCompileDiagnostic.mock.calls[0][0]
+    expect(payload.failure_stage).toBe('job_create')
+    expect(payload.failure_kind).toBe('service')
+    expect(payload.http_status).toBe(200)
+    expect(payload.error_message).toContain('upstream unavailable')
+    expect(payload.error_message).toContain('500')
+  })
+
+  it('preserves the original HTTP status when prepare wraps the failing sub-step', async () => {
+    const apiError = new FrontendApiError('服务开小差了，请稍后重试。', { kind: 'http', status: 502 })
+
+    await started({
+      prepare: vi.fn(async () => {
+        throw new Error('准备编译时读取文件 chapters/ch1.tex 失败：服务开小差了，请稍后重试。', { cause: apiError })
+      }),
+    })
+
+    await vi.waitFor(() => expect(mocks.reportCompileDiagnostic).toHaveBeenCalledTimes(1))
+    const payload = mocks.reportCompileDiagnostic.mock.calls[0][0]
+    expect(payload.failure_stage).toBe('prepare')
+    expect(payload.failure_kind).toBe('service')
+    expect(payload.http_status).toBe(502)
+    expect(payload.error_message).toContain('chapters/ch1.tex')
+    expect(payload.error_message).toContain('502')
   })
 
   it('guards tab close only while work is unfinished', async () => {

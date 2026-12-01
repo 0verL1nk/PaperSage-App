@@ -7,9 +7,19 @@ const SERVICE_RE = /HTTP\s*503|status(?:\s+code)?\s*503|503\s+Service|ECONNREFUS
 const LATEX_RE = /^\s*!|LaTeX Error|Undefined control sequence|Emergency stop|Fatal error|Runaway argument|File `[^']+' not found|LaTeX 引擎没有生成输出文件|Extra \}/im
 
 /**
+ * TeX 每一遍编译都会探测项目内的辅助文件（首遍 main.aux 必然 404），
+ * 这类探测是正常流程，不能当成编译资源缺失（HELE-63）。
+ */
+const AUXILIARY_FILE_RE = /\.(?:aux|toc|lof|lot|bbl|blg|out|nav|snm|vrb|fls|fdb_latexmk|xdv|idx|ind|ilg|bcf|synctex(?:\.gz)?)$/i
+
+export function isLatexAuxiliaryFile(name: string): boolean {
+  return AUXILIARY_FILE_RE.test(name)
+}
+
+/**
  * 把浏览器编译的原始报错归成可读原因。
- * `hasMissingResource` 来自编译过程中上报的资源事件：404 资源在引擎内部
- * 只标记 missing，不一定出现在最终异常文本里。
+ * `hasMissingResource` 来自编译过程中上报的资源事件：只有真正的加载失败
+ * （5xx/网络/完整性校验）才应为 true；404 探测在引擎内部只标记 missing。
  */
 export function classifyCompileFailure(
   raw: string | null | undefined,
@@ -19,10 +29,13 @@ export function classifyCompileFailure(
   const error = raw ?? ''
   // 资源/超时/服务判断只看抛出的错误：日志里出现 "catalog"、"timeout" 这类词
   // 往往只是宏包名或源码内容，不能据此把真实 LaTeX 错误归错类。
-  if (hasMissingResource || RESOURCE_RE.test(error)) return 'resource'
+  if (RESOURCE_RE.test(error)) return 'resource'
   if (TIMEOUT_RE.test(error)) return 'timeout'
   if (SERVICE_RE.test(error)) return 'service'
+  // 日志里已有真实 LaTeX 错误时优先按编译错误展示：可选文件 404 探测
+  // 不能盖过 \undefinedcommandxyz 这类用户能自己修的错误（HELE-63）。
   if (LATEX_RE.test(error) || LATEX_RE.test(logs ?? '')) return 'latex'
+  if (hasMissingResource) return 'resource'
   return 'unknown'
 }
 

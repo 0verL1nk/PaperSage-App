@@ -51,7 +51,10 @@ export interface SkippedImportFile {
 }
 
 export interface ImportPlan {
+  /** New files to create. */
   entries: ImportEntry[]
+  /** Files whose path already exists in the project; the caller asks overwrite or skip. */
+  conflicts: ImportEntry[]
   skipped: SkippedImportFile[]
 }
 
@@ -184,7 +187,7 @@ export async function buildImportPlan(
   existingPaths: ReadonlySet<string>,
   limits: ImportLimits = DEFAULT_IMPORT_LIMITS,
 ): Promise<ImportPlan> {
-  const plan: ImportPlan = { entries: [], skipped: [] }
+  const plan: ImportPlan = { entries: [], conflicts: [], skipped: [] }
   const seen = new Set<string>()
   let totalBytes = 0
 
@@ -194,7 +197,8 @@ export async function buildImportPlan(
       return
     }
     if (existingPaths.has(entry.path)) {
-      plan.skipped.push({ path: entry.path, reason: '项目内已存在同名文件' })
+      seen.add(entry.path)
+      plan.conflicts.push(entry)
       return
     }
     if (plan.entries.length >= limits.maxFiles) {
