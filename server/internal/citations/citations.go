@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -32,7 +33,7 @@ const (
 
 var (
 	errCitationNotFound    = &httpapi.APIError{Code: http.StatusNotFound, Info: "Citation not found"}
-	errMetadataUnavailable = &httpapi.APIError{Code: http.StatusBadGateway, Info: "Citation metadata unavailable"}
+	errMetadataUnavailable = &httpapi.APIError{Code: http.StatusFailedDependency, Info: "Citation metadata unavailable"}
 	errTooManyLookups      = &httpapi.APIError{Code: http.StatusTooManyRequests, Info: "Too many citation lookups"}
 )
 
@@ -40,6 +41,7 @@ var (
 type Service struct {
 	crossrefBase string
 	arxivBase    string
+	arxivAbsBase string
 	contactEmail string
 	perMinute    int
 	client       *http.Client
@@ -76,6 +78,7 @@ func NewService(cfg *config.Settings) *Service {
 	return &Service{
 		crossrefBase:  strings.TrimRight(cfg.CrossrefAPIBase, "/"),
 		arxivBase:     strings.TrimRight(cfg.ArxivAPIBase, "/"),
+		arxivAbsBase:  strings.TrimRight(cfg.ArxivAbsBase, "/"),
 		contactEmail:  strings.TrimSpace(cfg.CitationContactEmail),
 		perMinute:     perMinute,
 		client:        newMetadataClient(cfg.CitationAllowPrivateMetadata, timeout),
@@ -190,6 +193,8 @@ func (s *Service) fetch(ctx context.Context, rawURL string, header http.Header) 
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
+		// 只记录主机与错误类型，便于定位出站故障；不记录用户输入。
+		slog.Warn("citations: upstream request failed", "host", req.URL.Host, "err", err)
 		return nil, errMetadataUnavailable
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -200,6 +205,7 @@ func (s *Service) fetch(ctx context.Context, rawURL string, header http.Header) 
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, errTooManyLookups
 	case resp.StatusCode < 200 || resp.StatusCode >= 300:
+		slog.Warn("citations: upstream returned non-2xx", "host", req.URL.Host, "status", resp.StatusCode)
 		return nil, errMetadataUnavailable
 	}
 	if resp.ContentLength > maxMetadataBytes {
