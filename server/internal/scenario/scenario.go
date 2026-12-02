@@ -148,7 +148,7 @@ func sectionFile(title, body string) string {
 var undergraduateTemplate = []TemplateFile{
 	{Path: "main.tex", Content: undergraduateMain},
 	{Path: "front/abstract.tex", Content: abstractFile},
-	{Path: "sections/01-introduction.tex", Content: sectionFile("绪论", "请在此撰写「绪论」的内容，完成后删除本提示。\n\n\\subsection{研究背景与意义}\n\n\\subsection{国内外研究现状}\n\n\\subsection{研究内容与论文结构}")},
+	{Path: "sections/01-introduction.tex", Content: sectionFile("绪论", "请在此撰写「绪论」的内容，完成后删除本提示。\n\n本节示例引用：\\cite{example2026}（请替换为真实文献）。\n\n\\subsection{研究背景与意义}\n\n\\subsection{国内外研究现状}\n\n\\subsection{研究内容与论文结构}")},
 	{Path: "sections/02-related-work.tex", Content: sectionFile("相关技术与理论基础", "请在此撰写「相关技术与理论基础」的内容，完成后删除本提示。")},
 	{Path: "sections/03-design.tex", Content: sectionFile("系统需求与总体设计", "请在此撰写「系统需求与总体设计」的内容，完成后删除本提示。")},
 	{Path: "sections/04-implementation.tex", Content: sectionFile("系统实现", "请在此撰写「系统实现」的内容，完成后删除本提示。")},
@@ -161,7 +161,7 @@ var undergraduateTemplate = []TemplateFile{
 var introPaperTemplate = []TemplateFile{
 	{Path: "main.tex", Content: introPaperMain},
 	{Path: "front/abstract.tex", Content: abstractFile},
-	{Path: "sections/01-introduction.tex", Content: sectionFile("引言", "请在此撰写「引言」的内容，完成后删除本提示。")},
+	{Path: "sections/01-introduction.tex", Content: sectionFile("引言", "请在此撰写「引言」的内容，完成后删除本提示。\n\n本节示例引用：\\cite{example2026}（请替换为真实文献）。")},
 	{Path: "sections/02-method.tex", Content: sectionFile("方法", "请在此撰写「方法」的内容，完成后删除本提示。")},
 	{Path: "sections/03-results-discussion.tex", Content: sectionFile("结果与讨论", "请在此撰写「结果与讨论」的内容，完成后删除本提示。")},
 	{Path: "sections/04-conclusion.tex", Content: sectionFile("结论", "请在此撰写「结论」的内容，完成后删除本提示。")},

@@ -76,7 +76,7 @@ function IssueRow({ issue, onSelectIssue, action }: {
         {!isNavigable(issue) && (
           <span className="mt-1 block text-[10px] text-muted-foreground">
             {issue.source === 'bibtex'
-              ? 'BibTeX 日志只给出辅助文件位置，无法在稿件中跳转'
+              ? '参考文献处理失败（常见于正文还没有引用文献）。补上 \\cite 引用或检查文献库后重新编译。'
               : '日志未给出可定位的文件与行号，无法跳转'}
           </span>
         )}
@@ -84,20 +84,24 @@ function IssueRow({ issue, onSelectIssue, action }: {
     </>
   )
   return (
-    <li className="flex items-start gap-2 rounded-lg border border-border/40 bg-background/60 p-2">
+    <li className={cn(
+      'grid items-start gap-2 rounded-lg border border-border/40 bg-background/60 p-2',
+      // 网格的 minmax(0,1fr) 让文字列可收缩，操作按钮独占一列，窄预览列不会被挤出可视区。
+      action ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-1',
+    )}>
       {isNavigable(issue) ? (
         <button
           type="button"
           onClick={() => onSelectIssue(issue)}
           title="跳转到报错位置"
-          className="flex min-h-11 flex-1 items-start gap-2 rounded-md px-1 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-h-[44px] min-w-0 items-start gap-2 rounded-md px-1 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {body}
         </button>
       ) : (
-        <div className="flex min-h-11 flex-1 items-start gap-2 px-1">{body}</div>
+        <div className="flex min-h-[44px] min-w-0 items-start gap-2 px-1">{body}</div>
       )}
-      {action}
+      {action && <div className="shrink-0">{action}</div>}
     </li>
   )
 }
@@ -111,7 +115,7 @@ export function CompileWarningSummary({ issues, onSelectIssue }: {
   if (warnings.length === 0) return null
   return (
     <details className="mx-auto max-w-2xl rounded-lg border border-warning/25 bg-background/95 p-3 text-sm shadow-sm backdrop-blur">
-      <summary className="flex min-h-11 cursor-pointer select-none items-center gap-2 font-medium">
+      <summary className="flex min-h-[44px] cursor-pointer select-none items-center gap-2 font-medium">
         <AlertTriangle size={15} className="shrink-0 text-warning" />
         本次编译有 {warnings.length} 条警告
       </summary>
@@ -215,7 +219,7 @@ export function CompileFailurePanel({
         </div>
         <button
           type="button"
-          className={cn('inline-flex items-center gap-1 rounded text-[10px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground', isMobile ? 'min-h-11 px-3' : 'px-2 py-1')}
+          className={cn('inline-flex items-center gap-1 rounded text-[10px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground', isMobile ? 'min-h-[44px] px-3' : 'px-2 py-1')}
           onClick={() => {
             void navigator.clipboard.writeText(rawLog)
             toast.success('已复制到剪贴板')
@@ -243,8 +247,8 @@ export function CompileFailurePanel({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className={cn('shrink-0 gap-1', isMobile ? 'h-11' : 'h-7 px-2 text-[11px]')}
-                      disabled={!canDiagnose || deciding}
+                      className={cn('whitespace-nowrap gap-1', isMobile ? 'h-[44px]' : 'h-7 px-2 text-[11px]')}
+                      disabled={!canDiagnose || deciding || diagnosis.status === 'loading'}
                       title={isGuest ? '登录后可使用 AI 诊断' : undefined}
                       onClick={() => void runDiagnosis(issue, key)}
                     >
@@ -263,9 +267,11 @@ export function CompileFailurePanel({
       {warnings.length > 0 && (
         <p className="mt-2 text-[11px] text-muted-foreground">另有 {warnings.length} 条警告，见预览顶部的警告摘要。</p>
       )}
-      {issues.length === 0 && failureKind === 'latex' && (
+      {issues.length === 0 && (failureKind === 'latex' || failureKind === 'bibtex') && (
         <p className="mt-3 rounded-lg border border-border/40 bg-background/60 p-2 text-xs text-muted-foreground">
-          未能从日志中解析出具体的文件与行号。可在下方原始日志中搜索以「!」开头的行定位问题。
+          {failureKind === 'bibtex'
+            ? '没有从日志中解析出具体位置。请先确认正文已有 \\cite 引用、参考文献文件存在，再重新编译。'
+            : '未能从日志中解析出具体的文件与行号。可在下方原始日志中搜索以「!」开头的行定位问题。'}
         </p>
       )}
       {isGuest && errors.length > 0 && (
@@ -315,11 +321,11 @@ export function CompileFailurePanel({
                     <p role="status" className="text-xs text-muted-foreground">已忽略本次修复建议，稿件未被修改。</p>
                   ) : (
                     <div className="flex flex-wrap gap-2 pt-1">
-                      <Button type="button" size="sm" className={cn('gap-1', isMobile ? 'h-11' : 'h-8')} disabled={deciding} onClick={() => void decide(true)}>
+                      <Button type="button" size="sm" className={cn('gap-1', isMobile ? 'h-[44px]' : 'h-8')} disabled={deciding} onClick={() => void decide(true)}>
                         {deciding && <Loader2 size={12} className="animate-spin" />}
                         应用修复
                       </Button>
-                      <Button type="button" variant="outline" size="sm" className={cn(isMobile ? 'h-11' : 'h-8')} disabled={deciding} onClick={() => void decide(false)}>
+                      <Button type="button" variant="outline" size="sm" className={cn(isMobile ? 'h-[44px]' : 'h-8')} disabled={deciding} onClick={() => void decide(false)}>
                         忽略
                       </Button>
                     </div>
@@ -346,12 +352,12 @@ export function CompileFailurePanel({
       )}
       {diagnosticStatus === 'failed' && (
         <p className="mt-2 text-[10px] text-muted-foreground">
-          诊断信息上报失败，不影响本次编译；可复制日志反馈给管理员。
+          本次错误未能自动反馈给管理员，不影响编译；如需帮助可复制日志。
         </p>
       )}
 
       <details className="mt-3">
-        <summary className={cn('w-fit cursor-pointer select-none text-[10px] text-muted-foreground transition-colors hover:text-foreground', isMobile && 'inline-flex min-h-11 items-center')}>
+        <summary className={cn('w-fit cursor-pointer select-none text-[10px] text-muted-foreground transition-colors hover:text-foreground', isMobile && 'inline-flex min-h-[44px] items-center')}>
           查看原始日志
         </summary>
         <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/30 p-3 font-mono text-[10px] leading-relaxed text-muted-foreground/70">
@@ -363,7 +369,7 @@ export function CompileFailurePanel({
           variant="outline"
           size="sm"
           data-testid="reinit-latex-resources"
-          className={cn('mt-3 gap-2', isMobile ? 'h-11' : 'h-8')}
+          className={cn('mt-3 gap-2', isMobile ? 'h-[44px]' : 'h-8')}
           onClick={onReinitResources}
           disabled={isCompiling}
         >
@@ -375,7 +381,7 @@ export function CompileFailurePanel({
           variant="outline"
           size="sm"
           data-testid="retry-browser-compile"
-          className={cn('mt-3 gap-2', isMobile ? 'h-11' : 'h-8')}
+          className={cn('mt-3 gap-2', isMobile ? 'h-[44px]' : 'h-8')}
           onClick={onRetryCompile}
           disabled={isCompiling}
         >

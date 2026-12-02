@@ -402,6 +402,14 @@ function bibliographyDirectiveSignature(auxiliaries: AuxiliaryFile[]): string {
   }).join('\n\0\n')
 }
 
+/**
+ * BibTeX 在文档没有任何 \citation 时不会生成 .bbl，这是正常结果而不是编译失败。
+ * 只认日志里的明确结论；其他缺 .bbl 的原因（文献库损坏等）仍然报错。
+ */
+export function isBibtexNoCitationLog(log: string | null | undefined): boolean {
+  return /I found no \\citation commands/i.test(log ?? '')
+}
+
 function bibtexJobs(auxiliaries: AuxiliaryFile[]): AuxiliaryFile[] {
   return auxiliaries.filter(({ content }) =>
     uncommentedAuxiliaryLines(content).some((line) => /^\\bibdata\s*\{/.test(line)),
@@ -659,6 +667,11 @@ export async function compileLatexInBrowser(
           if (bibliography.log) logs.push(`--- BibTeX ${jobName} ---\n${bibliography.log}`)
           const bbl = await bibtex.readFile(`${jobName}.bbl`, signal)
           if (typeof bbl.data !== 'string') {
+            if (isBibtexNoCitationLog(bibliography.log)) {
+              // 正文还没有任何 \cite：跳过参考文献生成，保留已生成的 PDF 继续编译。
+              onProgress({ stage: 'engine', message: '正文还没有引用文献，已跳过参考文献生成' })
+              continue
+            }
             throw new Error(`BibTeX 没有生成 ${jobName}.bbl${bibliography.log ? `\n\nBibTeX 日志：\n${bibliography.log}` : ''}`)
           }
           engine.writeFile(`${jobName}.bbl`, bbl.data)

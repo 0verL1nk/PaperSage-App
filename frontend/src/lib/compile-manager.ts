@@ -199,6 +199,9 @@ async function reportFailureDiagnostic(context: DiagnosticContext): Promise<void
   const hasBlockingResourceFailure = resources.some((resource) => resource.state === 'failed')
   let failureKind = classifyCompileFailure(context.message, context.message, hasBlockingResourceFailure)
   if (failureKind === 'unknown' && isServerFailure(context.error)) failureKind = 'service'
+  // 后端诊断枚举没有 bibtex；对上报按 latex 归类，界面仍用更精确的 bibtex 文案。
+  const diagnosticKind: CompileDiagnosticPayload['failure_kind'] =
+    failureKind === 'bibtex' ? 'latex' : failureKind
   const payload: CompileDiagnosticPayload = {
     compile_job_id: state?.jobId ?? undefined,
     project_id: context.isGuest ? undefined : projectId,
@@ -206,12 +209,12 @@ async function reportFailureDiagnostic(context: DiagnosticContext): Promise<void
     engine: context.compiler,
     engine_version: browserEngineManifest.engineVersion,
     resource_profile: context.resourceProfile ?? undefined,
-    failure_kind: failureKind,
+    failure_kind: diagnosticKind,
     failure_stage: context.stage,
     duration_ms: Math.max(0, Math.round(nowMs() - context.startedAt)),
     http_status: diagnosticHttpStatus(context.error),
-    error_message: diagnosticErrorMessage(failureKind, context.message, context.error),
-    log_excerpt: failureKind === 'latex' ? redactDiagnosticLog(context.message, context.projectFiles) : '',
+    error_message: diagnosticErrorMessage(diagnosticKind, context.message, context.error),
+    log_excerpt: diagnosticKind === 'latex' ? redactDiagnosticLog(context.message, context.projectFiles) : '',
     failed_resources: resources,
     client_env: collectClientEnv(),
   }

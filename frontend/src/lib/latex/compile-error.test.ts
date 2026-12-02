@@ -24,6 +24,13 @@ describe('classifyCompileFailure', () => {
     expect(classifyCompileFailure('LaTeX Error: File `article.cls\' not found.')).toBe('latex')
   })
 
+  it('把 BibTeX 失败归为参考文献问题，并给出可行动文案', () => {
+    expect(classifyCompileFailure('I found no \\citation commands---while reading file main.aux')).toBe('bibtex')
+    expect(classifyCompileFailure("BibTeX 没有生成 main.bbl\n\nBibTeX 日志：\nI couldn't open database file refs.bib")).toBe('bibtex')
+    // 同时存在 LaTeX 语法错误时仍按 latex 展示，优先让用户修正文。
+    expect(classifyCompileFailure('! Undefined control sequence.\nl.3 x', 'I found no \\citation commands')).toBe('latex')
+  })
+
   it('未命中时返回 unknown', () => {
     expect(classifyCompileFailure('something odd happened')).toBe('unknown')
   })
@@ -87,6 +94,7 @@ describe('compileFailureMessage', () => {
     expect(compileFailureMessage('timeout')).toBe('编译超过预期时间仍未完成，已自动停止；请重试编译，若反复超时请检查网络或换用性能更好的设备')
     expect(compileFailureMessage('service')).toBe('编译服务暂时不可用，请稍后重试')
     expect(compileFailureMessage('latex')).toBe('LaTeX 编译失败，请查看日志定位行号')
+    expect(compileFailureMessage('bibtex')).toBe('参考文献处理失败：正文可能还没有引用文献（\\cite），或文献库文件无法读取；补上引用或检查参考文献文件后重新编译')
     expect(compileFailureMessage('unknown')).toBe('编译失败，请查看日志定位问题')
   })
 })
