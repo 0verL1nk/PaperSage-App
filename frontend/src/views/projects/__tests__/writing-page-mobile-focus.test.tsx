@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   saveLatexFile: vi.fn(async () => {}),
   deleteLatexFile: vi.fn(async () => {}),
   refetchFileContent: vi.fn(async () => ({ data: undefined as { content: string } | undefined })),
+  cancelCompile: vi.fn(async () => {}),
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -98,7 +99,7 @@ vi.mock('@/services/latex-api', () => ({
   uploadLatexFile: mocks.uploadLatexFile,
   saveLatexFile: mocks.saveLatexFile,
   deleteLatexFile: mocks.deleteLatexFile,
-  cancelCompile: vi.fn(),
+  cancelCompile: mocks.cancelCompile,
   getCompileHistory: vi.fn(),
   createBrowserCompileJob: vi.fn(),
   fetchLatexFileBytes: vi.fn(),
@@ -133,7 +134,7 @@ import { WritingPage } from '../WritingPage'
 import { WorkspaceChromeProvider } from '@/views/layout/workspace-chrome'
 import { prepareForUpdate } from '@/lib/update-prepare'
 import { compileLatexInBrowser } from '@/lib/latex/swiftlatex-browser-compiler'
-import { createBrowserCompileJob, fetchLatexFileContent, reportBrowserCompileFailure } from '@/services/latex-api'
+import { cancelCompile, createBrowserCompileJob, fetchLatexFileContent, reportBrowserCompileFailure } from '@/services/latex-api'
 import { useCompileStore } from '@/store/compile-store'
 import { useSessionStore } from '@/store/session-store'
 
@@ -250,6 +251,7 @@ describe('WritingPage compile recovery', () => {
     vi.mocked(createBrowserCompileJob).mockReset()
     vi.mocked(compileLatexInBrowser).mockReset()
     vi.mocked(reportBrowserCompileFailure).mockReset()
+    vi.mocked(cancelCompile).mockReset()
     useCompileStore.getState().reset()
   })
 
@@ -289,6 +291,33 @@ describe('WritingPage compile recovery', () => {
       expect(toastError).not.toHaveBeenCalledWith('编译失败', expect.anything())
     } finally {
       toastError.mockRestore()
+      unmount()
+    }
+  })
+
+  it('手机端编译中切到编辑面板，顶栏仍能取消浏览器编译', async () => {
+    window.innerWidth = 390
+    vi.mocked(compileLatexInBrowser).mockImplementation((_files, _rootFile, _compiler, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+      }))
+    const { unmount } = renderWritingPage()
+    try {
+      await waitFor(() => expect(screen.getByTestId('writing-pane-preview')).toBeInTheDocument())
+      fireEvent.click(screen.getByTestId('compile-button'))
+      await waitFor(() => expect(compileLatexInBrowser).toHaveBeenCalled())
+
+      // 编译中先自动停在预览页；学生切回编辑继续写时，停止入口必须跟着顶栏走。
+      fireEvent.click(screen.getByTestId('writing-pane-editor'))
+      expect(screen.getByTestId('writing-pane-editor')).toHaveAttribute('aria-selected', 'true')
+      const cancel = screen.getByTestId('cancel-browser-compile')
+      expect(cancel).toHaveAccessibleName('取消浏览器编译')
+
+      fireEvent.click(cancel)
+      await waitFor(() => expect(cancelCompile).toHaveBeenCalledWith('project-1', 'job-1'))
+      await waitFor(() => expect(screen.queryByTestId('cancel-browser-compile')).not.toBeInTheDocument())
+      expect(screen.getByTestId('compile-button')).toBeEnabled()
+    } finally {
       unmount()
     }
   })
