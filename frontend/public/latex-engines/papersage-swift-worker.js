@@ -9,8 +9,8 @@ if (engine !== 'pdftex' && engine !== 'xetex' && engine !== 'dvipdfmx' && engine
 }
 
 const runtimeByEngine = {
-  pdftex: 'swiftlatexpdftex.js?v=81a2809fbf3bf08ecba62116b691540784719a37806823797f67f7544a1172d3',
-  xetex: 'swiftlatexxetex.js?v=58464629cc774fbe3e7d3cde1df3aca17f16c415ba8b1298cdfc06e7a0c44e50',
+  pdftex: 'swiftlatexpdftex.js?v=3f685fd5b607d90c1594190e4e317ae5f36ecc943ed87e4b19b7881736d5430f',
+  xetex: 'swiftlatexxetex.js?v=675dd64810b11808b6f699d399a08158b47d766a351cee99925469f470ab7fa6',
   dvipdfmx: 'wasmtex-dvipdfmx-2026/wasmtex-dvipdfm.worker.js?v=1969f248a014c07a51c8b1736772505096200aa52e974cb54b81acec0bd8077c',
 }
 const BIBTEX_WORKER_URL = '/latex-engines/wasmtex-bibtex-2026-9147f5703951082b/wasmtex-bibtex.worker.js?v=fcb80f92a74b71417d2353c6a7385713a4e0a05c25e7654fd954142281fabea3'
@@ -302,8 +302,50 @@ function persistResource(url, bytes, headers, onCacheError) {
 
 self.addEventListener('message', (event) => {
   const data = event.data
-  if (data?.cmd === 'readfile' || data?.cmd === 'listaux') {
+  if (data?.cmd === 'readfile' || data?.cmd === 'listaux' || data?.cmd === 'readsynctex') {
     event.stopImmediatePropagation()
+    if (data.cmd === 'readsynctex') {
+      if (typeof FS === 'undefined') {
+        self.postMessage({ cmd: 'readsynctex', result: 'error', error: 'Engine is not loaded yet' })
+        return
+      }
+      try {
+        const stem = String(self.mainfile || '').replace(/\.tex$/i, '')
+        const jobname = stem.split('/').pop()
+        const candidates = []
+        let visited = 0
+        const visit = (directory, depth = 0) => {
+          if (depth > 8) return
+          for (const name of FS.readdir(directory)) {
+            if (name === '.' || name === '..') continue
+            if (++visited > 1000) throw new Error('Generated project filesystem exceeds 1000 entries')
+            const candidate = `${directory}/${name}`
+            const stat = FS.stat(candidate)
+            if (FS.isDir(stat.mode)) visit(candidate, depth + 1)
+            else if (/\.synctex(?:\.gz)?$/i.test(name)) candidates.push(candidate.slice('/work/'.length))
+          }
+        }
+        visit('/work')
+        const score = (relative) => {
+          if (relative === `${stem}.synctex.gz` || relative === `${jobname}.synctex.gz`) return 0
+          if (relative === `${stem}.synctex` || relative === `${jobname}.synctex`) return 1
+          return 2
+        }
+        candidates.sort((left, right) => score(left) - score(right))
+        if (!candidates.length) {
+          self.postMessage({ cmd: 'readsynctex', result: 'ok', found: false })
+          return
+        }
+        const path = candidates[0]
+        const contents = FS.readFile(`/work/${path}`)
+        if (contents.byteLength > 32 * 1024 * 1024) throw new Error('SyncTeX data exceeds 32 MiB')
+        const bytes = new Uint8Array(contents)
+        self.postMessage({ cmd: 'readsynctex', result: 'ok', found: true, path, data: bytes.buffer }, [bytes.buffer])
+      } catch (error) {
+        self.postMessage({ cmd: 'readsynctex', result: 'error', error: String(error) })
+      }
+      return
+    }
     const virtualPath = typeof data.url === 'string' ? data.url : ''
     const parts = virtualPath.replaceAll('\\', '/').split('/').filter(Boolean)
     const normalized = []

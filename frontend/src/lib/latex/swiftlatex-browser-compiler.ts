@@ -34,6 +34,8 @@ export interface BrowserLatexFile {
 export interface BrowserLatexResult {
   pdf: Uint8Array
   log: string
+  /** Raw `<jobname>.synctex.gz` produced by the engine, or null when absent. */
+  synctex: Uint8Array | null
 }
 
 interface WorkerMessage {
@@ -44,7 +46,9 @@ interface WorkerMessage {
   pdf?: ArrayBuffer
   fonts?: Array<{ id: string; bytes: ArrayBuffer }>
   format?: ArrayBuffer
-  data?: string
+  data?: string | ArrayBuffer
+  found?: boolean
+  path?: string
   files?: string[]
   name?: string
   kind?: 'package' | 'font'
@@ -62,6 +66,7 @@ type BrowserEnginePass =
   | { cmd: 'compileformat'; responseCmd: 'compileformat' }
   | { cmd: 'listaux'; responseCmd: 'listaux' }
   | { cmd: 'readfile'; responseCmd: 'readfile'; path: string }
+  | { cmd: 'readsynctex'; responseCmd: 'readsynctex' }
   | { cmd: 'compilebibtex'; responseCmd: 'compile'; jobName: string }
   | { cmd: 'compilepdf'; responseCmd: 'compile' }
 
@@ -736,7 +741,18 @@ export async function compileLatexInBrowser(
     if (!pdf || pdf.byteLength < 5 || new TextDecoder().decode(pdf.subarray(0, 5)) !== '%PDF-') {
       throw new Error('浏览器引擎输出不是有效的 PDF 文件')
     }
-    return { pdf, log: logs.join('\n') }
+    let synctex: Uint8Array | null = null
+    try {
+      const artifact = await engine.runPass<WorkerMessage>({ cmd: 'readsynctex', responseCmd: 'readsynctex' }, signal)
+      if (artifact.found && artifact.data instanceof ArrayBuffer) {
+        synctex = new Uint8Array(artifact.data)
+      } else {
+        logs.push('SyncTeX: 本次编译没有生成定位数据')
+      }
+    } catch (error) {
+      logs.push(`SyncTeX: 定位数据读取失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+    return { pdf, log: logs.join('\n'), synctex }
   } catch (error) {
     if (failedResources.size === 0) throw error
     const details = [...failedResources.values()].map((resource) => {

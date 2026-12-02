@@ -13,6 +13,16 @@ and contains PaperSage changes for current TeX Live engine sources.
 - License: AGPL-3.0; the existing SwiftLaTeX-derived browser engine is retained under this license by project decision. See [`LICENSE`](./LICENSE) and the upstream source link above.
 - Worker notices: [`LICENSE`](./LICENSE)
 
+### SyncTeX
+
+Both engines compile TeX Live's SyncTeX controller (`synctexdir/synctex.c`,
+MIT) and tie its WEB change files into the generated C core, so every document
+compile writes `<jobname>.synctex.gz` into the engine's `/work` filesystem.
+The WASM build has no argv, so `main.c` sets `synctexoption = 1` at the start
+of `compileLaTeX()`; the worker reads the artifact back with `readsynctex`.
+pdfTeX links zlib already, XeTeX enables `USE_ZLIB=1` for the gzip output.
+The complete MIT notice is in [`synctex-LICENSE.txt`](./synctex-LICENSE.txt).
+
 The previous SwiftLaTeX Dvipdfmx binary is no longer used. XeTeX XDV output is
 passed to the separately licensed TeX Live 2026 Dvipdfmx build below.
 
