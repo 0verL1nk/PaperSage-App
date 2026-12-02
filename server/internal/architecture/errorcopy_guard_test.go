@@ -18,7 +18,9 @@ import (
 
 // 本门禁只覆盖「静态可判定的用户可见错误文案」：
 //  1. httpapi.APIError 复合字面量里的 Info 字符串；
-//  2. Info 直接拼接原始 error（err.Error() 或 fmt.Sprintf 的 %v/%s 参数）。
+//  2. Info 直接拼接原始 error（err.Error() 或 fmt.Sprintf 的 %v/%s 参数）；
+//  3. httpapi.BadRequest / Unauthorized / Forbidden 与各包 conflict(...) 的字符串实参
+//     （同样经 friendlyErrorMessage 原样透给用户，前端禁用词表管不到后端）。
 //
 // 经变量 / ServiceError / ContractError 转发的动态文案不在静态可达范围，由 review
 // 兜底——不要对外宣称绝对安全。已知残留：server/internal/latex/service.go 的
@@ -29,6 +31,11 @@ import (
 //     HTTP / stack / nil pointer / context canceled；LaTeX 等专有名词先遮蔽。
 //   - 纯英文文案必须已登记在 frontend/src/services/errors.ts 的 INFO_ZH（或前缀表），
 //     否则展示层原样透出，用户会直接看到英文。
+//
+// errorCopyBannedTerms 是 docs/frontend/ux-copy.md 术语表的服务端镜像：
+// 后端错误文案会经 friendlyErrorMessage 原样透出，前端 ESLint 词表扫不到。
+var errorCopyBannedTerms = []string{"产物", "修订", "候选"}
+
 var (
 	errorCopyCamelCase = regexp.MustCompile(`[a-z][A-Z]`)
 	errorCopySnakeCase = regexp.MustCompile(`[a-z0-9]_[a-z0-9]`)
@@ -101,7 +108,46 @@ func checkInfoCopy(s string, dict *frontendErrorCopy) []string {
 	if m := errorCopyInternals.FindString(masked); m != "" {
 		problems = append(problems, fmt.Sprintf("Info 含内部术语 %q，请改成学生能懂的中文：%q", m, s))
 	}
+	return append(problems, bannedCopyProblems(s)...)
+}
+
+// bannedCopyProblems 只查界面术语表禁用词；供错误构造函数实参复用。
+func bannedCopyProblems(s string) []string {
+	var problems []string
+	for _, term := range errorCopyBannedTerms {
+		if strings.Contains(s, term) {
+			problems = append(problems, fmt.Sprintf("文案用了内部术语 %q，请换成学生能懂的说法（整理记录 / 版本 / 待确认）：%q", term, s))
+		}
+	}
 	return problems
+}
+
+// checkCallCopy 校验错误构造函数的中文字符串实参。这类调用量大、历史长，
+// 这里只挡学生会误解的术语，不重复 APIError 的 camelCase / 英文映射检查。
+func checkCallCopy(s string) []string {
+	if s == "" || !errorCopyHan.MatchString(s) {
+		return nil
+	}
+	return bannedCopyProblems(s)
+}
+
+// isUserCopyCall 判断调用是否属于会把实参直接展示给用户的错误构造函数。
+// httpapi.NotFound 的实参是英文资源键（如 "Revision"），不在此列。
+func isUserCopyCall(call *ast.CallExpr) bool {
+	switch fn := call.Fun.(type) {
+	case *ast.Ident:
+		return fn.Name == "conflict"
+	case *ast.SelectorExpr:
+		pkg, ok := fn.X.(*ast.Ident)
+		if !ok || pkg.Name != "httpapi" {
+			return false
+		}
+		switch fn.Sel.Name {
+		case "BadRequest", "Unauthorized", "Forbidden":
+			return true
+		}
+	}
+	return false
 }
 
 // infoCopyTexts 取 Info 里静态可见的文案：字符串字面量，或 fmt.Sprintf 的格式串。
@@ -198,30 +244,43 @@ func checkErrorCopyFile(filename string, src []byte, dict *frontendErrorCopy) (c
 		return 0, []string{fmt.Sprintf("%s: 解析失败: %v", filename, err)}
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
-		lit, ok := n.(*ast.CompositeLit)
-		if !ok || !isAPIErrorLiteralType(lit.Type) {
-			return true
-		}
-		for _, elt := range lit.Elts {
-			kv, ok := elt.(*ast.KeyValueExpr)
-			if !ok {
-				continue
+		switch node := n.(type) {
+		case *ast.CompositeLit:
+			if !isAPIErrorLiteralType(node.Type) {
+				return true
 			}
-			key, ok := kv.Key.(*ast.Ident)
-			if !ok || key.Name != "Info" {
-				continue
+			for _, elt := range node.Elts {
+				kv, ok := elt.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				key, ok := kv.Key.(*ast.Ident)
+				if !ok || key.Name != "Info" {
+					continue
+				}
+				checked++
+				pos := fset.Position(kv.Value.Pos())
+				report := func(msg string) {
+					problems = append(problems, fmt.Sprintf("%s:%d: %s", pos.Filename, pos.Line, msg))
+				}
+				if infoLeaksRawError(kv.Value) {
+					report("Info 直接拼接了原始 error 文本，用户会看到内部细节；请改为固定中文提示，并在服务端记录原始错误")
+				}
+				for _, text := range infoCopyTexts(kv.Value) {
+					for _, problem := range checkInfoCopy(text, dict) {
+						report(problem)
+					}
+				}
+			}
+		case *ast.CallExpr:
+			if !isUserCopyCall(node) || len(node.Args) == 0 {
+				return true
 			}
 			checked++
-			pos := fset.Position(kv.Value.Pos())
-			report := func(msg string) {
-				problems = append(problems, fmt.Sprintf("%s:%d: %s", pos.Filename, pos.Line, msg))
-			}
-			if infoLeaksRawError(kv.Value) {
-				report("Info 直接拼接了原始 error 文本，用户会看到内部细节；请改为固定中文提示，并在服务端记录原始错误")
-			}
-			for _, text := range infoCopyTexts(kv.Value) {
-				for _, problem := range checkInfoCopy(text, dict) {
-					report(problem)
+			pos := fset.Position(node.Args[0].Pos())
+			for _, text := range infoCopyTexts(node.Args[0]) {
+				for _, problem := range checkCallCopy(text) {
+					problems = append(problems, fmt.Sprintf("%s:%d: %s", pos.Filename, pos.Line, problem))
 				}
 			}
 		}
@@ -314,6 +373,25 @@ func TestErrorCopyGuardFixtures(t *testing.T) {
 			name: "slug 被抓",
 			body: `func f() { _ = &httpapi.APIError{Code: 400, Info: "slug 不能为空"} }`,
 			want: []string{"slug"},
+		},
+		{
+			name: "禁用词 产物 被抓",
+			body: `func f() { _ = &httpapi.APIError{Code: 400, Info: "不支持的产物类型"} }`,
+			want: []string{"产物"},
+		},
+		{
+			name: "BadRequest 禁用词被抓",
+			body: `func f() error { return httpapi.BadRequest("修订号不存在") }`,
+			want: []string{"修订"},
+		},
+		{
+			name: "conflict 禁用词被抓",
+			body: `func f() error { return conflict("候选版本已存在") }`,
+			want: []string{"候选"},
+		},
+		{
+			name: "NotFound 英文资源键不参与检查",
+			body: `func f() error { return httpapi.NotFound("Revision") }`,
 		},
 		{
 			name: "未登记英文被抓",

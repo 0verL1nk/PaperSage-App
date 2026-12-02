@@ -328,7 +328,7 @@ func (s *Service) Create(ctx context.Context, uid, projectID store.UUID, req cre
 		return nil, err
 	}
 	if !validKind(req.Kind) {
-		return nil, httpapi.BadRequest("不支持的产物类型")
+		return nil, httpapi.BadRequest("不支持的整理记录类型")
 	}
 	if req.ClientRequestID != nil {
 		var existing store.ResearchArtifact
@@ -380,7 +380,7 @@ func (s *Service) AddRevision(ctx context.Context, uid, projectID, artifactID st
 		return nil, err
 	}
 	if artifact.CurrentRevision != req.ExpectedRevision {
-		return nil, conflict("产物已在其他位置更新，请基于最新版本重试")
+		return nil, conflict("这条整理记录已被更新，请刷新后再试")
 	}
 	payload, deps, err := s.validatePayload(ctx, projectID, artifact.Kind, req.Payload, req.Dependencies)
 	if err != nil {
@@ -399,7 +399,7 @@ func (s *Service) AddRevision(ctx context.Context, uid, projectID, artifactID st
 			return res.Error
 		}
 		if res.RowsAffected != 1 {
-			return conflict("产物已在其他位置更新，请基于最新版本重试")
+			return conflict("这条整理记录已被更新，请刷新后再试")
 		}
 		rev := store.ResearchArtifactRevision{
 			ArtifactID: artifact.ID, Revision: next, PayloadJSON: payload,
@@ -423,17 +423,17 @@ func (s *Service) Adopt(ctx context.Context, uid, projectID, artifactID store.UU
 		return nil, err
 	}
 	if artifact.CurrentRevision != req.ExpectedRevision {
-		return nil, conflict("产物已在其他位置更新，请基于最新版本重试")
+		return nil, conflict("这条整理记录已被更新，请刷新后再试")
 	}
 	if req.Revision <= 0 || req.Revision > artifact.CurrentRevision {
-		return nil, httpapi.BadRequest("修订号不存在")
+		return nil, httpapi.BadRequest("这个版本不存在")
 	}
 	var rev store.ResearchArtifactRevision
 	if err := s.DB.WithContext(ctx).Where("artifact_id = ? AND revision = ?", artifact.ID, req.Revision).First(&rev).Error; err != nil {
 		return nil, httpapi.NotFound("Revision")
 	}
 	if rev.Status == store.ResearchArtifactRevisionRejected {
-		return nil, httpapi.BadRequest("已拒绝的修订不能采用")
+		return nil, httpapi.BadRequest("已忽略的修改不能采用，请先恢复为待确认")
 	}
 	if rev.Status == store.ResearchArtifactRevisionAdopted {
 		return s.loadArtifact(ctx, artifact.ID)
@@ -457,7 +457,7 @@ func (s *Service) Adopt(ctx context.Context, uid, projectID, artifactID store.UU
 			return res.Error
 		}
 		if res.RowsAffected != 1 {
-			return conflict("产物已在其他位置更新，请基于最新版本重试")
+			return conflict("这条整理记录已被更新，请刷新后再试")
 		}
 		if artifact.AdoptedRevision != nil && *artifact.AdoptedRevision != req.Revision {
 			if err := tx.Model(&store.ResearchArtifactRevision{}).
@@ -482,19 +482,57 @@ func (s *Service) Reject(ctx context.Context, uid, projectID, artifactID store.U
 		return nil, err
 	}
 	if artifact.CurrentRevision != req.ExpectedRevision {
-		return nil, conflict("产物已在其他位置更新，请基于最新版本重试")
+		return nil, conflict("这条整理记录已被更新，请刷新后再试")
 	}
 	if req.Revision <= 0 || req.Revision > artifact.CurrentRevision {
-		return nil, httpapi.BadRequest("修订号不存在")
+		return nil, httpapi.BadRequest("这个版本不存在")
 	}
 	if artifact.AdoptedRevision != nil && *artifact.AdoptedRevision == req.Revision {
-		return nil, httpapi.BadRequest("已采用的修订不能拒绝")
+		return nil, httpapi.BadRequest("已采用的修改不能忽略")
 	}
 	err = s.DB.WithContext(ctx).Model(&store.ResearchArtifactRevision{}).
 		Where("artifact_id = ? AND revision = ? AND status = ?", artifact.ID, req.Revision, store.ResearchArtifactRevisionCandidate).
 		Update("status", store.ResearchArtifactRevisionRejected).Error
 	if err != nil {
 		return nil, err
+	}
+	return s.loadArtifact(ctx, artifact.ID)
+}
+
+// Restore 把误点「忽略」的当前版本改回待确认：只翻转状态，不复制内容，也不动已采用的版本。
+func (s *Service) Restore(ctx context.Context, uid, projectID, artifactID store.UUID, req decisionRequest) (*artifactResponse, error) {
+	artifact, err := s.loadOwnedArtifact(ctx, uid, projectID, artifactID)
+	if err != nil {
+		return nil, err
+	}
+	if artifact.CurrentRevision != req.ExpectedRevision {
+		return nil, conflict("这条整理记录已被更新，请刷新后再试")
+	}
+	if req.Revision <= 0 || req.Revision > artifact.CurrentRevision {
+		return nil, httpapi.BadRequest("这个版本不存在")
+	}
+	// 旧版本没有恢复入口：恢复的意义是让「当前这一版」重新可决定。
+	if req.Revision != artifact.CurrentRevision {
+		return nil, httpapi.BadRequest("只能恢复最新的一版修改")
+	}
+	var rev store.ResearchArtifactRevision
+	if err := s.DB.WithContext(ctx).Where("artifact_id = ? AND revision = ?", artifact.ID, req.Revision).First(&rev).Error; err != nil {
+		return nil, httpapi.NotFound("Revision")
+	}
+	if rev.Status == store.ResearchArtifactRevisionCandidate {
+		return s.loadArtifact(ctx, artifact.ID)
+	}
+	if rev.Status != store.ResearchArtifactRevisionRejected {
+		return nil, httpapi.BadRequest("只有被忽略的修改才能恢复")
+	}
+	res := s.DB.WithContext(ctx).Model(&store.ResearchArtifactRevision{}).
+		Where("artifact_id = ? AND revision = ? AND status = ?", artifact.ID, req.Revision, store.ResearchArtifactRevisionRejected).
+		Update("status", store.ResearchArtifactRevisionCandidate)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected != 1 {
+		return nil, conflict("这条整理记录已被更新，请刷新后再试")
 	}
 	return s.loadArtifact(ctx, artifact.ID)
 }
@@ -516,7 +554,7 @@ func (s *Service) List(ctx context.Context, uid, projectID store.UUID, kind stri
 	q := s.DB.WithContext(ctx).Model(&store.ResearchArtifact{}).Where("project_id = ?", projectID)
 	if kind != "" {
 		if !validKind(kind) {
-			return nil, httpapi.BadRequest("不支持的产物类型")
+			return nil, httpapi.BadRequest("不支持的整理记录类型")
 		}
 		q = q.Where("kind = ?", kind)
 	}
@@ -640,7 +678,7 @@ func toRevisionResponse(rev *store.ResearchArtifactRevision) revisionResponse {
 
 func (s *Service) validatePayload(ctx context.Context, projectID store.UUID, kind string, raw json.RawMessage, deps []dependencyInput) (datatypes.JSON, []dependencyInput, error) {
 	if len(raw) == 0 {
-		return nil, nil, httpapi.BadRequest("缺少产物内容")
+		return nil, nil, httpapi.BadRequest("缺少整理内容")
 	}
 	var allDeps []dependencyInput
 	addEvidence := func(refs []EvidenceRef) error {
@@ -974,14 +1012,14 @@ func (s *Service) validateChapterReview(ctx context.Context, projectID store.UUI
 			revision = *p.Input.PlanRevision
 		}
 		if revision <= 0 || revision > artifact.CurrentRevision {
-			return httpapi.BadRequest("章节计划修订号不存在")
+			return httpapi.BadRequest("章节计划没有这个版本")
 		}
 		if plan != nil {
 			plan.Revision = revision
 		}
 		var rev store.ResearchArtifactRevision
 		if err := s.DB.WithContext(ctx).Where("artifact_id = ? AND revision = ?", artifact.ID, revision).First(&rev).Error; err != nil {
-			return httpapi.BadRequest("章节计划修订号不存在")
+			return httpapi.BadRequest("章节计划没有这个版本")
 		}
 		var plan ChapterPlan
 		if err := json.Unmarshal(rev.PayloadJSON, &plan); err != nil {
@@ -1296,7 +1334,7 @@ func (s *Service) checkSourceVersionForCreate(ctx context.Context, projectID, ve
 	}
 	// 只有「曾有文档引用该来源、但现在全被删除」才拒绝；没有文档行的历史/服务级来源不误伤。
 	if total > 0 && active == 0 {
-		return httpapi.BadRequest("引用的资料已被删除，无法再基于它生成或修改产物")
+		return httpapi.BadRequest("引用的资料已被删除，不能再基于它保存修改")
 	}
 	return nil
 }
@@ -1358,7 +1396,7 @@ func (s *Service) validateDependencies(ctx context.Context, projectID, artifactI
 				return err
 			}
 			if count == 0 {
-				return httpapi.BadRequest("引用的产物不属于该项目")
+				return httpapi.BadRequest("引用的整理记录不属于这个项目")
 			}
 		case store.ResearchDependencyRun:
 			var count int64
@@ -1502,6 +1540,24 @@ func (s *Service) reject(c *gin.Context) {
 	_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(item, ""))
 }
 
+func (s *Service) restore(c *gin.Context) {
+	pid, aid, ok := s.parseIDs(c)
+	if !ok {
+		return
+	}
+	var req decisionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
+		return
+	}
+	item, err := s.Restore(c.Request.Context(), auth.CurrentUser(c).ID, pid, aid, req)
+	if err != nil {
+		httpapi.WriteError(c.Writer, err)
+		return
+	}
+	_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(item, ""))
+}
+
 func (s *Service) getRevision(c *gin.Context) {
 	pid, aid, ok := s.parseIDs(c)
 	if !ok {
@@ -1542,5 +1598,6 @@ func Mount(rg *gin.RouterGroup, authMw gin.HandlerFunc, s *Service) {
 	a.POST("/:artifact_id/revisions", s.addRevision)
 	a.POST("/:artifact_id/adopt", s.adopt)
 	a.POST("/:artifact_id/reject", s.reject)
+	a.POST("/:artifact_id/restore", s.restore)
 	a.DELETE("/:artifact_id", s.deleteArtifact)
 }
