@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useLatexFiles } from '@/hooks/use-latex'
 import { friendlyErrorMessage } from '@/services/errors'
@@ -15,6 +16,7 @@ import {
   useDeleteResearchArtifact,
   useRejectResearchRevision,
   useResearchArtifacts,
+  useRestoreResearchRevision,
 } from '@/services/research-api'
 import type {
   ChapterPlanPayload,
@@ -31,7 +33,7 @@ const KINDS: Array<ResearchArtifactKind | 'all'> = [
   'all', 'literature_note', 'literature_comparison', 'chapter_plan', 'chapter_digest',
 ]
 
-type ActionKind = 'adopt' | 'reject' | 'delete' | 'save'
+type ActionKind = 'adopt' | 'reject' | 'restore' | 'delete' | 'save'
 
 /** 同一操作重复失败时按「标题 + 文案」合并，避免连续点击把 toast 堆满（HELE-22 S6）。 */
 function formatUpdatedAt(value: string) {
@@ -154,10 +156,11 @@ function PlanEditor({
     <div className="mt-2 space-y-2 rounded-lg border border-dashed border-border/60 p-2">
       {sections.map((section, index) => (
         <div key={index} className="space-y-1">
-          <div className="grid gap-1 sm:grid-cols-[4rem_1fr_1fr]">
-            <input aria-label={`章节 ${index + 1} ID`} className="rounded border border-border/60 bg-background px-2 py-1 text-xs" value={section.id} onChange={(e) => update(index, { id: e.target.value })} />
-            <input aria-label={`章节 ${index + 1} 标题`} className="rounded border border-border/60 bg-background px-2 py-1 text-xs" placeholder="标题" value={section.title} onChange={(e) => update(index, { title: e.target.value })} />
-            <input aria-label={`章节 ${index + 1} 职责`} className="rounded border border-border/60 bg-background px-2 py-1 text-xs" placeholder="职责" value={section.responsibility} onChange={(e) => update(index, { responsibility: e.target.value })} />
+          {/* 按卡片宽度折行：准备页左栏恒窄，视口断点三列会撑破容器并裁掉「职责」。 */}
+          <div className="grid grid-cols-[4rem_minmax(0,1fr)] gap-1">
+            <Input aria-label={`章节 ${index + 1} ID`} className="text-xs" value={section.id} onChange={(e) => update(index, { id: e.target.value })} />
+            <Input aria-label={`章节 ${index + 1} 标题`} className="text-xs" placeholder="标题" value={section.title} onChange={(e) => update(index, { title: e.target.value })} />
+            <Input aria-label={`章节 ${index + 1} 职责`} className="col-span-2 text-xs" placeholder="职责" value={section.responsibility} onChange={(e) => update(index, { responsibility: e.target.value })} />
           </div>
           <Select
             value={section.filePath ?? '__none__'}
@@ -200,6 +203,7 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
   const addRevision = useAddResearchRevision(projectId)
   const adopt = useAdoptResearchRevision(projectId)
   const reject = useRejectResearchRevision(projectId)
+  const restore = useRestoreResearchRevision(projectId)
   const remove = useDeleteResearchArtifact(projectId)
 
   const filtered = useMemo(() => {
@@ -278,6 +282,7 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
           const isOpen = expanded === artifact.id
           const adopted = artifact.adoptedRevision != null && artifact.adopted?.status === 'adopted'
           const candidate = artifact.current?.status === 'candidate'
+          const rejected = artifact.current?.status === 'rejected'
           const busy = pending !== null
           const rowAction = pending?.id === artifact.id ? pending.action : null
           return (
@@ -289,7 +294,8 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
                   <Badge variant="outline" className="shrink-0 border-warning/40 font-normal text-warning-strong">待复查</Badge>
                 ) : null}
                 <Badge variant="outline" className="shrink-0 font-normal">{RESEARCH_KIND_LABEL[artifact.kind]}</Badge>
-                <Badge variant={adopted ? 'default' : 'secondary'} className="shrink-0 font-normal">
+                {/* 徽标只表达当前版本的状态，别让旧的已采用版本给它上主色。 */}
+                <Badge variant={artifact.current?.status === 'adopted' ? 'default' : 'secondary'} className="shrink-0 font-normal">
                   {artifact.current ? RESEARCH_STATUS_LABEL[artifact.current.status] : '—'}
                 </Badge>
               </button>
@@ -328,6 +334,18 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
                         </Button>
                       </>
                     ) : null}
+                    {rejected ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void runAction(artifact.id, 'restore', '恢复失败', '已恢复为待确认', () =>
+                          restore.mutateAsync({ artifactId: artifact.id, revision: artifact.currentRevision, expectedRevision: artifact.currentRevision }),
+                        )}
+                      >
+                        {rowAction === 'restore' ? <><Loader2 className="mr-1 size-3 animate-spin" />恢复中…</> : '恢复为待确认'}
+                      </Button>
+                    ) : null}
                     {artifact.kind === 'chapter_plan' ? (
                       <Button size="sm" variant="ghost" onClick={() => setEditing(editing === artifact.id ? null : artifact.id)}>
                         {editing === artifact.id ? '收起编辑' : '编辑计划'}
@@ -340,7 +358,7 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
                       aria-label="删除整理记录"
                       disabled={busy}
                       onClick={() => {
-                        if (!window.confirm('删除这条整理记录？删除后将不再出现在资料整理里。')) return
+                        if (!window.confirm('删除这条整理记录？它和它的全部修改记录会一起删除，删除后不能恢复。')) return
                         void runAction(artifact.id, 'delete', '删除失败', '已删除整理记录', () => remove.mutateAsync(artifact.id))
                       }}
                     >
@@ -361,7 +379,9 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
                       }}
                     />
                   ) : null}
-                  <p className="text-[10px] text-muted-foreground">上次更新：{formatUpdatedAt(artifact.updatedAt)}</p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {adopted ? `采用中的版本：第 ${artifact.adoptedRevision} 版` : '还没有采用任何版本'} · 上次更新：{formatUpdatedAt(artifact.updatedAt)}
+                  </p>
                 </div>
               ) : null}
             </div>

@@ -50,3 +50,4 @@
 - `local/no-banned-copy` 检查 `src/views/**`、`src/components/**`(`components/ui/**` 除外)与 `src/services/errors.ts` 里的 JSX 文本、字符串和模板字面量;注释不扫,正则字面量（待匹配的服务端原文）不扫。
 - `src/i18n/locales/*.json` 由 `frontend/scripts/check-i18n-copy.mjs` 用同一份词表检查,已接进 `pnpm lint`。
 - 本组文案规则**不允许行内 `eslint-disable`,也不允许按文件豁免**;确有技术文案需求时,收敛到一个共享组件并在 `frontend/eslint.config.js` 单点例外(当前没有)。
+- 后端 API 错误文案同样受本表约束:`server/internal/architecture/errorcopy_guard_test.go` 会扫描 `httpapi.APIError.Info` 与 `BadRequest / Unauthorized / Forbidden / conflict(...)` 的中文实参,出现「产物 / 修订 / 候选」即测试失败。

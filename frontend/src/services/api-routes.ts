@@ -170,5 +170,6 @@ export const RESEARCH = {
   addRevision: (artifactId: string) => `${V1}/research-artifacts/${artifactId}/revisions`,
   adopt: (artifactId: string) => `${V1}/research-artifacts/${artifactId}/adopt`,
   reject: (artifactId: string) => `${V1}/research-artifacts/${artifactId}/reject`,
+  restore: (artifactId: string) => `${V1}/research-artifacts/${artifactId}/restore`,
   delete: (artifactId: string) => `${V1}/research-artifacts/${artifactId}`,
 } as const

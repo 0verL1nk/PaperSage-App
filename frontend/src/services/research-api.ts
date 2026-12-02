@@ -102,6 +102,18 @@ export function useRejectResearchRevision(projectId: string) {
   })
 }
 
+/** 误点「忽略」后恢复为待确认：翻转同一条版本，不新建副本。 */
+export function useRestoreResearchRevision(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ artifactId, revision, expectedRevision }: { artifactId: string; revision: number; expectedRevision: number }) => {
+      requireSignedIn()
+      return post<ResearchArtifact>(RESEARCH.restore(artifactId), { revision, expectedRevision }, MUTATION_REQUEST_CONFIG)
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [KEY, projectId] }),
+  })
+}
+
 export function useDeleteResearchArtifact(projectId: string) {
   const qc = useQueryClient()
   return useMutation({
