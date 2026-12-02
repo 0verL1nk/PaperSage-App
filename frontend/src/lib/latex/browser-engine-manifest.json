@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "engineVersion": "papersage-swiftlatex-2026-10-2",
+  "engineVersion": "papersage-swiftlatex-2026-12-1",
   "resourceCatalog": {
     "texLiveYear": 2026,
     "texLiveRevision": "r80534",
@@ -23,12 +23,12 @@
   "sources": {
     "swiftlatex": {
       "repository": "https://github.com/0verL1nk/papersage-swiftlatex",
-      "sourceRevision": "4f6851dbc016a924659394f334d49dd89735b238",
+      "sourceRevision": "abdcb974ced5b2b1321b67e7178ef23badc165c6",
       "texLiveSourceCommit": "ef78b612ce99951b9f133e389d2ea84f80d7f2cc",
       "emscriptenVersion": "3.1.64",
       "license": "AGPL-3.0",
       "buildReceipt": "/latex-engines/swiftlatex-build-receipt.json",
-      "buildReceiptSha256": "74eb5c6c2e5a51ff0db98e8e7798e5e85aed4aee3bc87c748bbd33172b2536fb"
+      "buildReceiptSha256": "6d0bc407ef2a724fba4ed8e22b63b34389f382c0db76c40830d0776c0b858df1"
     },
     "dvipdfmx": {
       "buildReceipt": "/latex-engines/wasmtex-dvipdfmx-2026/BUILD-RECEIPT.xetex.json",
@@ -45,52 +45,52 @@
     {
       "id": "papersage-swift-worker",
       "name": "SwiftLaTeX \u8d44\u6e90\u9002\u914d\u5668",
-      "url": "/latex-engines/papersage-swift-worker.js?v=f151002640ae8282feb6fbda818cacb599d6459cc33446c5f55282b13e454ea2",
-      "version": "papersage-swiftlatex-2026-10-10-3",
-      "size": 22903,
-      "sha256": "f151002640ae8282feb6fbda818cacb599d6459cc33446c5f55282b13e454ea2",
+      "url": "/latex-engines/papersage-swift-worker.js?v=d6a8b5900be3b3b7f06fae02e955861d1d5bdda8b400fb8565ba76a27c3f2741",
+      "version": "papersage-swiftlatex-2026-12-1",
+      "size": 24885,
+      "sha256": "d6a8b5900be3b3b7f06fae02e955861d1d5bdda8b400fb8565ba76a27c3f2741",
       "license": "AGPL-3.0",
       "notice": "/latex-engines/LICENSE"
     },
     {
       "id": "swiftlatex-pdftex-js",
       "name": "pdfTeX runtime",
-      "url": "/latex-engines/swiftlatexpdftex.js?v=81a2809fbf3bf08ecba62116b691540784719a37806823797f67f7544a1172d3",
-      "version": "papersage-swiftlatex-2026-10-10-2",
-      "size": 78210,
-      "sha256": "81a2809fbf3bf08ecba62116b691540784719a37806823797f67f7544a1172d3",
+      "url": "/latex-engines/swiftlatexpdftex.js?v=3f685fd5b607d90c1594190e4e317ae5f36ecc943ed87e4b19b7881736d5430f",
+      "version": "papersage-swiftlatex-2026-12-1",
+      "size": 78581,
+      "sha256": "3f685fd5b607d90c1594190e4e317ae5f36ecc943ed87e4b19b7881736d5430f",
       "license": "AGPL-3.0",
-      "notice": "/latex-engines/LICENSE"
+      "notice": "/latex-engines/THIRD-PARTY-NOTICES.md"
     },
     {
       "id": "swiftlatex-pdftex-wasm",
       "name": "pdfTeX WebAssembly",
-      "url": "/latex-engines/swiftlatexpdftex.wasm?v=da024397ba4216088f146a53a1efaa530b3bbc23c2490e7a60f540beda518129",
-      "version": "papersage-swiftlatex-2026-10-10-2",
-      "size": 1796927,
-      "sha256": "da024397ba4216088f146a53a1efaa530b3bbc23c2490e7a60f540beda518129",
+      "url": "/latex-engines/swiftlatexpdftex.wasm?v=d44149329780659eb6e4a4e04e6416d565e5b587fe39d8363657bce3bf44be61",
+      "version": "papersage-swiftlatex-2026-12-1",
+      "size": 1804568,
+      "sha256": "d44149329780659eb6e4a4e04e6416d565e5b587fe39d8363657bce3bf44be61",
       "license": "AGPL-3.0",
-      "notice": "/latex-engines/LICENSE"
+      "notice": "/latex-engines/THIRD-PARTY-NOTICES.md"
     },
     {
       "id": "swiftlatex-xetex-js",
       "name": "XeTeX runtime",
-      "url": "/latex-engines/swiftlatexxetex.js?v=58464629cc774fbe3e7d3cde1df3aca17f16c415ba8b1298cdfc06e7a0c44e50",
-      "version": "papersage-swiftlatex-2026-10-10-2",
-      "size": 77311,
-      "sha256": "58464629cc774fbe3e7d3cde1df3aca17f16c415ba8b1298cdfc06e7a0c44e50",
+      "url": "/latex-engines/swiftlatexxetex.js?v=675dd64810b11808b6f699d399a08158b47d766a351cee99925469f470ab7fa6",
+      "version": "papersage-swiftlatex-2026-12-1",
+      "size": 78218,
+      "sha256": "675dd64810b11808b6f699d399a08158b47d766a351cee99925469f470ab7fa6",
       "license": "AGPL-3.0",
-      "notice": "/latex-engines/LICENSE"
+      "notice": "/latex-engines/THIRD-PARTY-NOTICES.md"
     },
     {
       "id": "swiftlatex-xetex-wasm",
       "name": "XeTeX WebAssembly",
-      "url": "/latex-engines/swiftlatexxetex.wasm?v=fe4e0cea4bfde521ae35ef335d9233c09b8ab26a5676725705a78f46674aa0cd",
-      "version": "papersage-swiftlatex-2026-10-10-2",
-      "size": 3073788,
-      "sha256": "fe4e0cea4bfde521ae35ef335d9233c09b8ab26a5676725705a78f46674aa0cd",
+      "url": "/latex-engines/swiftlatexxetex.wasm?v=6df1af9761a61b15375aa3c6164804e3d134d18abc27942837943f69d2f2c94f",
+      "version": "papersage-swiftlatex-2026-12-1",
+      "size": 3105924,
+      "sha256": "6df1af9761a61b15375aa3c6164804e3d134d18abc27942837943f69d2f2c94f",
       "license": "AGPL-3.0",
-      "notice": "/latex-engines/LICENSE"
+      "notice": "/latex-engines/THIRD-PARTY-NOTICES.md"
     },
     {
       "id": "texlive2026-dvipdfmx-worker",

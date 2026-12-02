@@ -7,7 +7,7 @@ vi.mock('@/lib/latex/swiftlatex-browser-compiler', () => compiler)
 describe('warmupBrowserLatex', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    compiler.compileLatexInBrowser.mockResolvedValue({ pdf: new Uint8Array([1]), log: '' })
+    compiler.compileLatexInBrowser.mockResolvedValue({ pdf: new Uint8Array([1]), log: '', synctex: null })
   })
 
   it('两套样例分别用 XeLaTeX 与 pdfLaTeX 编译 main.tex', async () => {
