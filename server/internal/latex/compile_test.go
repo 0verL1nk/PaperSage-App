@@ -333,10 +333,16 @@ func TestCompileSuccessFlow(t *testing.T) {
 	assert.Equal(t, "pdflatex", opts["compiler"])
 	assert.Equal(t, "full", opts["syncType"])
 	res := comp["resources"].([]any)
-	require.Len(t, res, 1)
-	r0 := res[0].(map[string]any)
-	assert.Equal(t, "main.tex", r0["path"])
-	assert.Contains(t, r0["content"], `\documentclass[UTF8,a4paper,12pt]{ctexart}`)
+	require.Len(t, res, 10)
+	var mainResource map[string]any
+	for _, item := range res {
+		resource := item.(map[string]any)
+		if resource["path"] == "main.tex" {
+			mainResource = resource
+		}
+	}
+	require.NotNil(t, mainResource)
+	assert.Contains(t, mainResource["content"], `\documentclass[UTF8,a4paper,12pt]{ctexart}`)
 
 	// history
 	resp = ts.Do(t, http.MethodGet, base+"/compile/history", nil)

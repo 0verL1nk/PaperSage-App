@@ -27,6 +27,10 @@ test('project workspace stages, writing editor, and reference library fit phone/
     await route.abort()
   })
   await mockWritingPageAPIs(page)
+  // 场景配置是公开只读接口；显式 mock，保持 unmockedApiRequests 门禁有效（HELE-54）。
+  await page.route('**/api/v1/scenarios', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [] }) })
+  })
   await page.route(`**/api/v1/projects/${TEST_PROJECT_ID}/writing-state`, async (route) => {
     const isPut = route.request().method() === 'PUT'
     if (isPut) {

@@ -48,9 +48,15 @@ func TestProjectCreateSeedsMainTex(t *testing.T) {
 		} `json:"data"`
 	}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&lm))
-	require.Len(t, lm.Data.Files, 1)
-	assert.Equal(t, "main.tex", lm.Data.Files[0]["file_path"])
-	assert.NotZero(t, lm.Data.Files[0]["size_bytes"])
+	require.Len(t, lm.Data.Files, 10)
+	var mainFile map[string]any
+	for _, file := range lm.Data.Files {
+		if file["file_path"] == "main.tex" {
+			mainFile = file
+		}
+	}
+	require.NotNil(t, mainFile)
+	assert.NotZero(t, mainFile["size_bytes"])
 }
 
 func TestFileCRUDFlow(t *testing.T) {

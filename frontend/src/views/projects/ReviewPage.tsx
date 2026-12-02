@@ -17,6 +17,8 @@ import {
   useReviewRuns,
 } from '@/services/review-api'
 import { useProjectSnapshot } from '@/hooks/use-project-snapshot'
+import { useProject } from '@/services/projects-api'
+import { scenarioProfile, useScenarios } from '@/services/scenarios-api'
 import { useSessionStore } from '@/store/session-store'
 import { useSettingsStore } from '@/store/settings-store'
 import type { ChapterReviewPayload, ResearchArtifact, ReviewDimensionKey, ReviewFinding } from '@/types/research'
@@ -124,16 +126,27 @@ export function ReviewPage() {
     return () => controller.abort()
   }, [streamRunId, isGuest, projectId, queryClient])
 
+  const scenariosQuery = useScenarios()
+  const guestProjectQuery = useProject(projectId, { enabled: isGuest })
   const preflight = useMemo(
-    () => (options ? runPreflight({ files: options.snapshot, roots: options.roots.map((root) => root.path) }) : null),
-    [options],
+    () => (options ? runPreflight({
+      files: options.snapshot,
+      roots: options.roots.map((root) => root.path),
+      profile: scenarioProfile(scenariosQuery.data, options.scenario),
+      plan: options.plan,
+    }) : null),
+    [options, scenariosQuery.data],
   )
 
   // 游客同样能跑格式与结构自检：内容来自本地工作区，不需要登录。
   const guestSnapshot = useProjectSnapshot(projectId, { enabled: isGuest })
   const guestPreflight = useMemo(
-    () => (guestSnapshot.data ? runPreflight({ files: guestSnapshot.data.files, roots: guestSnapshot.data.roots }) : null),
-    [guestSnapshot.data],
+    () => (guestSnapshot.data ? runPreflight({
+      files: guestSnapshot.data.files,
+      roots: guestSnapshot.data.roots,
+      profile: scenarioProfile(scenariosQuery.data, guestProjectQuery.data?.scenario),
+    }) : null),
+    [guestSnapshot.data, scenariosQuery.data, guestProjectQuery.data?.scenario],
   )
 
   const unitTitleByFile = useMemo(() => {

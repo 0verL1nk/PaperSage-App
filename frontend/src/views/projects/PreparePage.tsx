@@ -2,8 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { ArrowUpRight, Check, FileText, LoaderCircle, Sparkles, TriangleAlert } from 'lucide-react'
 
+import { toast } from 'sonner'
+
 import { AiPanel } from './ai-panel'
 import { NormLibraryPanel } from '@/components/domain/NormLibraryPanel'
+import { useUpdateProject } from '@/services/projects-api'
+import { scenarioFallbackLabel, scenarioProfile, useScenarios } from '@/services/scenarios-api'
+import type { ProjectScenario } from '@/types/projects'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Label } from '@/components/ui/label'
 import { RecheckMarksPanel } from '@/components/domain/RecheckMarksPanel'
 import { ResearchArtifactsPanel } from '@/components/domain/ResearchArtifactsPanel'
 import { Badge } from '@/components/ui/badge'
@@ -40,6 +48,10 @@ export function PreparePage() {
   const { data: documents = [] } = useDocuments(projectId, null, true)
   const save = useSaveWritingState(projectId).mutate
   const phaseSyncProject = useRef('')
+  const scenariosQuery = useScenarios()
+  const updateProject = useUpdateProject(projectId)
+  const [switchOpen, setSwitchOpen] = useState(false)
+  const [targetScenario, setTargetScenario] = useState<ProjectScenario>('undergraduate_thesis')
 
   // Entering this route records the user's current phase without changing any preparation content.
   useEffect(() => {
@@ -94,6 +106,26 @@ export function PreparePage() {
     confirmedDocuments.length === 0 && '将任务书、论文或其他材料加入资料库',
   ].filter((item): item is string => Boolean(item))
   const summary = briefSummary(state.brief)
+  const currentProfile = scenarioProfile(scenariosQuery.data, state.scenario)
+  const currentLabel = currentProfile?.label ?? scenarioFallbackLabel(state.scenario)
+  const targetLabel = scenarioProfile(scenariosQuery.data, targetScenario)?.label ?? scenarioFallbackLabel(targetScenario)
+  const openSwitch = () => {
+    setTargetScenario(state.scenario)
+    setSwitchOpen(true)
+  }
+  const switchScenario = async () => {
+    if (targetScenario === state.scenario) {
+      setSwitchOpen(false)
+      return
+    }
+    try {
+      await updateProject.mutateAsync({ scenario: targetScenario })
+      toast.success(`已切换为「${targetLabel}」。`)
+      setSwitchOpen(false)
+    } catch {
+      toast.error('切换失败，请稍后重试。项目内容没有变化。')
+    }
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-[12px] overflow-hidden p-[16px] sm:p-5 lg:grid lg:gap-4 lg:grid-cols-[minmax(250px,0.78fr)_minmax(0,1.8fr)] lg:overflow-hidden">
@@ -132,6 +164,18 @@ export function PreparePage() {
           <h1 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">和研究顾问一起理清思路</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">直接说你的想法、困惑或手头材料。助手会循序追问、整理成研究蓝图；确认后才会保存。</p>
         </div>
+
+        <Card className="rounded-2xl border-border/50 shadow-sm">
+          <CardHeader className="px-4 pb-2 pt-4">
+            <CardTitle className="text-sm">论文场景</CardTitle>
+            <CardDescription>决定默认的章节结构与检查项，不会限制你的写法。</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center justify-between gap-2 px-4 pb-4">
+            <p className="text-sm font-medium">{currentLabel}</p>
+            <Button variant="outline" size="sm" className="min-h-11" onClick={openSwitch}>切换场景</Button>
+            {isGuest ? <p className="w-full text-[11px] leading-5 text-muted-foreground">游客项目保存在此浏览器；切换场景不会删除已有内容。</p> : null}
+          </CardContent>
+        </Card>
 
         <Card className="rounded-2xl border-border/50 shadow-sm">
           <CardHeader className="px-4 pb-2 pt-4">
@@ -210,6 +254,41 @@ export function PreparePage() {
           </div>
         ) : <AiPanel projectId={projectId} mode="preparation" />}
       </section>
+
+      <Dialog open={switchOpen} onOpenChange={setSwitchOpen}>
+        <DialogContent className="max-h-[90dvh] w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-border/40 bg-background p-5 shadow-strong sm:max-w-[440px] sm:p-6">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-semibold tracking-tight">切换论文场景</DialogTitle>
+            <DialogDescription className="text-sm leading-6 text-muted-foreground">
+              已有文件、章节计划和检查报告都会保留。检查项会按新场景执行；缺少的章节会在检查结果里列出，你可以按需补充。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">当前场景：{currentLabel}</p>
+            <div className="space-y-2">
+              <Label htmlFor="target-scenario" className="text-[13px] font-medium">切换为</Label>
+              <Select value={targetScenario} onValueChange={(value) => setTargetScenario(value as ProjectScenario)}>
+                <SelectTrigger id="target-scenario" aria-label="切换为" className="h-12 w-full rounded-lg border-border/40 bg-muted/40 px-3 text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" align="start" className="w-[var(--radix-select-trigger-width)]">
+                  {scenariosQuery.data?.map((profile) => (
+                    <SelectItem key={profile.key} value={profile.key}>{profile.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter className="gap-2 pt-2 sm:justify-end">
+            <Button variant="ghost" className="min-h-11" onClick={() => setSwitchOpen(false)} disabled={updateProject.isPending}>
+              保留当前场景
+            </Button>
+            <Button className="min-h-11" onClick={() => void switchScenario()} disabled={updateProject.isPending || targetScenario === state.scenario}>
+              {updateProject.isPending ? '正在切换…' : '切换场景'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

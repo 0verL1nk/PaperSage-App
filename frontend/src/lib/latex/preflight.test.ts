@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { normalizePreflightPath, runPreflight, stripLatexComments } from './preflight'
+import type { ScenarioProfile } from '@/types/scenario'
 
 const text = String.raw
 
@@ -378,5 +379,112 @@ ${citations}
     const rules = result.issues.map((item) => item.rule)
     expect(rules).toContain('missing-bib-file')
     expect(rules).toContain('no-bibliography')
+  })
+})
+
+describe('scenario structure rules', () => {
+  const profile = (overrides: Partial<ScenarioProfile>): ScenarioProfile => ({
+    key: 'undergraduate_thesis',
+    version: 'test-v1',
+    label: '本科毕业论文',
+    summary: '',
+    placeholders: ['请在此撰写'],
+    sections: [],
+    checks: {
+      maxTopLevelSections: 0,
+      requireAbstract: false,
+      requireKeywords: false,
+      requireBibliography: false,
+    },
+    recommendedNormPackKey: '',
+    ...overrides,
+  })
+
+  const thesis = profile({
+    sections: [
+      { id: 'design', title: '设计', responsibility: '', filePath: 'sections/design.tex', required: true, order: 1 },
+      { id: 'implementation', title: '实现', responsibility: '', filePath: 'sections/implementation.tex', required: true, order: 2 },
+      { id: 'evaluation', title: '测试', responsibility: '', filePath: 'sections/evaluation.tex', required: true, order: 3 },
+    ],
+    checks: {
+      deliveryChain: ['sections/design.tex', 'sections/implementation.tex', 'sections/evaluation.tex'],
+      maxTopLevelSections: 0,
+      requireAbstract: false,
+      requireKeywords: false,
+      requireBibliography: false,
+    },
+  })
+
+  it('reports missing required sections and the thesis delivery chain', () => {
+    const result = runPreflight({
+      files: [{ path: 'main.tex', content: text`\documentclass{ctexart}
+\begin{document}
+正文
+\end{document}` }],
+      profile: thesis,
+    })
+    expect(result.issues.some((item) => item.rule === 'scenario-required-file' && item.severity === 'serious')).toBe(true)
+    expect(result.issues.some((item) => item.rule === 'scenario-delivery-chain')).toBe(true)
+    expect(result.checks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'scenario-delivery-chain', label: '设计—实现—测试交付链', status: 'issue' }),
+    ]))
+  })
+
+  it('flags only the paper format rules for an intro paper profile', () => {
+    const paper = profile({
+      key: 'intro_paper',
+      checks: {
+        maxTopLevelSections: 1,
+        requireAbstract: true,
+        requireKeywords: true,
+        requireBibliography: true,
+      },
+    })
+    const result = runPreflight({
+      files: [{ path: 'main.tex', content: text`\documentclass{ctexart}
+\begin{document}
+\section{一}
+正文
+\section{二}
+正文
+\end{document}` }],
+      profile: paper,
+    })
+    const format = result.issues.find((item) => item.rule === 'scenario-format' && item.title === '小论文体例')
+    expect(format?.detail).toContain('一级章节')
+    expect(format?.detail).toContain('摘要')
+    expect(format?.detail).toContain('参考文献')
+    expect(result.checks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'scenario-format', label: '小论文体例', status: 'issue' }),
+    ]))
+  })
+
+  it('aggregates placeholder hits into one issue when a profile is present', () => {
+    const result = runPreflight({
+      files: [
+        { path: 'a.tex', content: '请在此撰写「甲」的内容。' },
+        { path: 'b.tex', content: '请在此撰写「乙」的内容。' },
+      ],
+      profile: profile({}),
+    })
+    const hits = result.issues.filter((item) => item.rule === 'template-placeholder')
+    expect(hits).toHaveLength(1)
+    expect(hits[0].detail).toContain('2 个文件')
+  })
+
+  it('reports adopted plan sections missing from the plan', () => {
+    const result = runPreflight({
+      files: [
+        { path: 'sections/design.tex', content: text`\section{设计}
+正文` },
+        { path: 'sections/implementation.tex', content: text`\section{实现}
+正文` },
+        { path: 'sections/evaluation.tex', content: text`\section{测试}
+正文` },
+      ],
+      profile: thesis,
+      plan: { status: 'adopted', sections: [{ id: 'design', title: '设计', filePath: 'sections/design.tex' }] },
+    })
+    expect(result.issues.some((item) => item.rule === 'scenario-plan-align')).toBe(true)
   })
 })

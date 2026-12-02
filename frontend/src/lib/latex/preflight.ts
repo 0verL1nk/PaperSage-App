@@ -1,5 +1,6 @@
 import { parseBibEntries } from './bibtex'
 import type { BibEntry } from './bibtex'
+import type { ScenarioProfile } from '@/types/scenario'
 
 /**
  * 全项目秒级确定性体检（纯函数，无模型）。
@@ -36,10 +37,26 @@ export type PreflightFile = {
   content: string
 }
 
+export type PreflightPlan = {
+  status: string
+  sections?: { id: string; title: string; filePath?: string }[]
+}
+
 export type PreflightInput = {
   files: PreflightFile[]
   /** 服务端识别的主文件；省略时按 \documentclass 自行识别（游客态）。 */
   roots?: string[]
+  /** 当前项目的论文场景配置；缺省时跳过场景结构规则（配置未加载/读取失败）。 */
+  profile?: ScenarioProfile | null
+  /** 已采用的章节计划；没有时不做计划对齐。 */
+  plan?: PreflightPlan | null
+}
+
+/** 场景结构检查的核对结果：即使通过也要在界面上可见，避免「看不见的检查」。 */
+export type PreflightCheck = {
+  id: string
+  label: string
+  status: 'pass' | 'issue'
 }
 
 export type PreflightResult = {
@@ -49,6 +66,8 @@ export type PreflightResult = {
   warnings: string[]
   /** 正文声明的 .bib 文件（已按声明文件目录解析、去重）。 */
   bibFiles: string[]
+  /** 场景专属结构检查的核对结论；没有场景配置时为空。 */
+  checks: PreflightCheck[]
 }
 
 const DOCUMENTCLASS_RE = /\\documentclass(?:\[[^\]]*\])?\s*\{[^}]+\}/
@@ -142,12 +161,130 @@ function issue(
   }
 }
 
+/**
+ * 去掉注释、提示文字与章节命令后，判断文件里是否已有真实正文。
+ * 只看「有没有内容」，不评价写得好不好。
+ */
+function hasBody(content: string, placeholders: string[]): boolean {
+  let scan = stripLatexComments(stripVerbatim(content))
+  for (const placeholder of placeholders) scan = scan.split(placeholder).join('')
+  scan = scan
+    .replace(/\\(?:sub)*section\*?\s*\{[^}]*\}/g, '')
+    .replace(/\\(?:begin|end)\s*\{(?:abstract|document)\}/g, '')
+    .replace(/\\(?:maketitle|tableofcontents|newpage|clearpage|noindent|textbf|bibliographystyle|bibliography)\s*(?:\{[^}]*\})?/g, '')
+  return /[\p{L}\p{N}]/u.test(scan.replace(/[{}%]/g, ''))
+}
+
+/**
+ * 场景结构检查：所有判据都来自 profile 数据，不写场景分支，也不产生语义结论。
+ * 返回值既含问题，也含逐项核对结论，便于页面显示「查过哪几条」。
+ */
+function scenarioRules(
+  files: PreflightFile[],
+  byPath: Map<string, PreflightFile>,
+  profile: ScenarioProfile,
+  plan: PreflightPlan | null | undefined,
+): { issues: PreflightIssue[]; checks: PreflightCheck[] } {
+  const issues: PreflightIssue[] = []
+  const checks: PreflightCheck[] = []
+  const placeholders = [...new Set([...profile.placeholders, ...TEMPLATE_PLACEHOLDERS])]
+  const required = profile.sections.filter((section) => section.required && section.filePath)
+  const pathOf = (section: { filePath?: string }) => normalizePreflightPath(section.filePath ?? '')
+
+  const missing = required.filter((section) => !byPath.has(pathOf(section)))
+  if (missing.length) {
+    issues.push(issue(
+      'scenario-required-file',
+      'serious',
+      missing.length === 1 ? `缺少「${missing[0].title}」` : `缺少 ${missing.length} 个必需章节`,
+      `章节结构里需要这些章节，但项目里没有：${missing.map((section) => `${section.title}（${section.filePath}）`).join('、')}。可以在写作页新建对应文件。`,
+      missing[0].filePath,
+    ))
+  }
+  const empty = required.filter((section) => {
+    const file = byPath.get(pathOf(section))
+    return Boolean(file) && !hasBody(file!.content, placeholders)
+  })
+  if (empty.length) {
+    issues.push(issue(
+      'scenario-required-file',
+      'suggestion',
+      '章节还没有正文',
+      `这些文件里只有标题或提示文字：${empty.map((section) => section.title).join('、')}。写完后重新检查即可。`,
+      empty[0].filePath,
+    ))
+  }
+  checks.push({ id: 'scenario-required-file', label: '必需章节', status: missing.length || empty.length ? 'issue' : 'pass' })
+
+  const chain = profile.checks.deliveryChain ?? []
+  if (chain.length) {
+    const broken = chain.filter((path) => {
+      const file = byPath.get(normalizePreflightPath(path))
+      return !file || !hasBody(file.content, placeholders)
+    })
+    if (broken.length) {
+      issues.push(issue(
+        'scenario-delivery-chain',
+        'serious',
+        '设计—实现—测试交付链',
+        `这些章节文件缺失或还没有正文：${broken.join('、')}。三章要能互相对应：设计里提出的目标，实现里要有落地，测试里要有验证。`,
+        broken[0],
+      ))
+    }
+    checks.push({ id: 'scenario-delivery-chain', label: '设计—实现—测试交付链', status: broken.length ? 'issue' : 'pass' })
+  }
+
+  const texFiles = files.filter((file) => file.path.toLowerCase().endsWith('.tex'))
+  const formatProblems: string[] = []
+  const maxSections = profile.checks.maxTopLevelSections
+  if (maxSections > 0) {
+    const count = texFiles.reduce((total, file) => total + (scanSource(file.content).match(/\\section\*?\s*\{/g)?.length ?? 0), 0)
+    if (count > maxSections) formatProblems.push(`当前有 ${count} 个一级章节，建议不超过 ${maxSections} 个。可以合并相近章节。`)
+  }
+  const joined = texFiles.map((file) => scanSource(file.content)).join('\n')
+  if (profile.checks.requireAbstract && !joined.includes('\\begin{abstract}')) {
+    formatProblems.push('没有找到摘要。摘要需要写清目的、方法、主要结果与结论。')
+  }
+  if (profile.checks.requireKeywords && !joined.includes('关键词')) {
+    issues.push(issue('scenario-format', 'suggestion', '缺少关键词', '摘要后没有找到关键词。关键词用分号隔开，3–5 个即可。'))
+    formatProblems.push('缺少关键词。')
+  }
+  if (profile.checks.requireBibliography && !files.some((file) => file.path.toLowerCase().endsWith('.bib'))
+    && !joined.includes('\\bibitem') && !joined.includes('\\bibliography') && !joined.includes('\\addbibresource')) {
+    formatProblems.push('项目里没有参考文献文件（.bib）或文献表。可以在 back/references.bib 中登记文献。')
+  }
+  if (formatProblems.length) {
+    issues.push(issue('scenario-format', 'serious', '小论文体例', formatProblems.join(' ')))
+  }
+  checks.push({ id: 'scenario-format', label: '小论文体例', status: formatProblems.length ? 'issue' : 'pass' })
+
+  if (plan?.status === 'adopted') {
+    const planSections = plan.sections ?? []
+    const planPaths = new Set(planSections.map((section) => normalizePreflightPath(section.filePath ?? '')).filter(Boolean))
+    const planTitles = new Set(planSections.map((section) => section.title))
+    const missingInPlan = required.filter((section) => !planPaths.has(pathOf(section)) && !planTitles.has(section.title))
+    if (missingInPlan.length) {
+      issues.push(issue(
+        'scenario-plan-align',
+        'suggestion',
+        '章节计划与当前场景不一致',
+        `章节计划里没有：${missingInPlan.map((section) => section.title).join('、')}。可以在准备页补充，不影响继续检查。`,
+      ))
+    }
+    checks.push({ id: 'scenario-plan-align', label: '章节计划对齐', status: missingInPlan.length ? 'issue' : 'pass' })
+  }
+
+  return { issues, checks }
+}
+
 /** 对项目快照跑一遍确定性体检；不做任何语义判断。 */
 export function runPreflight(input: PreflightInput): PreflightResult {
   const files = input.files.map((f) => ({ path: normalizePreflightPath(f.path), content: f.content }))
   const byPath = new Map(files.map((f) => [f.path, f]))
   const issues: PreflightIssue[] = []
   const warnings: string[] = []
+  const checks: PreflightCheck[] = []
+  const placeholderHits: { filePath: string; placeholder: string; line: number }[] = []
 
   const roots = input.roots?.length
     ? input.roots.map(normalizePreflightPath)
@@ -409,12 +546,10 @@ export function runPreflight(input: PreflightInput): PreflightResult {
         issue('todo-marker', 'suggestion', '残留待办标记', `${file.path} 里还有 ${match[0]}，交稿前请处理。`, file.path, lineAt(content, match.index ?? 0)),
       )
     }
-    for (const placeholder of TEMPLATE_PLACEHOLDERS) {
+    for (const placeholder of [...TEMPLATE_PLACEHOLDERS, ...(input.profile?.placeholders ?? [])]) {
       const index = content.indexOf(placeholder)
       if (index >= 0) {
-        issues.push(
-          issue('template-placeholder', 'suggestion', '残留模板占位文字', `${file.path} 里还有「${placeholder}」，请替换成真实内容。`, file.path, lineAt(content, index)),
-        )
+        placeholderHits.push({ filePath: file.path, placeholder, line: lineAt(content, index) })
       }
     }
     if (!content.trim() && included.has(file.path)) {
@@ -422,7 +557,38 @@ export function runPreflight(input: PreflightInput): PreflightResult {
     }
   }
 
+  // 有场景配置时把占位文字聚合成一条，避免新项目一打开就被逐文件提醒刷屏。
+  if (input.profile) {
+    if (placeholderHits.length) {
+      const filesWithPlaceholders = [...new Set(placeholderHits.map((hit) => hit.filePath))]
+      issues.push(issue(
+        'template-placeholder',
+        'suggestion',
+        '还有文件保留着提示文字',
+        `共 ${filesWithPlaceholders.length} 个文件包含「请在此撰写」等提示，替换成真实内容后重新检查。`,
+        filesWithPlaceholders[0],
+      ))
+    }
+  } else {
+    for (const hit of placeholderHits) {
+      issues.push(issue(
+        'template-placeholder',
+        'suggestion',
+        '残留模板占位文字',
+        `${hit.filePath} 里还有「${hit.placeholder}」，请替换成真实内容。`,
+        hit.filePath,
+        hit.line,
+      ))
+    }
+  }
+
+  if (input.profile) {
+    const result = scenarioRules(files, byPath, input.profile, input.plan)
+    issues.push(...result.issues)
+    checks.push(...result.checks)
+  }
+
   issues.sort((a, b) => (a.filePath ?? '').localeCompare(b.filePath ?? '') || (a.line ?? 0) - (b.line ?? 0))
   if (files.length === 0) warnings.push('项目里还没有 .tex 文件。')
-  return { issues, roots, checkedFiles: files.length, warnings, bibFiles }
+  return { issues, roots, checkedFiles: files.length, warnings, bibFiles, checks }
 }

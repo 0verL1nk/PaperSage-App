@@ -4,15 +4,19 @@
 TBD - created by archiving change writing-workbench-foundation. Update Purpose after archive.
 ## Requirements
 ### Requirement: 项目场景
-系统 SHALL 在创建项目时要求选择论文场景（本科毕业论文 `undergraduate_thesis` / 入门级学术小论文 `intro_paper`）并持久化；存量项目与未显式选择的请求 SHALL 默认 `undergraduate_thesis`。场景切换不在本能力内。
+系统 SHALL 在创建项目时要求选择论文场景（本科毕业论文 `undergraduate_thesis` / 入门级学术小论文 `intro_paper`）并持久化；存量项目与未显式选择的请求 SHALL 默认 `undergraduate_thesis`。新建项目 SHALL 按所选场景物化各自的多文件章节骨架（本科 10 个文件 / 小论文 7 个文件），任一文件创建失败时 MUST 清理本次已创建的文件。场景 SHALL 可切换，切换只更新项目场景字段，MUST NOT 删除或改写已有 LaTeX 文件、章节计划与检查报告；检查项按新场景执行，缺失章节由检查如实列出。
 
 #### Scenario: 创建项目时选择场景
 - **WHEN** 用户在新建项目对话框选择「入门级学术小论文」并提交
-- **THEN** 项目以 `intro_paper` 场景保存，项目列表与工作台展示该场景
+- **THEN** 项目以 `intro_paper` 场景保存，并生成摘要、4 章正文与参考文献共 7 个文件
 
 #### Scenario: 未选择场景的兼容
 - **WHEN** 创建请求未携带场景，或读取存量项目
 - **THEN** 系统返回默认场景 `undergraduate_thesis`，不报错
+
+#### Scenario: 切换场景不丢内容
+- **WHEN** 用户把已有项目从本科毕业论文切换为入门级学术小论文
+- **THEN** 项目场景字段更新，已有 LaTeX 文件、章节计划与检查报告数量与内容保持不变
 
 ### Requirement: 项目写作状态持久化
 系统 SHALL 为每个项目提供一份写作状态（研究蓝图、课题要求、三阶段状态、当前阶段、修订号），支持读取与整体保存；首次读取 SHALL 返回结构完整的默认状态而不要求先创建记录；保存 SHALL 使用修订号做乐观锁，冲突时返回 409 与最新状态，且 MUST NOT 覆盖服务端已保存的数据。

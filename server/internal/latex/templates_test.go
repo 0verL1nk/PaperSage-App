@@ -8,51 +8,70 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/0verL1nk/GraduateProject/server/internal/latex"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 )
 
-// 新建项目骨架：两个场景都必须下发中文起始骨架，且保留可被「检查完善」识别的占位文字。
-func TestTemplateForScenario(t *testing.T) {
-	thesis := latex.TemplateForScenario("undergraduate_thesis")
-	assert.Contains(t, thesis, `\documentclass[UTF8,a4paper,12pt]{ctexart}`)
-	assert.Contains(t, thesis, `\section{绪论}`)
-	assert.Contains(t, thesis, `\section{总结与展望}`)
-	for _, marker := range []string{"论文标题", "作者姓名", "从这里开始撰写"} {
-		assert.Contains(t, thesis, marker)
-	}
-	assert.NotContains(t, thesis, "New Project")
-	assert.NotContains(t, thesis, "Write your content here.")
-
-	paper := latex.TemplateForScenario("intro_paper")
-	assert.NotEqual(t, thesis, paper)
-	assert.Contains(t, paper, `\section{引言}`)
-	assert.Contains(t, paper, `\section{结论}`)
-	assert.NotContains(t, paper, `\section{绪论}`)
-	for _, marker := range []string{"论文标题", "作者姓名", "从这里开始撰写"} {
-		assert.Contains(t, paper, marker)
-	}
-
-	// 未知/空场景回退到本科毕业论文骨架。
-	assert.Equal(t, thesis, latex.TemplateForScenario(""))
-	assert.Equal(t, thesis, latex.TemplateForScenario("unknown"))
+type createdProject struct {
+	Data struct {
+		ID string `json:"id"`
+	} `json:"data"`
 }
 
-func TestProjectCreationSeedsScenarioTemplate(t *testing.T) {
-	ts := testutil.New(t)
-	body, err := json.Marshal(map[string]any{"name": "学术小论文模板", "scenario": "intro_paper"})
+type listedFiles struct {
+	Data struct {
+		Files []struct {
+			FilePath string `json:"file_path"`
+		} `json:"files"`
+	} `json:"data"`
+}
+
+func createProject(t *testing.T, ts *testutil.TestServer, scenario string) string {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"name": "场景骨架-" + scenario, "scenario": scenario})
 	require.NoError(t, err)
 	resp := ts.Do(t, http.MethodPost, "/api/v1/projects/", body)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	var created struct {
-		Data struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
+	var created createdProject
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&created))
 	require.NotEmpty(t, created.Data.ID)
+	return created.Data.ID
+}
 
-	resp = ts.Do(t, http.MethodGet, "/api/v1/projects/"+created.Data.ID+"/latex-files/main.tex", nil)
+func listProjectFiles(t *testing.T, ts *testutil.TestServer, projectID string) []string {
+	t.Helper()
+	resp := ts.Do(t, http.MethodGet, "/api/v1/projects/"+projectID+"/latex-files", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var files listedFiles
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&files))
+	paths := make([]string, 0, len(files.Data.Files))
+	for _, file := range files.Data.Files {
+		paths = append(paths, file.FilePath)
+	}
+	return paths
+}
+
+// 新建项目必须按场景物化各自的章节骨架：本科 10 个文件，小论文 7 个文件。
+func TestProjectCreationSeedsScenarioSkeletons(t *testing.T) {
+	ts := testutil.New(t)
+
+	thesisID := createProject(t, ts, "undergraduate_thesis")
+	thesisFiles := listProjectFiles(t, ts, thesisID)
+	assert.Len(t, thesisFiles, 10)
+	assert.Contains(t, thesisFiles, "main.tex")
+	assert.Contains(t, thesisFiles, "front/abstract.tex")
+	assert.Contains(t, thesisFiles, "sections/03-design.tex")
+	assert.Contains(t, thesisFiles, "sections/05-evaluation.tex")
+	assert.Contains(t, thesisFiles, "back/references.bib")
+	assert.Contains(t, thesisFiles, "back/acknowledgements.tex")
+
+	paperID := createProject(t, ts, "intro_paper")
+	paperFiles := listProjectFiles(t, ts, paperID)
+	assert.Len(t, paperFiles, 7)
+	assert.Contains(t, paperFiles, "sections/02-method.tex")
+	assert.Contains(t, paperFiles, "sections/04-conclusion.tex")
+	assert.NotContains(t, paperFiles, "sections/03-design.tex")
+
+	resp := ts.Do(t, http.MethodGet, "/api/v1/projects/"+thesisID+"/latex-files/main.tex", nil)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	var file struct {
 		Data struct {
@@ -60,7 +79,6 @@ func TestProjectCreationSeedsScenarioTemplate(t *testing.T) {
 		} `json:"data"`
 	}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&file))
-	assert.Contains(t, file.Data.Content, `\section{引言}`)
+	assert.Contains(t, file.Data.Content, `\input{sections/03-design}`)
 	assert.Contains(t, file.Data.Content, "论文标题")
-	assert.NotContains(t, file.Data.Content, "New Project")
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/recheck"
 	"github.com/0verL1nk/GraduateProject/server/internal/research"
 	"github.com/0verL1nk/GraduateProject/server/internal/review"
+	"github.com/0verL1nk/GraduateProject/server/internal/scenario"
 	"github.com/0verL1nk/GraduateProject/server/internal/settings"
 	"github.com/0verL1nk/GraduateProject/server/internal/sources"
 	"github.com/0verL1nk/GraduateProject/server/internal/storage"
@@ -188,6 +189,7 @@ func Build(ctx context.Context, cfg *config.Settings) (*App, error) {
 	adminMw := authSvc.ChainMiddleware(auth.AdminRequired())
 
 	auth.Mount(v1, authSvc)
+	scenario.Mount(v1)
 	projects.Mount(v1, authSvc.AuthRequired(), projSvc)
 	writingstate.Mount(v1, authSvc.AuthRequired(), writingstate.NewService(db))
 	documents.Mount(v1, authSvc.AuthRequired(), docSvc)

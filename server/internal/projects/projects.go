@@ -586,6 +586,7 @@ type updateRequest struct {
 	Description *string    `json:"description"`
 	GroupID     *uuid.UUID `json:"group_id"`
 	Status      *string    `json:"status"`
+	Scenario    *string    `json:"scenario"`
 }
 
 func (s *Service) updateProject(c *gin.Context) {
@@ -597,6 +598,11 @@ func (s *Service) updateProject(c *gin.Context) {
 	}
 	var req updateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
+		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
+		return
+	}
+	// 切换场景只改项目字段；LaTeX 文件、研究产物与检查报告一律不动。
+	if req.Scenario != nil && *req.Scenario != store.ScenarioUndergraduateThesis && *req.Scenario != store.ScenarioIntroPaper {
 		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
 		return
 	}
@@ -631,6 +637,9 @@ func (s *Service) updateProject(c *gin.Context) {
 	}
 	if req.Status != nil {
 		p.Status = *req.Status
+	}
+	if req.Scenario != nil {
+		p.Scenario = *req.Scenario
 	}
 	_ = s.DB.WithContext(ctx).Save(p).Error
 	_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(toProjectResponse(p, s.loadGroup(ctx, p)), ""))

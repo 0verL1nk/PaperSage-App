@@ -299,13 +299,19 @@ export async function createGuestProject(input: { name: string; description?: st
   })
 }
 
-export async function updateGuestProject(projectId: string, patch: { name?: string; description?: string; group_id?: string | null; status?: string }): Promise<Project> {
-  return withStore('projects', 'readwrite', async (tx) => {
+export async function updateGuestProject(projectId: string, patch: { name?: string; description?: string; group_id?: string | null; status?: string; scenario?: ProjectScenario }): Promise<Project> {
+  return withStore(['projects', 'writingStates'], 'readwrite', async (tx) => {
     const store = tx.objectStore('projects')
     const project = await requestResult(store.get(projectId)) as Project | undefined
     if (!project || project.is_deleted) throw new Error('找不到该项目。')
     const updated = { ...project, ...patch, updated_at: now() }
     store.put(updated)
+    // 写作状态里的场景由项目派生；本地切换后同步，避免读到旧场景。
+    if (patch.scenario) {
+      const states = tx.objectStore('writingStates')
+      const state = await requestResult(states.get(projectId)) as WritingState | undefined
+      if (state) states.put({ ...state, scenario: patch.scenario })
+    }
     return updated
   })
 }
