@@ -264,7 +264,6 @@ for (const testCase of cases) {
     // Multi-file coverage: every \input target must own at least one line
     // reference. Short children only emit kern/current records, so count all
     // record forms rather than only the box records used for coordinates.
-    const sourceOf = (tag: number) => (parsed.inputs.get(tag) ?? '').replace(/^\.\//, '')
     for (const input of testCase.inputs.filter((value) => value !== testCase.rootFile)) {
       const tags = [...parsed.inputs].filter(([, name]) => {
         const source = name.replace(/^\.\//, '')
