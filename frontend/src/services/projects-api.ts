@@ -26,10 +26,11 @@ export function useProjects(groupId?: string, includeDeleted = false) {
   })
 }
 
-export function useProject(projectId: string) {
+export function useProject(projectId: string, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: ['project', projectId],
     queryFn: () => useSessionStore.getState().isGuest ? getGuestProject(projectId) : get<Project>(PROJECTS.detail(projectId), { timeout: PAGE_QUERY_TIMEOUT_MS }),
+    enabled: options?.enabled ?? Boolean(projectId),
   })
 }
 
@@ -45,11 +46,12 @@ export function useCreateProject() {
 export function useUpdateProject(projectId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (payload: { name?: string; description?: string; group_id?: string; status?: string }) =>
+    mutationFn: (payload: { name?: string; description?: string; group_id?: string; status?: string; scenario?: ProjectScenario }) =>
       useSessionStore.getState().isGuest ? updateGuestProject(projectId, payload) : put<Project>(PROJECTS.detail(projectId), payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['projects'] })
       qc.invalidateQueries({ queryKey: ['project', projectId] })
+      qc.invalidateQueries({ queryKey: ['writing-state', projectId] })
     },
   })
 }

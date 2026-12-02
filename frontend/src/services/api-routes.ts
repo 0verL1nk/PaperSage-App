@@ -35,6 +35,11 @@ export const PROJECTS = {
   deleteProjectPermanently: (id: string) => `${V1}/projects/trash/project/${id}`,
 } as const
 
+// --- Scenarios (public read-only) ---
+export const SCENARIOS = {
+  list: `${V1}/scenarios`,
+} as const
+
 // --- Project writing state ---
 export const WRITING_STATE = {
   project: (projectId: string) => `${V1}/projects/${projectId}/writing-state`,

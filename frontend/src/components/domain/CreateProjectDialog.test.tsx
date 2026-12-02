@@ -5,6 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mutateAsync = vi.fn()
 const navigate = vi.fn()
 vi.mock('@/services/projects-api', () => ({ useCreateProject: () => ({ mutateAsync, isPending: false }) }))
+vi.mock('@/services/scenarios-api', () => ({
+  useScenarios: () => ({ data: [], isLoading: false, isError: false }),
+  scenarioProfile: () => null,
+}))
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }))
 
 import { CreateProjectDialog } from './CreateProjectDialog'

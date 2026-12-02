@@ -84,6 +84,11 @@ export function SelfCheckCard({
             <StatusBadge tone="neutral">{count('suggestion')} 个建议</StatusBadge>
             <span className="text-muted-foreground">已核对 {result.checkedFiles} 个文件</span>
           </div>
+          {result.checks?.length ? (
+            <p className="text-caption text-muted-foreground">
+              已核对：{result.checks.map((check) => `${check.label}（${check.status === 'pass' ? '通过' : '需处理'}）`).join('、')}
+            </p>
+          ) : null}
           <ul className="divide-y divide-border/60">
             {preview.map((issue) => <IssueRow key={issue.id} issue={issue} projectId={projectId} />)}
           </ul>

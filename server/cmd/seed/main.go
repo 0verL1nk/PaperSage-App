@@ -28,9 +28,10 @@ var (
 	e2eProjectID = uuid.MustParse("22222222-2222-2222-2222-222222222222")
 	e2eGroupID   = uuid.MustParse("33333333-3333-3333-3333-333333333333")
 
-	// 跨章节检查固定案例：4 章正文 + 已采用章节计划 + 可读证据资料。
-	e2eReviewProjectID  = uuid.MustParse("44444444-4444-4444-4444-444444444444")
-	e2eReviewDocumentID = uuid.MustParse("55555555-5555-5555-5555-555555555555")
+	// 跨章节检查固定案例（本科毕设 / 学术小论文各一套）。
+	e2eReviewProjectID     = uuid.MustParse("44444444-4444-4444-4444-444444444444")
+	e2eReviewDocumentID    = uuid.MustParse("55555555-5555-5555-5555-555555555555")
+	e2eIntroPaperProjectID = uuid.MustParse("66666666-6666-6666-6666-666666666666")
 
 	e2eUsername = "e2euser"
 	e2ePassword = "e2epass1" // 前端 zod 口令规则：≥8 位含字母数字
@@ -54,6 +55,9 @@ func reviewFileSeed() []seedFile {
 \begin{document}
 \input{chapters/intro}
 \input{chapters/method}
+\input{chapters/design}
+\input{chapters/implementation}
+\input{chapters/evaluation}
 \input{chapters/results}
 \input{chapters/conclusion}
 \end{document}
@@ -66,13 +70,76 @@ func reviewFileSeed() []seedFile {
 本研究共收集 120 份有效样本。
 采用问卷与访谈相结合的方式，覆盖 3 所高校的本科生。
 `},
+		// 设计—实现—测试刻意不闭环：设计声明三种角色，实现只做两种，测试只覆盖写作检查。
+		{"chapters/design.tex", "text/x-tex", `\section{系统需求与总体设计}
+系统支持管理员、教师、学生三种角色。
+写作检查模块负责定位章节目标与结论不一致的问题。
+`},
+		{"chapters/implementation.tex", "text/x-tex", `\section{系统实现}
+实现了管理员与学生两种角色。
+写作检查模块按章节单元调用模型完成审阅。
+`},
+		{"chapters/evaluation.tex", "text/x-tex", `\section{系统测试与结果分析}
+测试只覆盖写作检查主流程，未测试教师角色与性能。
+`},
 		{"chapters/results.tex", "text/x-tex", `\section{实验结果}
 本文提出了一种面向本科毕业论文的写作辅助方法。
 在固定测试集上的准确率达到 92\%。
 `},
 		{"chapters/conclusion.tex", "text/x-tex", `\section{结论}
 本研究共收集 200 份有效样本。
-结果表明该方法能够提升写作效率。
+三个目标均已实现并通过测试，表明该方法能够提升写作效率。
+`},
+	}
+}
+
+// introPaperFileSeed 是学术小论文固定案例：引言声称三项贡献，方法只覆盖两项，
+// 结果只与一个基线比较，结论仍写「全面优于现有方法」，用于演示贡献—结果不闭环。
+func introPaperFileSeed() []seedFile {
+	return []seedFile{
+		{"main.tex", "text/x-tex", `% !TEX program = xelatex
+\documentclass[UTF8,a4paper,12pt]{ctexart}
+\title{面向本科毕业论文的写作辅助方法}
+\author{示例作者}
+\begin{document}
+\maketitle
+\input{front/abstract}
+\input{sections/01-introduction}
+\input{sections/02-method}
+\input{sections/03-results-discussion}
+\input{sections/04-conclusion}
+\bibliographystyle{plain}
+\bibliography{back/references}
+\end{document}
+`},
+		{"front/abstract.tex", "text/x-tex", `\begin{abstract}
+本文提出面向本科毕业论文的写作辅助方法，并在跨章节检查中结合项目材料给出有据建议。
+实验显示写作建议采纳率提升 15\%。
+\end{abstract}
+
+\noindent\textbf{关键词：}写作辅助；跨章节检查；学术规范
+`},
+		{"sections/01-introduction.tex", "text/x-tex", `\section{引言}
+本科毕业论文写作中，章节目标与结论不一致、论断缺少证据的问题普遍存在。
+本文有三项贡献：第一，提出面向章节的写作建议方法；第二，构建跨章节检查流程；第三，在公开数据上全面优于现有方法。
+`},
+		{"sections/02-method.tex", "text/x-tex", `\section{方法}
+本文按「材料—计划—建议」组织写作建议，对应第一项贡献。
+跨章节检查复用项目已采用的学术规范，对应第二项贡献。
+`},
+		{"sections/03-results-discussion.tex", "text/x-tex", `\section{结果与讨论}
+我们在 1 个基线系统上做了比较，写作建议采纳率提升 8\%。
+样本规模较小，尚未做显著性检验。
+`},
+		{"sections/04-conclusion.tex", "text/x-tex", `\section{结论}
+本文的方法在实验中提升 15\%，全面优于现有方法。\cite{missing2024}
+后续将扩大样本规模。请在此撰写「局限」的内容，完成后删除本提示。
+`},
+		{"back/references.bib", "text/x-bibtex", `@misc{example2026,
+  author = {示例作者},
+  title  = {示例文献，请替换为真实文献},
+  year   = {2026}
+}
 `},
 	}
 }
@@ -167,6 +234,9 @@ func run() error {
 	if err := seedReviewCase(ctx, db, user); err != nil {
 		return err
 	}
+	if err := seedIntroPaperCase(ctx, db, user); err != nil {
+		return err
+	}
 
 	// ── S3 对象（可选）──
 	if cfg.S3Endpoint != "" {
@@ -182,8 +252,8 @@ func run() error {
 		f, err := os.OpenFile(ge, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err == nil {
 			_, _ = fmt.Fprintf(f,
-				"E2E_USER=%s\nE2E_PASS=%s\nE2E_PROJECT_ID=%s\nE2E_REVIEW_PROJECT_ID=%s\n",
-				e2eUsername, e2ePassword, e2eProjectID, e2eReviewProjectID)
+				"E2E_USER=%s\nE2E_PASS=%s\nE2E_PROJECT_ID=%s\nE2E_REVIEW_PROJECT_ID=%s\nE2E_INTRO_PAPER_PROJECT_ID=%s\n",
+				e2eUsername, e2ePassword, e2eProjectID, e2eReviewProjectID, e2eIntroPaperProjectID)
 			_ = f.Close()
 		}
 	}
@@ -320,6 +390,100 @@ func seedReviewCase(ctx context.Context, db *gorm.DB, user store.User) error {
 	return nil
 }
 
+// seedIntroPaperCase 幂等写入学术小论文固定案例：7 个文件、已采用的 6 节计划与写作状态。
+func seedIntroPaperCase(ctx context.Context, db *gorm.DB, user store.User) error {
+	_ = ctx
+	projectID := store.UUID{UUID: e2eIntroPaperProjectID}
+	var project store.Project
+	if err := db.Where("id = ?", projectID).First(&project).Error; err != nil {
+		desc := "固定演示案例：引言声称三项贡献，方法只覆盖两项；摘要写提升 15%、结果写 8%；结论引用不存在的文献。"
+		project = store.Project{
+			BaseModel:   store.BaseModel{ID: projectID},
+			Name:        "跨章节检查固定案例（学术小论文）",
+			Description: &desc,
+			OwnerID:     user.ID, GroupID: &store.UUID{UUID: e2eGroupID},
+			Status: "active", Scenario: store.ScenarioIntroPaper,
+		}
+		if err := db.Create(&project).Error; err != nil {
+			return err
+		}
+		fmt.Printf("✓ Created intro paper project id=%s\n", e2eIntroPaperProjectID)
+	} else {
+		fmt.Printf("= Intro paper project %s already exists, skipping\n", e2eIntroPaperProjectID)
+	}
+	if err := seedLatexFiles(db, projectID, introPaperFileSeed()); err != nil {
+		return err
+	}
+
+	var state store.ProjectWritingState
+	if err := db.Where("project_id = ?", projectID).First(&state).Error; err != nil {
+		brief, _ := json.Marshal(map[string]any{
+			"topic":            "面向本科毕业论文的写作辅助方法",
+			"background":       "章节目标与结论不一致、论断缺少证据的问题普遍存在。",
+			"questions":        []string{"如何让写作建议有据可查？"},
+			"goals":            []string{"验证贡献—方法—结果—结论的一致性检查"},
+			"scope_out":        []string{"不做查重与 AI 检测"},
+			"objects_and_data": "7 个文件与 1 个基线系统",
+			"methods":          "真实模型结合章节计划与原文证据进行语义审阅",
+			"key_chapters":     []string{"引言", "方法", "结果与讨论", "结论"},
+			"milestones":       []string{},
+			"constraints":      []string{"引用遵循 GB/T 7714"},
+			"known_facts":      []string{"结果只与 1 个基线比较，提升 8%"},
+			"assumptions":      []string{},
+			"unverified":       []string{"摘要与结论声称提升 15% 尚无实验记录"},
+		})
+		requirements, _ := json.Marshal([]map[string]string{
+			{"id": "r1", "text": "参考文献按 GB/T 7714 格式著录", "source": "期刊投稿要求", "note": ""},
+		})
+		phases, _ := json.Marshal(map[string]string{"prepare": "done", "write": "done", "review": "in_progress"})
+		state = store.ProjectWritingState{
+			ProjectID: projectID, Brief: datatypes.JSON(brief), Requirements: datatypes.JSON(requirements),
+			Phases: datatypes.JSON(phases), CurrentPhase: "review", Revision: 1,
+		}
+		if err := db.Create(&state).Error; err != nil {
+			return err
+		}
+		fmt.Println("✓ Created intro paper writing state")
+	}
+
+	var artifact store.ResearchArtifact
+	if err := db.Where("project_id = ? AND kind = ?", projectID, store.ResearchArtifactChapterPlan).First(&artifact).Error; err != nil {
+		artifact = store.ResearchArtifact{
+			ProjectID: projectID, Kind: store.ResearchArtifactChapterPlan, State: "active",
+			CurrentRevision: 1, CreatedBy: user.ID,
+		}
+		if err := db.Create(&artifact).Error; err != nil {
+			return err
+		}
+		revision := store.ResearchArtifactRevision{
+			ArtifactID: artifact.ID, Revision: 1, PayloadJSON: introPaperPlanPayload(),
+			Origin: "user", Status: store.ResearchArtifactRevisionAdopted, CreatedBy: user.ID,
+		}
+		if err := db.Create(&revision).Error; err != nil {
+			return err
+		}
+		if err := db.Model(&store.ResearchArtifact{}).Where("id = ?", artifact.ID).
+			Update("adopted_revision", 1).Error; err != nil {
+			return err
+		}
+		fmt.Println("✓ Created and adopted intro paper chapter plan")
+	}
+	return nil
+}
+
+func introPaperPlanPayload() []byte {
+	sections := []map[string]any{
+		{"id": "abstract", "title": "摘要与关键词", "responsibility": "目的、方法、主要结果与结论", "order": 1, "filePath": "front/abstract.tex"},
+		{"id": "introduction", "title": "1 引言", "responsibility": "研究背景、问题缺口与本文贡献", "order": 2, "filePath": "sections/01-introduction.tex"},
+		{"id": "method", "title": "2 方法", "responsibility": "方法、模型或系统设计", "order": 3, "filePath": "sections/02-method.tex", "dependencies": []string{"introduction"}},
+		{"id": "results_discussion", "title": "3 结果与讨论", "responsibility": "实验设置、结果、分析与局限", "order": 4, "filePath": "sections/03-results-discussion.tex", "dependencies": []string{"method"}},
+		{"id": "conclusion", "title": "4 结论", "responsibility": "回答引言问题、总结发现与后续工作", "order": 5, "filePath": "sections/04-conclusion.tex", "dependencies": []string{"results_discussion"}},
+		{"id": "references", "title": "参考文献", "responsibility": "BibTeX 文献库", "order": 6, "filePath": "back/references.bib"},
+	}
+	payload, _ := json.Marshal(map[string]any{"sections": sections})
+	return payload
+}
+
 func reviewPlanPayload(documentID uuid.UUID) []byte {
 	payload, _ := json.Marshal(map[string]any{
 		"sections": []map[string]any{
@@ -379,6 +543,9 @@ func seedS3(ctx context.Context, cfg *config.Settings) error {
 	}
 	for _, sf := range reviewFileSeed() {
 		uploadSeedObject(ctx, s3, e2eReviewProjectID, sf)
+	}
+	for _, sf := range introPaperFileSeed() {
+		uploadSeedObject(ctx, s3, e2eIntroPaperProjectID, sf)
 	}
 	docKey := reviewDocumentKey()
 	if s3.Exists(ctx, docKey) {

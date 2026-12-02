@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { ChevronDown } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { useCreateProject } from '@/services/projects-api'
+import { scenarioProfile, useScenarios } from '@/services/scenarios-api'
 import type { ProjectGroup } from '@/types/projects'
 import {
   Dialog,
@@ -36,7 +39,10 @@ export function CreateProjectDialog({ open, onOpenChange, groups }: CreateProjec
   const [groupId, setGroupId] = useState<string | null>(null)
   const [scenario, setScenario] = useState<ProjectScenario>('undergraduate_thesis')
   const [error, setError] = useState<string | null>(null)
+  const [showSections, setShowSections] = useState(false)
 
+  const scenariosQuery = useScenarios()
+  const profile = scenarioProfile(scenariosQuery.data, scenario)
   const createProject = useCreateProject()
   const isPending = createProject.isPending
   const navigate = useNavigate()
@@ -133,7 +139,38 @@ export function CreateProjectDialog({ open, onOpenChange, groups }: CreateProjec
                 <SelectItem value="intro_paper">入门级学术小论文</SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-[11px] leading-5 text-muted-foreground">场景用于展示对应写作流程，之后仍可自由往返各阶段。</p>
+            <p className="text-[11px] leading-5 text-muted-foreground">
+              {profile?.summary ?? (scenariosQuery.isLoading ? '正在读取章节结构…' : '会按所选场景创建章节结构，之后可以自由调整。')}
+            </p>
+            {profile ? (
+              <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-1">
+                <button
+                  type="button"
+                  aria-expanded={showSections}
+                  onClick={() => setShowSections((open) => !open)}
+                  className="flex min-h-11 w-full items-center justify-between gap-2 text-[12px] font-medium text-foreground"
+                >
+                  {showSections ? '收起章节结构' : '查看章节结构'}
+                  <ChevronDown className={cn('size-3.5 transition-transform', showSections && 'rotate-180')} />
+                </button>
+                {showSections ? (
+                  <div className="pb-2">
+                    <ol className="space-y-1 text-[11px] leading-5 text-muted-foreground">
+                      {profile.sections.map((section) => (
+                        <li key={section.id} className="flex gap-2">
+                          <span className="shrink-0 text-foreground">{section.title}</span>
+                          <span className="truncate">{section.filePath}</span>
+                        </li>
+                      ))}
+                    </ol>
+                    <p className="mt-1 text-[11px] leading-5 text-muted-foreground">创建后可以改名、增删章节，不会限制你的写法。</p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {scenariosQuery.isError ? (
+              <p className="text-[11px] leading-5 text-muted-foreground">章节结构暂时无法预览；创建后仍会按所选场景生成。</p>
+            ) : null}
           </div>
 
           {isGuest && (

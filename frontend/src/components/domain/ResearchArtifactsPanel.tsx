@@ -9,6 +9,10 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useLatexFiles } from '@/hooks/use-latex'
 import { friendlyErrorMessage } from '@/services/errors'
+import { useProject } from '@/services/projects-api'
+import { scenarioProfile, useScenarios } from '@/services/scenarios-api'
+import { mergeSkeleton, skeletonSections } from '@/views/projects/scenario-plan'
+import type { ScenarioProfile } from '@/types/scenario'
 import {
   useAddResearchRevision,
   useAdoptResearchRevision,
@@ -135,12 +139,13 @@ function PayloadView({ payload, kind }: { payload: ResearchPayload; kind: Resear
 }
 
 function PlanEditor({
-  artifact, projectId, busy, saving, onSave,
+  artifact, projectId, busy, saving, profile, onSave,
 }: {
   artifact: ResearchArtifact
   projectId: string
   busy: boolean
   saving: boolean
+  profile: ScenarioProfile | null
   onSave: (payload: ChapterPlanPayload, expectedRevision: number) => void
 }) {
   const current = artifact.current?.payload as unknown as ChapterPlanPayload | undefined
@@ -182,7 +187,18 @@ function PlanEditor({
           </Select>
         </div>
       ))}
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
+        {profile ? (
+          <Button
+            size="sm"
+            variant="outline"
+            title="保留已有章节，只补上当前场景缺少的必需章节。"
+            onClick={() => setSections((prev) => mergeSkeleton(prev, profile))}
+            disabled={busy}
+          >
+            补充缺失章节
+          </Button>
+        ) : null}
         <Button size="sm" variant="outline" onClick={add} disabled={busy}><Plus className="mr-1 size-3" />添加章节</Button>
         <Button size="sm" disabled={busy || sections.length === 0} onClick={() => onSave({ sections }, artifact.currentRevision)}>
           {saving ? <><Loader2 className="mr-1 size-3 animate-spin" />保存中…</> : '保存修改'}
@@ -199,6 +215,9 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
   const [pending, setPending] = useState<{ id: string; action: ActionKind } | null>(null)
   // 面板自带加载失败态与重试，不再叠加全局 toast（同 ReviewPage / recheck 面板）。
   const { data: artifacts = [], isLoading, error, refetch } = useResearchArtifacts(projectId, undefined, { silent: true })
+  const projectQuery = useProject(projectId)
+  const scenariosQuery = useScenarios()
+  const profile = scenarioProfile(scenariosQuery.data, projectQuery.data?.scenario)
   const create = useCreateResearchArtifact(projectId)
   const addRevision = useAddResearchRevision(projectId)
   const adopt = useAdoptResearchRevision(projectId)
@@ -212,7 +231,11 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
   }, [artifacts, kind])
 
   const onCreatePlan = async () => {
-    const payload: ChapterPlanPayload = { sections: [{ id: 's1', title: '引言', responsibility: '提出研究问题', order: 1 }] }
+    const payload: ChapterPlanPayload = {
+      sections: profile
+        ? skeletonSections(profile)
+        : [{ id: 's1', title: '引言', responsibility: '提出研究问题', order: 1 }],
+    }
     try {
       const artifact = await create.mutateAsync({ kind: 'chapter_plan', payload, origin: 'user' })
       setExpanded(artifact.id)
@@ -371,6 +394,7 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
                       projectId={projectId}
                       busy={busy}
                       saving={rowAction === 'save'}
+                      profile={profile}
                       onSave={async (payload, expectedRevision) => {
                         const saved = await runAction(artifact.id, 'save', '保存失败', '已保存', () =>
                           addRevision.mutateAsync({ artifactId: artifact.id, input: { expectedRevision, payload, origin: 'user' } }),

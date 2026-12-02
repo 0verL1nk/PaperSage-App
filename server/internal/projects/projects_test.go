@@ -34,6 +34,41 @@ func createProject(t *testing.T, ts *testutil.TestServer, name string) map[strin
 	return decodeData(t, resp)
 }
 
+// 切换场景只改 projects.scenario：已有 LaTeX 文件数量与路径必须原样保留。
+func TestScenarioSwitchKeepsExistingFiles(t *testing.T) {
+	ts := testutil.New(t)
+	p := createProject(t, ts, "场景切换不丢内容")
+	projectID := p["id"].(string)
+	uid := uuid.MustParse(projectID)
+
+	var before []store.LatexFile
+	require.NoError(t, ts.DB.Where("project_id = ?", store.UUID{UUID: uid}).Find(&before).Error)
+	require.Len(t, before, 10)
+
+	body, err := json.Marshal(map[string]any{"scenario": store.ScenarioIntroPaper})
+	require.NoError(t, err)
+	resp := ts.Do(t, http.MethodPut, "/api/v1/projects/"+projectID, body)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, store.ScenarioIntroPaper, decodeData(t, resp)["scenario"])
+
+	var after []store.LatexFile
+	require.NoError(t, ts.DB.Where("project_id = ?", store.UUID{UUID: uid}).Find(&after).Error)
+	beforePaths := make([]string, 0, len(before))
+	for _, file := range before {
+		beforePaths = append(beforePaths, file.FilePath)
+	}
+	afterPaths := make([]string, 0, len(after))
+	for _, file := range after {
+		afterPaths = append(afterPaths, file.FilePath)
+	}
+	assert.ElementsMatch(t, beforePaths, afterPaths)
+
+	bad, err := json.Marshal(map[string]any{"scenario": "unknown"})
+	require.NoError(t, err)
+	resp = ts.Do(t, http.MethodPut, "/api/v1/projects/"+projectID, bad)
+	assert.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+}
+
 func TestProjectCreationFailsAndRollsBackWhenDefaultTemplateFails(t *testing.T) {
 	ts := testutil.New(t)
 	ts.ProjectService.OnCreate = func(context.Context, uuid.UUID, uuid.UUID, string) error {
