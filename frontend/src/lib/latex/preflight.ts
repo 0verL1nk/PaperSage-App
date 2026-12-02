@@ -198,7 +198,6 @@ function scenarioRules(
       'serious',
       missing.length === 1 ? `缺少「${missing[0].title}」` : `缺少 ${missing.length} 个必需章节`,
       `章节结构里需要这些章节，但项目里没有：${missing.map((section) => `${section.title}（${section.filePath}）`).join('、')}。可以在写作页新建对应文件。`,
-      missing[0].filePath,
     ))
   }
   const empty = required.filter((section) => {

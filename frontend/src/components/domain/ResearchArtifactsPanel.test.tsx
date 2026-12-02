@@ -34,6 +34,14 @@ vi.mock('@/hooks/use-latex', () => ({
   useLatexFiles: () => ({ data: [{ file_path: 'main.tex' }, { file_path: 'chapters/method.tex' }] }),
 }))
 
+vi.mock('@/services/projects-api', () => ({
+  useProject: () => ({ data: { scenario: 'undergraduate_thesis' } }),
+}))
+vi.mock('@/services/scenarios-api', () => ({
+  useScenarios: () => ({ data: [] }),
+  scenarioProfile: () => null,
+}))
+
 function planArtifact(): ResearchArtifact {
   return {
     id: 'a1', projectId: 'p1', kind: 'chapter_plan', state: 'active',

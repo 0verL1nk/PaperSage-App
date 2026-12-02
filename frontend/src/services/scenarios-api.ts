@@ -2,6 +2,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { get } from '@/services'
+import { useSessionStore } from '@/store'
 import type { ProjectScenario } from '@/types/projects'
 import type { ScenarioProfile } from '@/types/scenario'
 import { SCENARIOS } from './api-routes'
@@ -11,10 +12,13 @@ export const scenarioKeys = {
 }
 
 export function useScenarios() {
+  // 游客工作区的硬约束是零云调用；离线时按中文字段名回退，不发公开配置请求。
+  const isGuest = useSessionStore((state) => state.isGuest)
   return useQuery({
     queryKey: scenarioKeys.all,
     queryFn: async () => (await get<ScenarioProfile[]>(SCENARIOS.list)) ?? [],
     staleTime: Infinity,
+    enabled: !isGuest,
   })
 }
 

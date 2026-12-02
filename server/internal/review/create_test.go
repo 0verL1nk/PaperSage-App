@@ -28,8 +28,25 @@ func TestCreateReviewRunPersistsUnits(t *testing.T) {
 
 	resp = ts.Do(t, http.MethodGet, "/api/v1/projects/"+project.Data.ID+"/review/options", nil)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var options struct {
+		Data struct {
+			Units []struct {
+				FilePaths []string `json:"filePaths"`
+			} `json:"units"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&options))
+	require.NotEmpty(t, options.Data.Units)
+	require.NotEmpty(t, options.Data.Units[0].FilePaths)
 
-	body := []byte(`{"clientRequestId":"review-create-test-1","scope":{"filePaths":["main.tex"],"dimensions":["goal_conclusion"]}}`)
+	body, err := json.Marshal(map[string]any{
+		"clientRequestId": "review-create-test-1",
+		"scope": map[string]any{
+			"filePaths":  options.Data.Units[0].FilePaths,
+			"dimensions": []string{"goal_conclusion"},
+		},
+	})
+	require.NoError(t, err)
 	resp = ts.Do(t, http.MethodPost, "/api/v1/projects/"+project.Data.ID+"/review-runs", body)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 

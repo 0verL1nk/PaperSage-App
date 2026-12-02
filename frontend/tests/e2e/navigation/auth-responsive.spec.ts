@@ -20,6 +20,14 @@ test('auth and browser-local guest entry remain usable on narrow phones through 
     unmockedApiRequests.push(route.request().url())
     await route.abort()
   })
+  // 场景配置是公开只读接口；登录后应用壳会读取，显式 mock 以满足零未 mock 调用门禁。
+  await page.route('**/api/v1/scenarios', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 200, data: [], info: '' }),
+    })
+  })
 
   const viewports = [
     { name: 'small phone', width: 320, height: 640 },

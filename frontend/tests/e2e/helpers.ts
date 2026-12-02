@@ -136,6 +136,15 @@ export async function mockWritingPageAPIs(page: Page) {
     })
   })
 
+  // 场景配置是公开只读接口；不 mock 会绕过「每个请求都有显式 mock」门禁（HELE-54）。
+  await page.route('**/api/v1/scenarios', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 200, data: [], info: '' }),
+    })
+  })
+
   // 准备页的「待复查」面板会读 open / resolved 两个状态；不 mock 会打到真实后端。
   await page.route(`**/api/v1/projects/${TEST_PROJECT_ID}/recheck-marks*`, async (route) => {
     await route.fulfill({
