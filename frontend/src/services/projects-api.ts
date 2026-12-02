@@ -150,7 +150,8 @@ export function usePermanentDeleteProject() {
   return useMutation({
     mutationFn: async (projectId: string) => {
       if (useSessionStore.getState().isGuest) await permanentlyDeleteGuestProject(projectId)
-      else await deleteFetch(PROJECTS.deleteProjectPermanently(projectId))
+      // 对话框内已有持久错误提示，不再叠一条会消失的全局 toast。
+      else await deleteFetch(PROJECTS.deleteProjectPermanently(projectId), { skipGlobalLoading: true })
       return { id: projectId }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['trash'] }),

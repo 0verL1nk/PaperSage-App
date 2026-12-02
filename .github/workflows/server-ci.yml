@@ -126,6 +126,8 @@ jobs:
           go test -tags=integration ./internal/store/ -v -run 'Migrate'
           # 并发一次性核销必须在真实 PG 上验证（SQLite 忽略行锁，串行不算并发）
           go test -tags=integration ./internal/auth/ -v -run 'TestEmailCodeConcurrentVerifyConsumesOnce'
+          # 项目级联删除依赖真实外键 RESTRICT 链（SQLite 单测未开启 foreign_keys）
+          go test -tags=integration ./internal/projects/ -v -run 'TestPurgeProjectPG'
 
   # 单测矩阵：linux + windows（主力开发环境是 Windows，曾出现仅 Windows
   # 可复现的问题：sqlite 句柄释放、路径分隔符）；race + 随机顺序

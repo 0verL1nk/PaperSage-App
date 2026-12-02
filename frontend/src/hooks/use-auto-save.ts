@@ -65,6 +65,8 @@ export function useAutoSave(saveMutation: SaveMutation): AutoSaveHandle {
         if (queuedContentRef.current.get(filePath) === entry && draftsRef.current.get(filePath) === content) {
           draftsRef.current.delete(filePath)
         }
+        // 保存成功后本地缓冲不再算「未保存的修改」：采纳批注等外部改动能安全刷新编辑器
+        if (localEditsRef.current === content) localEditsRef.current = null
       },
       (reason: unknown) => {
         const message = reason instanceof Error ? reason.message : String(reason)

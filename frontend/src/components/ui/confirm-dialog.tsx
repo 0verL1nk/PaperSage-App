@@ -23,6 +23,8 @@ interface ConfirmDialogProps {
   variant?: "default" | "destructive"
   onConfirm: () => void | Promise<void>
   isPending?: boolean
+  /** 非空时在对话框内展示失败原因；弹窗保持打开，供用户重试或取消。 */
+  errorMessage?: string | null
 }
 
 export function ConfirmDialog({
@@ -35,11 +37,16 @@ export function ConfirmDialog({
   variant = "default",
   onConfirm,
   isPending = false,
+  errorMessage,
 }: ConfirmDialogProps) {
   const { t } = useTranslation()
   const handleConfirm = async () => {
-    await onConfirm()
-    onOpenChange(false)
+    try {
+      await onConfirm()
+      onOpenChange(false)
+    } catch {
+      // 失败时保持打开，由调用方通过 errorMessage 展示原因。
+    }
   }
 
   return (
@@ -54,6 +61,11 @@ export function ConfirmDialog({
             {description}
           </DialogDescription>
         </DialogHeader>
+        {errorMessage ? (
+          <p role="alert" className="text-center text-sm text-destructive">
+            {errorMessage}
+          </p>
+        ) : null}
         <DialogFooter className="gap-2">
           <Button
             variant="outline"
