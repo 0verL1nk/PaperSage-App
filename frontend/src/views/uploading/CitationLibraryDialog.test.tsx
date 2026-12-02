@@ -147,6 +147,51 @@ describe('CitationLibraryDialog', () => {
     expect(screen.queryByText('确认要导入的文献')).not.toBeInTheDocument()
   })
 
+  it('上游故障显示「文献服务暂时不可用」，不误导成断网', async () => {
+    mocks.resolve.mockRejectedValue(new FrontendApiError('Citation metadata unavailable', { kind: 'backend', status: 424 }))
+    renderDialog()
+
+    fireEvent.change(screen.getByLabelText('DOI 或 arXiv 编号'), { target: { value: '2301.12345' } })
+    fireEvent.click(screen.getByRole('button', { name: '查找文献' }))
+
+    expect(await screen.findByText(/文献服务暂时不可用/)).toBeInTheDocument()
+    expect(screen.queryByText(/网络好像断开了/)).not.toBeInTheDocument()
+  })
+
+  it('新一轮查找会清掉上一轮的错误提示', async () => {
+    mocks.resolve.mockRejectedValue(new FrontendApiError('Citation metadata unavailable', { kind: 'backend', status: 424 }))
+    renderDialog()
+
+    fireEvent.change(screen.getByLabelText('DOI 或 arXiv 编号'), { target: { value: '2301.12345' } })
+    fireEvent.click(screen.getByRole('button', { name: '查找文献' }))
+    expect(await screen.findByText(/文献服务暂时不可用/)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('DOI 或 arXiv 编号'), { target: { value: 'abc' } })
+    fireEvent.click(screen.getByRole('button', { name: '查找文献' }))
+
+    expect(await screen.findByText(/编号看起来不完整/)).toBeInTheDocument()
+    expect(screen.queryByText(/文献服务暂时不可用/)).not.toBeInTheDocument()
+  })
+
+  it('首次新建 .bib 且 main.tex 无声明时默认勾选插入声明', async () => {
+    mocks.snapshot.data = {
+      files: [{ path: 'main.tex', content: '\\documentclass{article}\n\\begin{document}\n正文\n\\end{document}\n' }],
+      roots: ['main.tex'], truncated: false, warnings: [],
+    }
+    mocks.fetchContent.mockRejectedValue(new Error('not found'))
+    mocks.create.mockResolvedValue({ file_path: 'references.bib' })
+    mocks.resolve.mockResolvedValue(RESOLVED)
+    renderDialog()
+
+    fireEvent.change(screen.getByLabelText('DOI 或 arXiv 编号'), { target: { value: '10.1000/xyz123' } })
+    fireEvent.click(screen.getByRole('button', { name: '查找文献' }))
+    expect(await screen.findByText('确认要导入的文献')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '写入文献库' }))
+
+    expect(await screen.findByText(/已新建 references\.bib/)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox')).toBeChecked()
+  })
+
   it('编号不完整时不发请求', async () => {
     renderDialog()
 

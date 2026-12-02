@@ -229,7 +229,7 @@ export function UploadingPage() {
           <Button
             size="sm"
             variant="ghost"
-            className={isMobile ? 'h-9 gap-1.5 text-xs' : 'h-7 gap-1.5 text-xs'}
+            className={isMobile ? 'h-11 gap-1.5 text-xs' : 'h-8 gap-1.5 text-xs'}
             aria-label="打开文献库"
             onClick={() => setCitationLibraryOpen(true)}
           >

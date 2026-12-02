@@ -51,7 +51,7 @@ describe('normalizeApiError', () => {
 
   it('translates FastAPI-style route-level detail', () => {
     expect(normalizeApiError(httpError(404, { detail: 'Not Found' }))).toMatchObject({
-      message: '服务暂时不可用，请刷新页面或升级客户端后重试',
+      message: '请求的内容不存在，请刷新页面后重试',
     })
   })
 

@@ -117,7 +117,7 @@ const INFO_ZH: Record<string, string> = {
   'Proposal not found': '这条写作建议不存在或已失效',
   'Tool call not found': '助手的操作记录不存在或已失效',
   'Group not found or does not belong to user': '分组不存在或不属于当前账号',
-  'Not Found': '服务暂时不可用，请刷新页面或升级客户端后重试',
+  'Not Found': '请求的内容不存在，请刷新页面后重试',
   'Method Not Allowed': '当前客户端不支持该请求方式，请刷新页面后重试',
   // 设置 / 同步 / 编译
   'Failed to load settings': '设置加载失败，请稍后重试',
