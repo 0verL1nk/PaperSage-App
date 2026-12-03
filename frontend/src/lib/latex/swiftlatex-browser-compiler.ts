@@ -34,6 +34,8 @@ export interface BrowserLatexFile {
 export interface BrowserLatexResult {
   pdf: Uint8Array
   log: string
+  /** Raw `<jobname>.synctex.gz` produced by the engine, or null when absent. */
+  synctex: Uint8Array | null
 }
 
 interface WorkerMessage {
@@ -44,7 +46,9 @@ interface WorkerMessage {
   pdf?: ArrayBuffer
   fonts?: Array<{ id: string; bytes: ArrayBuffer }>
   format?: ArrayBuffer
-  data?: string
+  data?: string | ArrayBuffer
+  found?: boolean
+  path?: string
   files?: string[]
   name?: string
   kind?: 'package' | 'font'
@@ -62,6 +66,7 @@ type BrowserEnginePass =
   | { cmd: 'compileformat'; responseCmd: 'compileformat' }
   | { cmd: 'listaux'; responseCmd: 'listaux' }
   | { cmd: 'readfile'; responseCmd: 'readfile'; path: string }
+  | { cmd: 'readsynctex'; responseCmd: 'readsynctex' }
   | { cmd: 'compilebibtex'; responseCmd: 'compile'; jobName: string }
   | { cmd: 'compilepdf'; responseCmd: 'compile' }
 
@@ -397,6 +402,14 @@ function bibliographyDirectiveSignature(auxiliaries: AuxiliaryFile[]): string {
   }).join('\n\0\n')
 }
 
+/**
+ * BibTeX 在文档没有任何 \citation 时不会生成 .bbl，这是正常结果而不是编译失败。
+ * 只认日志里的明确结论；其他缺 .bbl 的原因（文献库损坏等）仍然报错。
+ */
+export function isBibtexNoCitationLog(log: string | null | undefined): boolean {
+  return /I found no \\citation commands/i.test(log ?? '')
+}
+
 function bibtexJobs(auxiliaries: AuxiliaryFile[]): AuxiliaryFile[] {
   return auxiliaries.filter(({ content }) =>
     uncommentedAuxiliaryLines(content).some((line) => /^\\bibdata\s*\{/.test(line)),
@@ -654,6 +667,11 @@ export async function compileLatexInBrowser(
           if (bibliography.log) logs.push(`--- BibTeX ${jobName} ---\n${bibliography.log}`)
           const bbl = await bibtex.readFile(`${jobName}.bbl`, signal)
           if (typeof bbl.data !== 'string') {
+            if (isBibtexNoCitationLog(bibliography.log)) {
+              // 正文还没有任何 \cite：跳过参考文献生成，保留已生成的 PDF 继续编译。
+              onProgress({ stage: 'engine', message: '正文还没有引用文献，已跳过参考文献生成' })
+              continue
+            }
             throw new Error(`BibTeX 没有生成 ${jobName}.bbl${bibliography.log ? `\n\nBibTeX 日志：\n${bibliography.log}` : ''}`)
           }
           engine.writeFile(`${jobName}.bbl`, bbl.data)
@@ -736,7 +754,18 @@ export async function compileLatexInBrowser(
     if (!pdf || pdf.byteLength < 5 || new TextDecoder().decode(pdf.subarray(0, 5)) !== '%PDF-') {
       throw new Error('浏览器引擎输出不是有效的 PDF 文件')
     }
-    return { pdf, log: logs.join('\n') }
+    let synctex: Uint8Array | null = null
+    try {
+      const artifact = await engine.runPass<WorkerMessage>({ cmd: 'readsynctex', responseCmd: 'readsynctex' }, signal)
+      if (artifact.found && artifact.data instanceof ArrayBuffer) {
+        synctex = new Uint8Array(artifact.data)
+      } else {
+        logs.push('SyncTeX: 本次编译没有生成定位数据')
+      }
+    } catch (error) {
+      logs.push(`SyncTeX: 定位数据读取失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+    return { pdf, log: logs.join('\n'), synctex }
   } catch (error) {
     if (failedResources.size === 0) throw error
     const details = [...failedResources.values()].map((resource) => {

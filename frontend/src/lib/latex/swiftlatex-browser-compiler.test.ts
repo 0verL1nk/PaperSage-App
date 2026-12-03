@@ -7,7 +7,7 @@ import {
   setDesktopLocalApiBaseUrl,
   setDesktopLocalBackendError,
 } from '@/lib/env'
-import { compileLatexInBrowser } from './swiftlatex-browser-compiler'
+import { compileLatexInBrowser, isBibtexNoCitationLog } from './swiftlatex-browser-compiler'
 
 const files = [{ path: 'main.tex', content: '\\documentclass{article}' }]
 const backendError = '本地后端版本不匹配'
@@ -144,6 +144,14 @@ describe('browser compiler resource origin', () => {
     const fontRejection = expect(stalledFont).rejects.toThrow('下载 FandolSong-Regular.otf 超过 5 分钟没有响应')
     await vi.advanceTimersByTimeAsync(300_000)
     await fontRejection
+  })
+
+  it('treats "no citations yet" as a benign BibTeX result', () => {
+    // 模板有 \bibliography 但正文还没有 \cite：BibTeX 不产 .bbl 是正常结果，
+    // 不能因此丢掉已经生成的 PDF（HELE-48 体验走查 B1）。
+    expect(isBibtexNoCitationLog('I found no \\citation commands---while reading file main.aux')).toBe(true)
+    expect(isBibtexNoCitationLog("I couldn't open database file refs.bib")).toBe(false)
+    expect(isBibtexNoCitationLog(undefined)).toBe(false)
   })
 
   it('times out an engine that never reports ready instead of hanging the compile', async () => {

@@ -2,6 +2,7 @@ package scenario_test
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -60,6 +61,39 @@ func TestProfilesAreConsistent(t *testing.T) {
 				assert.True(t, exists, "delivery chain file %s must be part of the template", path)
 			}
 		})
+	}
+}
+
+// 新建项目必须能直接编译出 PDF：模板里的 \bibliography 必须有至少一个能命中的 \cite，
+// 否则 BibTeX 不生成 .bbl，首次编译会整次失败（HELE-48 体验走查 B1）。
+func TestTemplatesCiteBundledReferences(t *testing.T) {
+	citeRe := regexp.MustCompile(`\\cite\{([^}]+)\}`)
+	keyRe := regexp.MustCompile(`@\w+\{([^,]+),`)
+	for _, profile := range scenario.All() {
+		cites := map[string]bool{}
+		bibKeys := map[string]bool{}
+		for _, file := range profile.Template {
+			switch {
+			case strings.HasSuffix(file.Path, ".tex"):
+				for _, match := range citeRe.FindAllStringSubmatch(file.Content, -1) {
+					for _, key := range strings.Split(match[1], ",") {
+						cites[strings.TrimSpace(key)] = true
+					}
+				}
+			case strings.HasSuffix(file.Path, ".bib"):
+				for _, match := range keyRe.FindAllStringSubmatch(file.Content, -1) {
+					bibKeys[strings.TrimSpace(match[1])] = true
+				}
+			}
+		}
+		matched := false
+		for key := range cites {
+			if bibKeys[key] {
+				matched = true
+				break
+			}
+		}
+		assert.True(t, matched, "%s 的模板没有任何能命中的 \\cite，首次编译会因 BibTeX 不生成 .bbl 而失败", profile.Key)
 	}
 }
 

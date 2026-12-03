@@ -1,10 +1,12 @@
-export type CompileFailureKind = 'resource' | 'timeout' | 'service' | 'latex' | 'unknown'
+export type CompileFailureKind = 'resource' | 'timeout' | 'service' | 'latex' | 'bibtex' | 'unknown'
 
 const RESOURCE_RE = /NoSuchKey|HTTP\s*404|ResourceNotFound|资源不存在|catalog/i
 const TIMEOUT_RE = /timeout|timed out|超时|超过\s*\d+\s*分钟/i
 // 只认 HTTP/status 形式的 503，避免把 LaTeX 日志里的 "l.503" 行号误判成服务故障。
 const SERVICE_RE = /HTTP\s*503|status(?:\s+code)?\s*503|503\s+Service|ECONNREFUSED|Failed to fetch|NetworkError/i
 const LATEX_RE = /^\s*!|LaTeX Error|Undefined control sequence|Emergency stop|Fatal error|Runaway argument|File `[^']+' not found|LaTeX 引擎没有生成输出文件|Extra \}/im
+// 只认 BibTeX 特有的失败签名；不要用裸 "BibTeX"——正常日志里也有 BibTeX 分段标题。
+const BIBTEX_RE = /I found no \\citation commands|I couldn't open database file|I couldn't open style file|I was expecting|BibTeX error|---line \d+ of file/i
 
 /**
  * TeX 每一遍编译都会探测项目内的辅助文件（首遍 main.aux 必然 404），
@@ -35,6 +37,9 @@ export function classifyCompileFailure(
   // 日志里已有真实 LaTeX 错误时优先按编译错误展示：可选文件 404 探测
   // 不能盖过 \undefinedcommandxyz 这类用户能自己修的错误（HELE-63）。
   if (LATEX_RE.test(error) || LATEX_RE.test(logs ?? '')) return 'latex'
+  // 没有 LaTeX 语法错误、只剩 BibTeX 失败：给参考文献专属的可行动文案，
+  // 而不是让用户去读一段英文日志（体验走查 S1）。
+  if (BIBTEX_RE.test(error) || BIBTEX_RE.test(logs ?? '')) return 'bibtex'
   if (hasMissingResource) return 'resource'
   return 'unknown'
 }
@@ -64,6 +69,8 @@ export function compileFailureMessage(kind: CompileFailureKind): string {
       return '编译服务暂时不可用，请稍后重试'
     case 'latex':
       return 'LaTeX 编译失败，请查看日志定位行号'
+    case 'bibtex':
+      return '参考文献处理失败：正文可能还没有引用文献（\\cite），或文献库文件无法读取；补上引用或检查参考文献文件后重新编译'
     default:
       return '编译失败，请查看日志定位问题'
   }

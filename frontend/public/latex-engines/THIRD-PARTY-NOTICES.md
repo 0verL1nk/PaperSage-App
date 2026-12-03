@@ -1,5 +1,17 @@
 # Third-party notices for PaperSage browser LaTeX assets
 
+## SyncTeX
+
+The browser pdfTeX and XeTeX engines link the SyncTeX controller from TeX Live
+(`texk/web2c/synctexdir` at commit `ef78b612ce99951b9f133e389d2ea84f80d7f2cc`)
+to emit `<jobname>.synctex.gz` during compilation.
+
+- Project: https://github.com/TeX-Live/texlive-source
+- License: MIT. The complete copyright and permission notice is in
+  [`synctex-LICENSE.txt`](./synctex-LICENSE.txt).
+- The engine binaries remain AGPL-3.0 as a whole (see [`LICENSE`](./LICENSE));
+  the SyncTeX notice is retained for the linked component.
+
 ## CM-Super Type 1 font map
 
 The CM-Super T1 font map appended to `pdftex.map` is derived from the `cm-super-t1.map` file distributed by the TeX Live `cm-super` package.
