@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react'
 
 import { ErrorState, LoadingState, SectionCard, StatusBadge } from '@/components/shared'
 import type { StatusTone } from '@/components/shared'
-import type { PreflightIssue, PreflightResult } from '@/lib/latex/preflight'
+import type { PreflightCheck, PreflightIssue, PreflightResult } from '@/lib/latex/preflight'
 
 const SEVERITY_TONE: Record<PreflightIssue['severity'], StatusTone> = {
   blocking: 'danger',
@@ -15,6 +15,12 @@ const SEVERITY_LABEL: Record<PreflightIssue['severity'], string> = {
   blocking: '阻断',
   serious: '严重',
   suggestion: '建议',
+}
+
+const CHECK_STATUS_LABEL: Record<PreflightCheck['status'], string> = {
+  pass: '通过',
+  issue: '需处理',
+  skipped: '不适用',
 }
 
 function IssueRow({ issue, projectId }: { issue: PreflightIssue; projectId: string }) {
@@ -86,7 +92,7 @@ export function SelfCheckCard({
           </div>
           {result.checks?.length ? (
             <p className="text-caption text-muted-foreground">
-              已核对：{result.checks.map((check) => `${check.label}（${check.status === 'pass' ? '通过' : '需处理'}）`).join('、')}
+              已核对：{result.checks.map((check) => `${check.label}（${CHECK_STATUS_LABEL[check.status]}）`).join('、')}
             </p>
           ) : null}
           <ul className="divide-y divide-border/60">

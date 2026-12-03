@@ -132,6 +132,8 @@ export function ReviewPage() {
     () => (options ? runPreflight({
       files: options.snapshot,
       roots: options.roots.map((root) => root.path),
+      // 快照有大小上限：文件是否存在以服务端结构识别结果为准。
+      filePaths: options.files.map((file) => file.path),
       profile: scenarioProfile(scenariosQuery.data, options.scenario),
       plan: options.plan,
     }) : null),
