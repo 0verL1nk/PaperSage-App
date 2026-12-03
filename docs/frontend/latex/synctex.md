@@ -1,6 +1,28 @@
-# Overleaf SyncTeX 双向同步机制技术文档
+# SyncTeX 双向同步机制技术文档
 
-> **历史文档**：本文分析的是 Overleaf CLSI 的实现细节。该服务（`latex_render/`、`services/clsi/`）已从仓库删除，当前 LaTeX 编译在浏览器内用 WASM 完成；本文仅作技术参考。
+> **历史文档**：本文第 1 节之后分析的是 Overleaf CLSI 的实现细节。该服务（`latex_render/`、`services/clsi/`）已从仓库删除，当前 LaTeX 编译在浏览器内用 WASM 完成；后半部分仅作技术参考。
+
+## 浏览器实现（当前）
+
+编译在浏览器 WASM 内完成，SyncTeX 走同一条链路，不经过任何后端服务。
+
+| 环节 | 位置 | 说明 |
+|---|---|---|
+| 取映射 | `frontend/public/latex-engines/papersage-swift-worker.js` | `readsynctex` 在引擎 MEMFS 的 `/work` 下查找最新的 `*.synctex(.gz)`，以 `ArrayBuffer` 返回，上限 32 MiB；找不到返回 `null` |
+| 编译结果 | `frontend/src/lib/latex/swiftlatex-browser-compiler.ts` | `BrowserLatexResult.synctex: Uint8Array \| null`；最后一轮 pass 收敛后读取，XeTeX 在交给 Dvipdfmx 之前从 XeTeX 引擎读 |
+| 状态 | `frontend/src/store/compile-store.ts` | `ProjectCompileState.synctex` 与同一份 `pdf` 绑定；新编译整体替换，旧映射不会被套到新 PDF 上 |
+| 解析 | `frontend/src/lib/synctex/synctex-index.ts` | 懒解析、按字节数组缓存；输出 PDF points（左上角原点、scale=1） |
+| 解析器 | `frontend/src/lib/synctex/upstream/` | 复制自 `corca-ai/wasmtex`（MIT），见该目录 README（目录不叫 `vendor/`：仓库 `.gitignore` 的 Go 规则会忽略该名字） |
+| 坐标换算 | `frontend/src/lib/synctex/coordinates.ts` | 点击位置按渲染矩形换算，不按缩放级别反推 |
+| 交互 | `frontend/src/views/projects/WritingPage.tsx` | 工具栏「定位到 PDF」/ `Ctrl+Alt+J`；PDF 页双击反向跳转 |
+
+**状态（2026-12-03）**：引擎侧已随 HELE-56 启用 SyncTeX，pdfLaTeX / XeLaTeX 编译会产出 `<jobname>.synctex.gz`，前端链路端到端可用。万一某次编译没有产出映射（例如自定义构建流程），页面会明确提示「本次编译没有生成定位数据」，不会退回任何文本匹配。
+
+**不做的事**：不使用文本/关键词匹配模拟映射。映射缺失时只提示，不猜测。
+
+**测试**：
+- 单测 `frontend/src/lib/synctex/*.test.ts` 使用**真实 PDFTeX 产出的** `.synctex`（来源见 `__fixtures__/README.md`），覆盖单文件、多文件 `\input`（含中文目录）、gz/明文、宏包文件不跳转、坐标换算。
+- E2E `frontend/tests/e2e/latex/synctex.spec.ts`：默认断言「无映射时编译仍成功且如实报告」；引擎具备 SyncTeX 后以 `EXPECT_BROWSER_LATEX_SYNCTEX=1` 跑正向/反向与多文件用例。
 
 ## 目录
 

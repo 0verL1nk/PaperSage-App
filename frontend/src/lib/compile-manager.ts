@@ -291,6 +291,7 @@ async function runCompile(options: StartCompileOptions, controller: AbortControl
 
     patch(projectId, {
       pdf: result.pdf,
+      synctex: result.synctex,
       logs: result.log,
       issues: parseIssues(result.log, projectFiles, rootFile),
       warning: result.log.includes('did not stabilize')

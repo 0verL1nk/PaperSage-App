@@ -15,6 +15,7 @@ function compileState(overrides: Partial<ProjectCompileState> = {}): ProjectComp
     license: null,
     resources: {},
     pdf: null,
+    synctex: null,
     error: null,
     logs: null,
     warning: null,

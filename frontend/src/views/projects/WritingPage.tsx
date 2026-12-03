@@ -1,6 +1,6 @@
 import '@/lib/monaco-setup'
 import { cn } from '@/lib/utils'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useParams, useSearch } from '@tanstack/react-router'
 import { useSaveWritingState, useWritingState } from '@/services/writing-state-api'
@@ -8,8 +8,12 @@ import {
   Play, Download, Sparkles, Loader2, Square, History, RefreshCw,
   Plus, Upload, Files, Monitor, ZoomIn, ZoomOut, Maximize, AlertCircle,
   Check, Cloud, CloudUpload, FolderPlus, FolderSync, AlertTriangle,
-  HardDrive, X, MessageSquare, ChevronLeft, ChevronRight,
+  HardDrive, X, MessageSquare, ChevronLeft, ChevronRight, Crosshair,
 } from 'lucide-react'
+import { getSynctexNavigation, type PdfLocation } from '@/lib/synctex/synctex-index'
+import {
+  clientPointToPdfPoint, pageSize, regionToCssBox, supportsPreciseNavigation, type PdfPageBox,
+} from '@/lib/synctex/coordinates'
 import { EmptyPreview } from './empty-preview'
 import { CompileProgress, EngineLicenseLinks } from './compile-progress'
 import { CompileFailurePanel, CompileWarningSummary } from './compile-failure-panel'
@@ -304,6 +308,12 @@ export function WritingPage() {
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const renderDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeFilePathRef = useRef<string | null>(null)
+  // SyncTeX 定位：PDF 页几何、当前高亮与提示。编辑器实例复用 latexEditor / editorRef。
+  const pageWrapperRefs = useRef(new Map<number, HTMLDivElement>())
+  const [pdfPageBoxes, setPdfPageBoxes] = useState<Record<number, PdfPageBox>>({})
+  const [synctexHighlight, setSynctexHighlight] = useState<{ page: number; regions: PdfLocation[] } | null>(null)
+  const [synctexNotice, setSynctexNotice] = useState<string | null>(null)
+  const [isSynctexBusy, setIsSynctexBusy] = useState(false)
   const pendingRevealRef = useRef<{ filePath: string; line: number } | null>(null)
   const pendingRevealTimerRef = useRef<number | null>(null)
   const compileRootRef = useRef<string | null>(compileRoot)
@@ -640,6 +650,8 @@ export function WritingPage() {
     setPreviewError(null)
     setPdfFileSource({ data: storePdf })
     setPdfBuildId(storeBuildId)
+    // 高亮属于某一份构建，换 PDF 时不能保留。
+    setSynctexHighlight(null)
   }, [storePdf, storeBuildId])
 
   // Monaco LaTeX LSP：注册只做一次，文献与标签通过 getter 读取最新快照。
@@ -754,20 +766,10 @@ export function WritingPage() {
     if (isMobile) setMobileView('editor')
   }, [autoSave, isMobile])
 
-  const openFileAtLine = useCallback((issue: CompileIssue) => {
-    const filePath = issue.filePath
-    if (!filePath || issue.line === null) return
-    const line = issue.line
-    if (!files.some((file) => file.file_path === filePath)) {
-      toast.error('该文件不在当前项目中，无法跳转', {
-        description: `${filePath} 可能在编译后被删除或重命名。`,
-      })
-      return
-    }
-    if (filePath === activeFilePathRef.current) {
-      latexEditor.reveal(line)
-      return
-    }
+  /** 跳到项目内某个文件的某一行；文件不在本项目时返回 false。 */
+  const navigateToLine = useCallback((filePath: string, line: number): boolean => {
+    if (!files.some((file) => file.file_path === filePath)) return false
+    if (filePath === activeFilePathRef.current) return latexEditor.reveal(line)
     handleSelectFile(filePath)
     pendingRevealRef.current = { filePath, line }
     if (pendingRevealTimerRef.current !== null) window.clearTimeout(pendingRevealTimerRef.current)
@@ -775,9 +777,20 @@ export function WritingPage() {
       pendingRevealTimerRef.current = null
       if (pendingRevealRef.current?.filePath !== filePath) return
       pendingRevealRef.current = null
-      toast.error('文件内容加载超时，暂时无法跳转到报错行，请重试')
+      toast.error('文件内容加载超时，暂时无法跳转到目标行，请重试')
     }, 5000)
+    return true
   }, [files, handleSelectFile, latexEditor])
+
+  const openFileAtLine = useCallback((issue: CompileIssue) => {
+    const filePath = issue.filePath
+    if (!filePath || issue.line === null) return
+    if (!navigateToLine(filePath, issue.line)) {
+      toast.error('该文件不在当前项目中，无法跳转', {
+        description: `${filePath} 可能在编译后被删除或重命名。`,
+      })
+    }
+  }, [navigateToLine])
 
   // 跨文件跳行要等内容真正进入编辑器后再 reveal，否则会跳到旧文件。
   useEffect(() => {
@@ -794,6 +807,107 @@ export function WritingPage() {
     }, 50)
     return () => window.clearTimeout(timer)
   }, [fileContent, activeFilePath, editorContent, latexEditor])
+
+  // --- SyncTeX 双向定位 ---------------------------------------------------
+  // 映射属于当前显示的那份 PDF：新编译换新数组，旧高亮绝不套到新 PDF 上。
+  const synctexBytes = compileState?.synctex ?? null
+  const projectFilePaths = useMemo(() => new Set(files.map((file) => file.file_path)), [files])
+
+  useEffect(() => {
+    if (!synctexHighlight) return
+    const frame = requestAnimationFrame(() => {
+      pageWrapperRefs.current.get(synctexHighlight.page)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [synctexHighlight])
+
+  const handleLocateInPdf = useCallback(async () => {
+    setSynctexNotice(null)
+    if (!synctexBytes) {
+      setSynctexNotice('本次编译没有生成定位数据，暂时无法在 PDF 中定位。请重新编译后再试。')
+      return
+    }
+    if (!isEditable) {
+      setSynctexNotice('当前文件不是可编辑的 LaTeX 源码，无法定位到 PDF。')
+      return
+    }
+    const line = editorRef.current?.getPosition()?.lineNumber
+    if (!activeFilePath || !line) {
+      setSynctexNotice('请先把光标放到源码的某一行，再定位到 PDF。')
+      return
+    }
+    setIsSynctexBusy(true)
+    try {
+      const navigation = await getSynctexNavigation(synctexBytes)
+      const outcome = navigation.forward(activeFilePath, line)
+      if (outcome.kind === 'file-not-compiled') {
+        setSynctexNotice(`「${activeFilePath}」没有参与本次编译，无法定位。请确认它被主文件引用后重新编译。`)
+        return
+      }
+      if (outcome.kind === 'line-not-found') {
+        setSynctexNotice(`第 ${line} 行在 PDF 中没有对应位置（可能是空行、注释或只含命令）。`)
+        return
+      }
+      setSynctexHighlight({ page: outcome.page, regions: outcome.regions })
+      if (isMobile) setMobileView('preview')
+      if (outcome.matchedLine !== line) {
+        setSynctexNotice(`第 ${line} 行没有直接位置，已定位到最近的第 ${outcome.matchedLine} 行。`)
+      }
+    } catch (error) {
+      setSynctexNotice(`定位数据解析失败：${error instanceof Error ? error.message : String(error)}。可尝试重新编译。`)
+    } finally {
+      setIsSynctexBusy(false)
+    }
+  }, [synctexBytes, isEditable, activeFilePath, isMobile])
+
+  const handlePdfDoubleClick = useCallback(async (page: number, event: React.MouseEvent<HTMLDivElement>) => {
+    setSynctexNotice(null)
+    if (!synctexBytes) {
+      setSynctexNotice('本次编译没有生成定位数据，暂时无法跳回源码。请重新编译后再试。')
+      return
+    }
+    const box = pdfPageBoxes[page]
+    if (!box) {
+      setSynctexNotice('这一页还没有显示完成，请稍后再试。')
+      return
+    }
+    if (!supportsPreciseNavigation(box)) {
+      setSynctexNotice('该页面经过旋转或裁切，暂不支持精确定位。')
+      return
+    }
+    const point = clientPointToPdfPoint(
+      event.currentTarget.getBoundingClientRect(),
+      { x: event.clientX, y: event.clientY },
+      pageSize(box),
+    )
+    setIsSynctexBusy(true)
+    try {
+      const navigation = await getSynctexNavigation(synctexBytes)
+      const outcome = navigation.inverse(page, point.x, point.y, (path) => projectFilePaths.has(path))
+      if (outcome.kind === 'no-match') {
+        setSynctexNotice('这个位置没有对应的源码（可能是图片、公式或页面留白）。')
+        return
+      }
+      if (!navigateToLine(outcome.file, outcome.line)) {
+        setSynctexNotice('定位到的文件已不在当前项目中，请重新编译后再试。')
+      }
+    } catch (error) {
+      setSynctexNotice(`定位数据解析失败：${error instanceof Error ? error.message : String(error)}。可尝试重新编译。`)
+    } finally {
+      setIsSynctexBusy(false)
+    }
+  }, [synctexBytes, pdfPageBoxes, projectFilePaths, navigateToLine])
+
+  // Ctrl/Cmd+Alt+J —— 把光标所在行定位到 PDF。
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.key.toLowerCase() !== 'j') return
+      event.preventDefault()
+      void handleLocateInPdf()
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [handleLocateInPdf])
 
   const handleFixApplied = useCallback((filePath: string) => {
     void refetchFiles()
@@ -1392,6 +1506,18 @@ export function WritingPage() {
         {isCompiling ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} className="fill-current" />}
         <span>{isCompiling ? '编译中' : '编译'}</span>
       </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        data-testid="locate-in-pdf"
+        aria-label="在 PDF 中定位当前行"
+        title="在 PDF 中定位当前行（Ctrl+Alt+J）"
+        className="rounded-md text-muted-foreground hover:text-foreground"
+        onClick={() => void handleLocateInPdf()}
+        disabled={isSynctexBusy}
+      >
+        {isSynctexBusy ? <Loader2 size={14} className="animate-spin" /> : <Crosshair size={14} />}
+      </Button>
       {isBrowserCompiling && (
         <Button
           variant="ghost"
@@ -1463,6 +1589,17 @@ export function WritingPage() {
           </button>
         ))}
         <div className="my-1 h-px bg-border/50" />
+        <button
+          type="button"
+          onClick={() => {
+            closeOverflow()
+            void handleLocateInPdf()
+          }}
+          className="flex h-[52px] items-center gap-3 rounded-xl px-3 text-sm text-muted-foreground"
+        >
+          <Crosshair className="size-4 shrink-0" />
+          <span className="flex-1 text-left">在 PDF 中定位当前行</span>
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -1835,6 +1972,22 @@ export function WritingPage() {
               </div>
 
               <div ref={previewContainerRef} className="flex-1 select-text overflow-auto p-3 sm:p-8 bg-[#525659]/10 scrollbar-thin scrollbar-thumb-muted-foreground/20">
+                {synctexNotice && (
+                <div className="sticky top-0 z-10 mb-5">
+                  <div role="status" className="mx-auto flex max-w-2xl items-start gap-2 rounded-lg border border-warning/25 bg-background/95 p-3 text-sm shadow-sm backdrop-blur">
+                    <AlertCircle size={16} className="mt-0.5 shrink-0 text-warning" />
+                    <p className="flex-1 text-xs text-muted-foreground">{synctexNotice}</p>
+                    <button
+                      type="button"
+                      className={cn('shrink-0 rounded text-muted-foreground transition-colors hover:text-foreground', isMobile ? 'min-h-11 px-2' : 'p-1')}
+                      aria-label="关闭提示"
+                      onClick={() => setSynctexNotice(null)}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+                )}
                 {!compileError && compileIssues.length > 0 && (
                   <div className="mb-3">
                     <CompileWarningSummary issues={compileIssues} onSelectIssue={openFileAtLine} />
@@ -1935,11 +2088,41 @@ export function WritingPage() {
                       loading={<LoadingSpinner text="Rendering..." />}
                       className="flex flex-col gap-6"
                     >
-                      {Array.from({ length: numPages }, (_, i) => (
-                        <div key={`p_${i + 1}`} className="shadow-2xl rounded-sm bg-white overflow-hidden">
-                          <Page pageNumber={i + 1} scale={renderScale} renderTextLayer renderAnnotationLayer loading={null} />
-                        </div>
-                      ))}
+                      {Array.from({ length: numPages }, (_, i) => {
+                        const pageNumber = i + 1
+                        const highlight = synctexHighlight?.page === pageNumber ? synctexHighlight : null
+                        return (
+                          <div
+                            key={`p_${pageNumber}`}
+                            ref={(node) => {
+                              if (node) pageWrapperRefs.current.set(pageNumber, node)
+                              else pageWrapperRefs.current.delete(pageNumber)
+                            }}
+                            className="relative shadow-2xl rounded-sm bg-white overflow-hidden"
+                            onDoubleClick={(event) => void handlePdfDoubleClick(pageNumber, event)}
+                          >
+                            <Page
+                              pageNumber={pageNumber} scale={renderScale} renderTextLayer renderAnnotationLayer loading={null}
+                              onLoadSuccess={(page) => {
+                                setPdfPageBoxes((current) => current[pageNumber]
+                                  ? current
+                                  : { ...current, [pageNumber]: { rotate: page.rotate, view: page.view } })
+                              }}
+                            />
+                            {highlight && (
+                              <div className="pointer-events-none absolute inset-0" data-testid="synctex-highlight">
+                                {highlight.regions.map((region, index) => (
+                                  <div
+                                    key={index}
+                                    className="absolute rounded-[2px] bg-primary/25 ring-1 ring-primary/60"
+                                    style={regionToCssBox(region, renderScale)}
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
                     </Document>
                   </div>
                 ) : (
