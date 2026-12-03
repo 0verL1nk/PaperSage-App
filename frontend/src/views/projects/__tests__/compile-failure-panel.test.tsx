@@ -63,7 +63,7 @@ describe('CompileFailurePanel', () => {
 
     expect(screen.getByText('chapters/intro.tex:42')).toBeInTheDocument()
     expect(screen.getByText('Undefined control sequence.')).toBeInTheDocument()
-    expect(screen.getByText(/BibTeX 日志只给出辅助文件位置/)).toBeInTheDocument()
+    expect(screen.getByText(/参考文献处理失败（常见于正文还没有引用文献）/)).toBeInTheDocument()
 
     const navigate = screen.getAllByTitle('跳转到报错位置')
     expect(navigate).toHaveLength(1)
@@ -139,5 +139,23 @@ describe('CompileFailurePanel', () => {
     expect(await screen.findByText(/不一致，未生成可应用修改/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '应用修复' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '忽略' })).not.toBeInTheDocument()
+  })
+
+  it('keeps diagnosis single-flight while a request is running', async () => {
+    let resolveDiagnosis!: (value: agentApi.CompileDiagnosis) => void
+    const diagnose = vi.spyOn(agentApi, 'diagnoseCompileError').mockImplementation(
+      () => new Promise((resolve) => { resolveDiagnosis = resolve }),
+    )
+    render(<CompileFailurePanel {...props()} />)
+
+    fireEvent.click(screen.getAllByRole('button', { name: /AI 诊断/ })[0])
+    await waitFor(() => expect(diagnose).toHaveBeenCalledTimes(1))
+    const buttons = screen.getAllByRole('button', { name: /AI 诊断/ })
+    buttons.forEach((button) => expect(button).toBeDisabled())
+    fireEvent.click(buttons[1])
+    expect(diagnose).toHaveBeenCalledTimes(1)
+
+    resolveDiagnosis({ rootCause: '根因说明', patch: null, notice: null })
+    expect(await screen.findByText('根因说明')).toBeInTheDocument()
   })
 })
