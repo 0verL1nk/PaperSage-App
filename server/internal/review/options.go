@@ -17,6 +17,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/ratelimit"
 	"github.com/0verL1nk/GraduateProject/server/internal/research"
+	"github.com/0verL1nk/GraduateProject/server/internal/reviewdim"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 )
 
@@ -104,7 +105,7 @@ type Options struct {
 	Roots             []latex.StructureRoot `json:"roots"`
 	Units             []UnitOption          `json:"units"`
 	Files             []latex.StructureFile `json:"files"`
-	Dimensions        []Dimension           `json:"dimensions"`
+	Dimensions        []reviewdim.Dimension `json:"dimensions"`
 	Plan              PlanOption            `json:"plan"`
 	Limits            Limits                `json:"limits"`
 	Snapshot          []SnapshotFile        `json:"snapshot"`
@@ -148,7 +149,7 @@ func (s *Service) Options(ctx context.Context, userID, projectID store.UUID) (*O
 		Roots:             structure.Roots,
 		Units:             units,
 		Files:             structure.Files,
-		Dimensions:        DimensionsFor(project.Scenario),
+		Dimensions:        reviewdim.ForScenario(project.Scenario),
 		Plan:              buildPlanOption(plan),
 		Limits:            Limits{MaxFiles: latex.StructureMaxTexFiles, MaxUnits: latex.StructureMaxUnits, MaxSnapshotBytes: maxSnapshotBytes},
 		Snapshot:          snapshot,

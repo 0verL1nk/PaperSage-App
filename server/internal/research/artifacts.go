@@ -22,6 +22,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/recheck"
+	"github.com/0verL1nk/GraduateProject/server/internal/reviewdim"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 )
 
@@ -131,13 +132,6 @@ const (
 )
 
 var (
-	// 旧四维整书报告（scope 缺省）允许的维度集合。
-	reviewLegacyDimensionSet = map[string]bool{"goal_conclusion": true, "evidence_support": true, "cross_section": true, "norm_compliance": true}
-	// 范围化报告允许的全部维度（新增术语一致与双场景闭环）。
-	reviewDimensionSet = map[string]bool{
-		"goal_conclusion": true, "evidence_support": true, "cross_section": true, "norm_compliance": true,
-		"terminology_consistency": true, "thesis_engineering_closure": true, "paper_contribution_closure": true,
-	}
 	reviewClaimStatuses = map[string]bool{"overclaimed": true, "orphaned": true}
 	reviewStatuses      = map[string]bool{"checked": true, "findings": true, "insufficient": true, "not_checked": true, "failed": true}
 	reviewSeverities    = map[string]bool{"high": true, "medium": true, "low": true}
@@ -928,13 +922,21 @@ func hasNormBasis(findings []ReviewFinding) bool {
 // validateChapterReview 只校验结构与诚实边界；语义判断由模型完成。
 // 这里刻意拒绝「规范库不可用却声称已完成规范符合度检查」这类伪通过。
 func (s *Service) validateChapterReview(ctx context.Context, projectID store.UUID, p ChapterReview, plan *reviewPlanRef) error {
-	if err := validateReviewDimensionSet(p); err != nil {
+	// 维度必须同时满足「注册过」与「适用于本项目场景」：直写产物接口不能绕过规划器。
+	var project store.Project
+	if err := s.DB.WithContext(ctx).Select("scenario").Where("id = ?", projectID).First(&project).Error; err != nil {
+		return err
+	}
+	if err := validateReviewDimensionSet(p, project.Scenario); err != nil {
 		return err
 	}
 	statusByKey := map[string]string{}
 	for _, d := range p.Dimensions {
-		if !reviewDimensionSet[d.Key] {
+		if !reviewdim.Known(d.Key) {
 			return httpapi.BadRequest("检查维度不合法")
+		}
+		if !reviewdim.Allowed(project.Scenario, d.Key) {
+			return httpapi.BadRequest("该检查维度不适用于当前论文场景")
 		}
 		if statusByKey[d.Key] != "" {
 			return httpapi.BadRequest("检查维度重复")
@@ -1072,8 +1074,11 @@ func (s *Service) validateChapterReview(ctx context.Context, projectID store.UUI
 			return httpapi.BadRequest("检查问题必须包含唯一 ID")
 		}
 		findingIDs[f.ID] = true
-		if !reviewDimensionSet[f.Dimension] {
+		if !reviewdim.Known(f.Dimension) {
 			return httpapi.BadRequest("检查问题维度不合法")
+		}
+		if !reviewdim.Allowed(project.Scenario, f.Dimension) {
+			return httpapi.BadRequest("检查问题维度不适用于当前论文场景")
 		}
 		if p.Scope != nil {
 			if !scopeDims[f.Dimension] {
@@ -1187,14 +1192,14 @@ func (s *Service) validateChapterReview(ctx context.Context, projectID store.UUI
 
 // validateReviewDimensionSet 区分旧的四维整书报告与范围化报告：
 // scope 缺省时必须恰好四维；scope 存在时维度必须与 scope 完全一致。
-func validateReviewDimensionSet(p ChapterReview) error {
+func validateReviewDimensionSet(p ChapterReview, scenario string) error {
 	if p.Scope == nil {
-		if len(p.Dimensions) != len(reviewLegacyDimensionSet) {
+		if len(p.Dimensions) != len(reviewdim.LegacyKeys()) {
 			return httpapi.BadRequest("检查报告必须覆盖四个语义维度")
 		}
 		seen := map[string]bool{}
 		for _, d := range p.Dimensions {
-			if !reviewLegacyDimensionSet[d.Key] || seen[d.Key] {
+			if !reviewdim.IsLegacy(d.Key) || seen[d.Key] {
 				return httpapi.BadRequest("检查维度不合法")
 			}
 			seen[d.Key] = true
@@ -1206,8 +1211,11 @@ func validateReviewDimensionSet(p ChapterReview) error {
 	}
 	allowed := map[string]bool{}
 	for _, key := range p.Scope.Dimensions {
-		if !reviewDimensionSet[key] || allowed[key] {
+		if !reviewdim.Known(key) || allowed[key] {
 			return httpapi.BadRequest("检查维度不合法")
+		}
+		if !reviewdim.Allowed(scenario, key) {
+			return httpapi.BadRequest("检查维度不适用于当前论文场景")
 		}
 		allowed[key] = true
 	}
@@ -1478,6 +1486,11 @@ func (s *Service) create(c *gin.Context) {
 		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
 		return
 	}
+	// 检查报告只能由检查任务（review 引擎）写入，客户端直写会伪造「模型结论」。
+	if req.Kind == store.ResearchArtifactChapterReview {
+		httpapi.WriteError(c.Writer, httpapi.Forbidden("检查报告只能由检查任务生成"))
+		return
+	}
 	item, err := s.Create(c.Request.Context(), auth.CurrentUser(c).ID, store.UUID{UUID: pid}, req)
 	if err != nil {
 		httpapi.WriteError(c.Writer, err)
@@ -1494,6 +1507,12 @@ func (s *Service) addRevision(c *gin.Context) {
 	var req revisionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
+		return
+	}
+	var target store.ResearchArtifact
+	if err := s.DB.WithContext(c.Request.Context()).Select("kind").
+		Where("id = ? AND project_id = ?", aid, pid).First(&target).Error; err == nil && target.Kind == store.ResearchArtifactChapterReview {
+		httpapi.WriteError(c.Writer, httpapi.Forbidden("检查报告只能由检查任务生成"))
 		return
 	}
 	item, err := s.AddRevision(c.Request.Context(), auth.CurrentUser(c).ID, pid, aid, req)

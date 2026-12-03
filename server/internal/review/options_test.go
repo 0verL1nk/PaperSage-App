@@ -6,25 +6,26 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/latex"
 	"github.com/0verL1nk/GraduateProject/server/internal/research"
+	"github.com/0verL1nk/GraduateProject/server/internal/reviewdim"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 )
 
 func TestDimensionsForScenario(t *testing.T) {
-	thesis := DimensionsFor(store.ScenarioUndergraduateThesis)
-	paper := DimensionsFor(store.ScenarioIntroPaper)
+	thesis := reviewdim.ForScenario(store.ScenarioUndergraduateThesis)
+	paper := reviewdim.ForScenario(store.ScenarioIntroPaper)
 	if len(thesis) != 6 || len(paper) != 6 {
 		t.Fatalf("dimension counts = %d/%d, want 6/6", len(thesis), len(paper))
 	}
-	if !DimensionAllowed(store.ScenarioUndergraduateThesis, "thesis_engineering_closure") {
+	if !reviewdim.Allowed(store.ScenarioUndergraduateThesis, "thesis_engineering_closure") {
 		t.Fatal("undergraduate thesis must allow thesis_engineering_closure")
 	}
-	if DimensionAllowed(store.ScenarioIntroPaper, "thesis_engineering_closure") {
+	if reviewdim.Allowed(store.ScenarioIntroPaper, "thesis_engineering_closure") {
 		t.Fatal("intro paper must reject thesis_engineering_closure")
 	}
-	if !DimensionAllowed(store.ScenarioIntroPaper, "paper_contribution_closure") {
+	if !reviewdim.Allowed(store.ScenarioIntroPaper, "paper_contribution_closure") {
 		t.Fatal("intro paper must allow paper_contribution_closure")
 	}
-	if DimensionAllowed(store.ScenarioUndergraduateThesis, "unknown_dimension") {
+	if reviewdim.Allowed(store.ScenarioUndergraduateThesis, "unknown_dimension") {
 		t.Fatal("unknown dimension must be rejected")
 	}
 }

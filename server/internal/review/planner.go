@@ -17,6 +17,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/latex"
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/research"
+	"github.com/0verL1nk/GraduateProject/server/internal/reviewdim"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/writingstate"
 )
@@ -188,11 +189,11 @@ func (s *Service) Plan(ctx context.Context, pc *projectContext, model *agent.Res
 	dims := dedupeStrings(scope.Dimensions)
 	var chapterDims, collectionDims []string
 	for _, key := range dims {
-		dim, ok := LookupDimension(key)
+		dim, ok := reviewdim.Lookup(key)
 		if !ok {
 			return nil, nil, httpapi.BadRequest("不支持的检查维度：" + key)
 		}
-		if !DimensionAllowed(pc.project.Scenario, key) {
+		if !reviewdim.Allowed(pc.project.Scenario, key) {
 			return nil, nil, httpapi.BadRequest(fmt.Sprintf("维度「%s」不适用于当前项目场景", dim.Label))
 		}
 		if dim.Scope == "collection" {
@@ -267,7 +268,7 @@ func (s *Service) Plan(ctx context.Context, pc *projectContext, model *agent.Res
 	var planned []plannedUnit
 	for _, u := range chosen {
 		for _, key := range chapterDims {
-			dim, _ := LookupDimension(key)
+			dim, _ := reviewdim.Lookup(key)
 			ctxJSON, truncated := buildChapterUnitContext(pc, u, key)
 			planned = append(planned, plannedUnit{
 				Kind: "chapter", Label: u.Title + " · " + dim.Label,
@@ -278,7 +279,7 @@ func (s *Service) Plan(ctx context.Context, pc *projectContext, model *agent.Res
 		}
 	}
 	for _, key := range collectionDims {
-		dim, _ := LookupDimension(key)
+		dim, _ := reviewdim.Lookup(key)
 		ctxJSON, truncated, err := buildCollectionUnitContext(pc, chosen, key)
 		if err != nil {
 			return nil, nil, err
@@ -454,7 +455,7 @@ func planSectionsFor(base *unitPlanContext, pc *projectContext, sectionIDs []str
 }
 
 func buildUnitInstruction(unit plannedUnit, pc *projectContext) string {
-	dim, _ := LookupDimension(unit.Dimensions[0])
+	dim, _ := reviewdim.Lookup(unit.Dimensions[0])
 	var b strings.Builder
 	b.WriteString("你是学术论文审稿助手。本次只检查一个维度，不要报告范围外的问题。\n\n")
 	fmt.Fprintf(&b, "项目场景：%s\n", store.ScenarioLabel(pc.project.Scenario))

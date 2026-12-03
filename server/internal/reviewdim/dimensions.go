@@ -1,9 +1,9 @@
-package review
+// Package reviewdim 是检查维度注册表的叶子包：review（规划与执行）与 research（落库校验）
+// 共用同一份定义，避免「规划时拦住了、直写产物时没拦」的旁路。
+// 维度只决定「问模型什么」，不预设任何结论。
+package reviewdim
 
 import "github.com/0verL1nk/GraduateProject/server/internal/store"
-
-// 检查维度注册表：维度只决定「问模型什么」，不预设任何结论。
-// 适用场景留空表示所有场景可用；场景专属维度由服务端按项目场景过滤，错场景直接拒绝。
 
 // Dimension 是一个语义检查维度。
 type Dimension struct {
@@ -14,7 +14,7 @@ type Dimension struct {
 	Scenarios   []string `json:"scenarios,omitempty"`
 }
 
-var dimensionRegistry = []Dimension{
+var registry = []Dimension{
 	{
 		Key: "goal_conclusion", Label: "章节计划对齐", Scope: "chapter",
 		Description: "章节计划中的目标、职责与研究问题，是否与正文实际结论一致。",
@@ -47,20 +47,26 @@ var dimensionRegistry = []Dimension{
 	},
 }
 
-// DimensionsFor 返回该场景可用的维度（顺序稳定，前端直接渲染）。
-func DimensionsFor(scenario string) []Dimension {
-	out := make([]Dimension, 0, len(dimensionRegistry))
-	for _, d := range dimensionRegistry {
-		if dimensionAllowed(d, scenario) {
+// 早期报告固定跑这四项；scope 缺省的历史记录按它校验。
+var legacyKeys = []string{"goal_conclusion", "evidence_support", "cross_section", "norm_compliance"}
+
+// All 返回全部维度（只读，调用方不得修改）。
+func All() []Dimension { return registry }
+
+// ForScenario 返回该场景可用的维度（顺序稳定，前端直接渲染）。
+func ForScenario(scenario string) []Dimension {
+	out := make([]Dimension, 0, len(registry))
+	for _, d := range registry {
+		if allowed(d, scenario) {
 			out = append(out, d)
 		}
 	}
 	return out
 }
 
-// LookupDimension 按 key 取维度定义；不存在时 ok=false。
-func LookupDimension(key string) (Dimension, bool) {
-	for _, d := range dimensionRegistry {
+// Lookup 按 key 取维度定义；不存在时 ok=false。
+func Lookup(key string) (Dimension, bool) {
+	for _, d := range registry {
 		if d.Key == key {
 			return d, true
 		}
@@ -68,13 +74,32 @@ func LookupDimension(key string) (Dimension, bool) {
 	return Dimension{}, false
 }
 
-// DimensionAllowed 判断维度是否适用于该场景（用于请求校验，错场景返回 400）。
-func DimensionAllowed(scenario, key string) bool {
-	d, ok := LookupDimension(key)
-	return ok && dimensionAllowed(d, scenario)
+// Known 判断 key 是否是注册维度（不区分场景）。
+func Known(key string) bool {
+	_, ok := Lookup(key)
+	return ok
 }
 
-func dimensionAllowed(d Dimension, scenario string) bool {
+// Allowed 判断维度是否适用于该场景（错场景返回 false）。
+func Allowed(scenario, key string) bool {
+	d, ok := Lookup(key)
+	return ok && allowed(d, scenario)
+}
+
+// LegacyKeys 返回旧四维；scope 缺省的历史报告只能使用这些 key。
+func LegacyKeys() []string { return legacyKeys }
+
+// IsLegacy 判断 key 是否属于旧四维。
+func IsLegacy(key string) bool {
+	for _, k := range legacyKeys {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
+func allowed(d Dimension, scenario string) bool {
 	if len(d.Scenarios) == 0 {
 		return true
 	}
