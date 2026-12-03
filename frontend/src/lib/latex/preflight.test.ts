@@ -467,6 +467,30 @@ describe('scenario structure rules', () => {
     ]))
   })
 
+  it('does not register the paper format rule for a thesis profile without a section cap', () => {
+    const thesisWithAbstract = profile({
+      checks: {
+        maxTopLevelSections: 0,
+        requireAbstract: true,
+        requireKeywords: true,
+        requireBibliography: true,
+      },
+    })
+    const result = runPreflight({
+      files: [
+        { path: 'main.tex', content: text`\documentclass{ctexart}
+\begin{document}
+\input{sections/one}
+\end{document}` },
+        { path: 'sections/one.tex', content: text`\section{一}
+正文` },
+      ],
+      profile: thesisWithAbstract,
+    })
+    expect(result.checks.some((check) => check.id === 'scenario-format')).toBe(false)
+    expect(result.issues.some((item) => item.rule === 'scenario-format')).toBe(false)
+  })
+
   it('aggregates placeholder hits into one issue when a profile is present', () => {
     const result = runPreflight({
       files: [
@@ -494,6 +518,25 @@ describe('scenario structure rules', () => {
       plan: { status: 'adopted', sections: [{ id: 'design', title: '设计', filePath: 'sections/design.tex' }] },
     })
     expect(result.issues.some((item) => item.rule === 'scenario-plan-align')).toBe(true)
+  })
+
+  it('does not require the bibliography file to appear in the chapter plan', () => {
+    const withBib = profile({
+      sections: [
+        { id: 'design', title: '设计', responsibility: '', filePath: 'sections/design.tex', required: true, order: 1 },
+        { id: 'references', title: '参考文献', responsibility: '', filePath: 'back/references.bib', required: true, order: 2 },
+      ],
+    })
+    const result = runPreflight({
+      files: [
+        { path: 'sections/design.tex', content: text`\section{设计}
+正文` },
+        { path: 'back/references.bib', content: '@misc{a, title={A}}' },
+      ],
+      profile: withBib,
+      plan: { status: 'adopted', sections: [{ id: 'design', title: '设计', filePath: 'sections/design.tex' }] },
+    })
+    expect(result.issues.some((item) => item.rule === 'scenario-plan-align')).toBe(false)
   })
 
   it('skips scenario rules for a legacy single-file project instead of reporting every chapter', () => {

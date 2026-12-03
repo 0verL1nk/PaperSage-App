@@ -187,8 +187,8 @@ function applicableRules(profile: ScenarioProfile, plan: PreflightPlan | null | 
   if ((profile.checks.deliveryChain ?? []).length) {
     rules.push({ id: 'scenario-delivery-chain', label: '设计—实现—测试交付链', status: 'pass' })
   }
-  const format = profile.checks
-  if (format.maxTopLevelSections > 0 || format.requireAbstract || format.requireKeywords || format.requireBibliography) {
+  // 「小论文体例」只在小论文场景注册：本科没有一级章节数上限，这条规则不适用。
+  if (profile.checks.maxTopLevelSections > 0) {
     rules.push({ id: 'scenario-format', label: '小论文体例', status: 'pass' })
   }
   if (plan?.status === 'adopted') {
@@ -315,7 +315,9 @@ function scenarioRules(
     const planSections = plan.sections ?? []
     const planPaths = new Set(planSections.map((section) => normalizePreflightPath(section.filePath ?? '')).filter(Boolean))
     const planTitles = new Set(planSections.map((section) => section.title))
-    const missingInPlan = required.filter((section) => !planPaths.has(pathOf(section)) && !planTitles.has(section.title))
+    // 文献库不是稿件章节，章节计划里没有它是正常的。
+    const manuscript = required.filter((section) => pathOf(section).toLowerCase().endsWith('.tex'))
+    const missingInPlan = manuscript.filter((section) => !planPaths.has(pathOf(section)) && !planTitles.has(section.title))
     if (missingInPlan.length) {
       issues.push(issue(
         'scenario-plan-align',
