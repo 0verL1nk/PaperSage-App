@@ -1410,22 +1410,38 @@ export function WritingPage() {
   )
 
   // 手机端顶栏只放「编译」一个主操作；编译器、排版组件等低频项进 ⋯ 面板。
+  // 编译中主操作切换为「取消」：切到任何面板、离开再回来都能停掉浏览器编译。
   const mobileChrome = isMobile ? (
     <>
       <WorkspaceTopBarAction>
-        <Button
-          variant="default"
-          data-topbar-control
-          data-testid="compile-button"
-          aria-label={isCompiling ? '编译中' : '编译'}
-          title={compilerSupported ? '编译当前项目' : '浏览器暂不支持 LuaLaTeX，请切换到 pdfLaTeX 或 XeLaTeX'}
-          className="relative h-[44px] gap-1 rounded-lg px-2.5 text-xs"
-          onClick={() => void handleCompile()}
-          disabled={isCompiling || !compilerSupported}
-        >
-          {isCompiling ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} className="fill-current" />}
-          <span>{isCompiling ? '编译中' : '编译'}</span>
-        </Button>
+        {isBrowserCompiling ? (
+          <Button
+            variant="outline"
+            data-topbar-control
+            data-testid="cancel-browser-compile"
+            aria-label="取消浏览器编译"
+            title="停止浏览器引擎并取消编译任务"
+            className="h-[44px] gap-1 rounded-lg px-2.5 text-xs"
+            onClick={() => void cancelProjectCompile(projectId)}
+          >
+            <Square size={13} className="fill-current" />
+            <span>取消</span>
+          </Button>
+        ) : (
+          <Button
+            variant="default"
+            data-topbar-control
+            data-testid="compile-button"
+            aria-label={isCompiling ? '编译中' : '编译'}
+            title={compilerSupported ? '编译当前项目' : '浏览器暂不支持 LuaLaTeX，请切换到 pdfLaTeX 或 XeLaTeX'}
+            className="relative h-[44px] gap-1 rounded-lg px-2.5 text-xs"
+            onClick={() => void handleCompile()}
+            disabled={isCompiling || !compilerSupported}
+          >
+            {isCompiling ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} className="fill-current" />}
+            <span>{isCompiling ? '编译中' : '编译'}</span>
+          </Button>
+        )}
       </WorkspaceTopBarAction>
       <WorkspaceTopBarMenu>
         <p className="px-3 pb-1 pt-2 text-[11px] font-semibold text-muted-foreground">编译器</p>

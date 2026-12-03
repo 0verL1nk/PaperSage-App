@@ -151,4 +151,34 @@ test.describe('Compile progress view', () => {
       await expect(cancel).toHaveCount(0)
     })
   }
+
+  test('keeps a 44px cancel action in the mobile top bar on any pane while compiling (320×640)', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await seedAuthTokens(page)
+    await mockWritingPageAPIs(page)
+    await installHangingCompile(page, { cached: false })
+
+    await openWriting(page)
+    await startCompile(page)
+
+    // 编译开始会先停在预览页；切回编辑继续写时，停止入口不能随预览面板下树。
+    await expect(page.getByTestId('writing-pane-preview')).toHaveAttribute('aria-selected', 'true')
+    await page.getByTestId('writing-pane-editor').click()
+    await expect(page.getByTestId('writing-pane-editor')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('preview-cancel-compile')).toHaveCount(0)
+
+    const cancel = page.getByTestId('cancel-browser-compile')
+    await expect(cancel).toBeVisible()
+    await expect(cancel).toBeInViewport({ ratio: 1 })
+    await expect(cancel).toContainText('取消')
+
+    const box = await cancel.boundingBox()
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+
+    await cancel.click()
+    await expect(cancel).toHaveCount(0)
+    const compileButton = page.getByTestId('compile-button')
+    await expect(compileButton).toBeVisible()
+    await expect(compileButton).toBeEnabled()
+  })
 })
