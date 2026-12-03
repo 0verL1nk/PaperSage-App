@@ -3,11 +3,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/md5"
 	cryptoSha256 "crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/auth"
 	"github.com/0verL1nk/GraduateProject/server/internal/config"
+	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/storage"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 )
@@ -47,48 +50,98 @@ func fileSeed() []seedFile {
 	}
 }
 
-// reviewFileSeed 是跨章节检查的固定案例：方法写 120 份、结论写 200 份，
-// 引言与结果出现同一句话，结果章的论断没有证据。用于演示三类语义问题。
+// reviewFileSeed 是本科毕设固定案例，按场景骨架生成 10 个文件。
+// 刻意植入：设计声明三种角色、实现只做两种、测试只覆盖写作检查、结论仍称全部完成；
+// 测试章写 120 份样本、结论写 200 份；绪论与结论重复同一句话；准确率没有原始记录。
 func reviewFileSeed() []seedFile {
 	return []seedFile{
-		{"main.tex", "text/x-tex", `\documentclass{ctexart}
+		{"main.tex", "text/x-tex", `% !TEX program = xelatex
+\documentclass[UTF8,a4paper,12pt]{ctexart}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\title{基于大模型的本科毕业论文写作辅助方法}
+\author{示例作者}
+\date{\today}
+
 \begin{document}
-\input{chapters/intro}
-\input{chapters/method}
-\input{chapters/design}
-\input{chapters/implementation}
-\input{chapters/evaluation}
-\input{chapters/results}
-\input{chapters/conclusion}
+
+\maketitle
+
+\input{front/abstract}
+
+\tableofcontents
+\newpage
+
+\input{sections/01-introduction}
+\input{sections/02-related-work}
+\input{sections/03-design}
+\input{sections/04-implementation}
+\input{sections/05-evaluation}
+\input{sections/06-conclusion}
+
+\bibliographystyle{plain}
+\bibliography{back/references}
+
+\input{back/acknowledgements}
+
 \end{document}
 `},
-		{"chapters/intro.tex", "text/x-tex", `\section{引言}
+		{"front/abstract.tex", "text/x-tex", `\begin{abstract}
+本科毕业论文写作中常见章节目标与结论不一致、论断缺少证据、章节之间表述重复等问题。
+本文提出一种面向章节的写作辅助方法，结合项目背景、章节计划与资料证据给出有据可查的建议。
+在固定测试集上，写作建议的采纳率提升 8\%。
+\end{abstract}
+
+\noindent\textbf{关键词：}写作辅助；跨章节检查；学术规范
+`},
+		{"sections/01-introduction.tex", "text/x-tex", `\section{绪论}
+\subsection{研究背景与意义}
+本科毕业论文写作中，章节目标与结论不一致、论断缺少证据的问题普遍存在。
 本文提出了一种面向本科毕业论文的写作辅助方法。
-研究问题是：如何在不编造文献的前提下给出有据可查的写作建议。
+\subsection{国内外研究现状}
+现有写作工具多聚焦于语法与格式，对论证是否闭环关注不足。\cite{example2026}
+\subsection{研究内容与论文结构}
+本文的目标是让写作建议有据可查，并给出可定位的修改方向。
 `},
-		{"chapters/method.tex", "text/x-tex", `\section{研究方法}
-本研究共收集 120 份有效样本。
-采用问卷与访谈相结合的方式，覆盖 3 所高校的本科生。
+		{"sections/02-related-work.tex", "text/x-tex", `\section{相关技术与理论基础}
+大语言模型为语义层面的写作分析提供了基础。
+检索增强生成把项目资料与原文证据带入上下文，降低无据断言的风险。
+学术规范库负责提供可追溯的规范条目，供写作建议引用。
 `},
-		// 设计—实现—测试刻意不闭环：设计声明三种角色，实现只做两种，测试只覆盖写作检查。
-		{"chapters/design.tex", "text/x-tex", `\section{系统需求与总体设计}
-系统支持管理员、教师、学生三种角色。
+		{"sections/03-design.tex", "text/x-tex", `\section{系统需求与总体设计}
+\subsection{需求分析}
+系统支持管理员、教师、学生三种用户角色。
 写作检查模块负责定位章节目标与结论不一致的问题。
+\subsection{总体架构}
+系统由材料组织、章节计划、写作建议与跨章节检查四部分组成。
 `},
-		{"chapters/implementation.tex", "text/x-tex", `\section{系统实现}
-实现了管理员与学生两种角色。
-写作检查模块按章节单元调用模型完成审阅。
+		{"sections/04-implementation.tex", "text/x-tex", `\section{系统实现}
+\subsection{关键模块实现}
+系统实现了管理员与学生两种用户角色，教师角色的权限模型尚未落地。
+使用者可以在写作页看到逐条建议，并定位到对应的章节与段落。
+写作检查模块按章节单元调用模型完成审阅，并把结论写回检查报告。
 `},
-		{"chapters/evaluation.tex", "text/x-tex", `\section{系统测试与结果分析}
+		{"sections/05-evaluation.tex", "text/x-tex", `\section{系统测试与结果分析}
+\subsection{测试环境与用例}
 测试只覆盖写作检查主流程，未测试教师角色与性能。
-`},
-		{"chapters/results.tex", "text/x-tex", `\section{实验结果}
-本文提出了一种面向本科毕业论文的写作辅助方法。
+本研究共收集 120 份有效样本。
+\subsection{结果分析}
 在固定测试集上的准确率达到 92\%。
 `},
-		{"chapters/conclusion.tex", "text/x-tex", `\section{结论}
+		{"sections/06-conclusion.tex", "text/x-tex", `\section{结论与展望}
+本文提出了一种面向本科毕业论文的写作辅助方法。
 本研究共收集 200 份有效样本。
 三个目标均已实现并通过测试，表明该方法能够提升写作效率。
+后续将补充教师角色的权限模型与性能测试。\cite{missing2024}
+`},
+		{"back/references.bib", "text/x-bibtex", `@misc{example2026,
+  author = {示例作者},
+  title  = {示例文献，请替换为真实文献},
+  year   = {2026}
+}
+`},
+		{"back/acknowledgements.tex", "text/x-tex", `\section*{致谢}
+感谢在写作过程中提供帮助的同学与朋友。请在此撰写致谢内容，完成后删除本提示。
 `},
 	}
 }
@@ -166,6 +219,11 @@ func run() error {
 		return err
 	}
 	ctx := context.Background()
+
+	// 内置规范包只在服务启动时写入；独立执行 make seed 的库也要能按 pack key 找到规范。
+	if err := norms.EnsureBuiltins(ctx, db); err != nil {
+		return err
+	}
 
 	// ── user（bcrypt(SHA-256(password))，与 Python hash_password 相同）──
 	var user store.User
@@ -261,22 +319,35 @@ func run() error {
 	return nil
 }
 
+// seedLatexFiles 按内容哈希幂等写入：新文件创建，内容变化更新，内容相同跳过。
+// 只判断「是否存在」会让旧库永远停留在旧骨架，固定案例必须能随代码升级。
 func seedLatexFiles(db *gorm.DB, projectID store.UUID, seed []seedFile) error {
 	var files []store.LatexFile
 	_ = db.Where("project_id = ?", projectID).Find(&files).Error
-	existing := map[string]bool{}
+	existing := map[string]store.LatexFile{}
 	for _, f := range files {
-		existing[f.FilePath] = true
+		existing[f.FilePath] = f
 	}
 	for _, sf := range seed {
-		if existing[sf.path] {
-			fmt.Printf("= File %s already exists, skipping\n", sf.path)
-			continue
-		}
 		sum := md5.Sum([]byte(sf.content))
 		hash := hex.EncodeToString(sum[:])
 		key := storage.BuildKey(projectID.String(), sf.path)
 		ctype, sz, k := sf.ctype, int64(len(sf.content)), key
+		current, ok := existing[sf.path]
+		if ok && current.ContentHash != nil && *current.ContentHash == hash {
+			fmt.Printf("= File %s unchanged, skipping\n", sf.path)
+			continue
+		}
+		if ok {
+			if err := db.Model(&store.LatexFile{}).Where("id = ?", current.ID).Updates(map[string]any{
+				"content_type": ctype, "size_bytes": sz, "content_hash": hash,
+				"s3_key": k, "last_saved_at": utcNow(),
+			}).Error; err != nil {
+				return err
+			}
+			fmt.Printf("✓ Updated latex file %s\n", sf.path)
+			continue
+		}
 		f := store.LatexFile{
 			ProjectID:   projectID,
 			FilePath:    sf.path,
@@ -317,6 +388,16 @@ func seedReviewCase(ctx context.Context, db *gorm.DB, user store.User) error {
 		fmt.Printf("= Review project %s already exists, skipping\n", e2eReviewProjectID)
 	}
 	if err := seedLatexFiles(db, projectID, reviewFileSeed()); err != nil {
+		return err
+	}
+	// 清掉旧单文件骨架留下的章节文件，否则固定案例会同时挂着两套路径。
+	legacyPaths := []string{
+		"chapters/intro.tex", "chapters/method.tex", "chapters/design.tex",
+		"chapters/implementation.tex", "chapters/evaluation.tex",
+		"chapters/results.tex", "chapters/conclusion.tex",
+	}
+	if err := db.Where("project_id = ? AND file_path IN ?", projectID, legacyPaths).
+		Delete(&store.LatexFile{}).Error; err != nil {
 		return err
 	}
 
@@ -365,29 +446,11 @@ func seedReviewCase(ctx context.Context, db *gorm.DB, user store.User) error {
 		fmt.Println("✓ Created review writing state")
 	}
 
-	var artifact store.ResearchArtifact
-	if err := db.Where("project_id = ? AND kind = ?", projectID, store.ResearchArtifactChapterPlan).First(&artifact).Error; err != nil {
-		artifact = store.ResearchArtifact{
-			ProjectID: projectID, Kind: store.ResearchArtifactChapterPlan, State: "active",
-			CurrentRevision: 1, CreatedBy: user.ID,
-		}
-		if err := db.Create(&artifact).Error; err != nil {
-			return err
-		}
-		revision := store.ResearchArtifactRevision{
-			ArtifactID: artifact.ID, Revision: 1, PayloadJSON: reviewPlanPayload(doc.ID.UUID),
-			Origin: "user", Status: store.ResearchArtifactRevisionAdopted, CreatedBy: user.ID,
-		}
-		if err := db.Create(&revision).Error; err != nil {
-			return err
-		}
-		if err := db.Model(&store.ResearchArtifact{}).Where("id = ?", artifact.ID).
-			Update("adopted_revision", 1).Error; err != nil {
-			return err
-		}
-		fmt.Println("✓ Created and adopted review chapter plan")
+	if err := seedChapterPlan(db, projectID, user.ID, reviewPlanPayload(doc.ID.UUID)); err != nil {
+		return err
 	}
-	return nil
+	return seedNorms(ctx, db, user.ID, projectID, "cn-undergrad-thesis-general-2026",
+		[]string{"GBT7713-STRUCTURE", "GBT7713-ABSTRACT", "GBT7714-CORRESPONDENCE"})
 }
 
 // seedIntroPaperCase 幂等写入学术小论文固定案例：7 个文件、已采用的 6 节计划与写作状态。
@@ -446,31 +509,96 @@ func seedIntroPaperCase(ctx context.Context, db *gorm.DB, user store.User) error
 		fmt.Println("✓ Created intro paper writing state")
 	}
 
-	var artifact store.ResearchArtifact
-	if err := db.Where("project_id = ? AND kind = ?", projectID, store.ResearchArtifactChapterPlan).First(&artifact).Error; err != nil {
-		artifact = store.ResearchArtifact{
-			ProjectID: projectID, Kind: store.ResearchArtifactChapterPlan, State: "active",
-			CurrentRevision: 1, CreatedBy: user.ID,
-		}
-		if err := db.Create(&artifact).Error; err != nil {
-			return err
-		}
-		revision := store.ResearchArtifactRevision{
-			ArtifactID: artifact.ID, Revision: 1, PayloadJSON: introPaperPlanPayload(),
-			Origin: "user", Status: store.ResearchArtifactRevisionAdopted, CreatedBy: user.ID,
-		}
-		if err := db.Create(&revision).Error; err != nil {
-			return err
-		}
-		if err := db.Model(&store.ResearchArtifact{}).Where("id = ?", artifact.ID).
-			Update("adopted_revision", 1).Error; err != nil {
-			return err
-		}
-		fmt.Println("✓ Created and adopted intro paper chapter plan")
+	if err := seedChapterPlan(db, projectID, user.ID, introPaperPlanPayload()); err != nil {
+		return err
 	}
+	return seedNorms(ctx, db, user.ID, projectID, "cn-intro-paper-general-2026",
+		[]string{"GBT7713-2-STRUCTURE", "GBT7713-2-ABSTRACT", "CONCLUSION-NO-NEW-EVIDENCE"})
+}
+
+// seedChapterPlan 幂等写入已采用的章节计划：内容不变跳过，内容变化追加新修订并设为已采用。
+// 修订不可变（store/research_artifact.go），所以升级只能追加，不能原地改旧行。
+func seedChapterPlan(db *gorm.DB, projectID, userID store.UUID, payload []byte) error {
+	var artifact store.ResearchArtifact
+	err := db.Where("project_id = ? AND kind = ?", projectID, store.ResearchArtifactChapterPlan).
+		Order("updated_at DESC").First(&artifact).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		err = db.Transaction(func(tx *gorm.DB) error {
+			artifact = store.ResearchArtifact{
+				ProjectID: projectID, Kind: store.ResearchArtifactChapterPlan, State: "active",
+				CurrentRevision: 1, CreatedBy: userID,
+			}
+			if err := tx.Create(&artifact).Error; err != nil {
+				return err
+			}
+			rev := store.ResearchArtifactRevision{
+				ArtifactID: artifact.ID, Revision: 1, PayloadJSON: datatypes.JSON(payload),
+				Origin: "user", Status: store.ResearchArtifactRevisionAdopted, CreatedBy: userID,
+			}
+			if err := tx.Create(&rev).Error; err != nil {
+				return err
+			}
+			return tx.Model(&store.ResearchArtifact{}).Where("id = ?", artifact.ID).
+				Updates(map[string]any{"current_revision": 1, "adopted_revision": 1}).Error
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("✓ Created and adopted chapter plan for %s\n", projectID)
+		return nil
+	case err != nil:
+		return err
+	}
+
+	revision := artifact.CurrentRevision
+	if artifact.AdoptedRevision != nil {
+		revision = *artifact.AdoptedRevision
+	}
+	var current store.ResearchArtifactRevision
+	err = db.Where("artifact_id = ? AND revision = ?", artifact.ID, revision).First(&current).Error
+	switch {
+	case err == nil && bytes.Equal(current.PayloadJSON, payload):
+		fmt.Printf("= Chapter plan for %s unchanged, skipping\n", projectID)
+		return nil
+	case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
+		return err
+	}
+
+	next := artifact.CurrentRevision + 1
+	err = db.Transaction(func(tx *gorm.DB) error {
+		rev := store.ResearchArtifactRevision{
+			ArtifactID: artifact.ID, Revision: next, PayloadJSON: datatypes.JSON(payload),
+			Origin: "user", Status: store.ResearchArtifactRevisionAdopted, CreatedBy: userID,
+		}
+		if err := tx.Create(&rev).Error; err != nil {
+			return err
+		}
+		return tx.Model(&store.ResearchArtifact{}).Where("id = ?", artifact.ID).
+			Updates(map[string]any{"current_revision": next, "adopted_revision": next}).Error
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("✓ Updated chapter plan for %s to revision %d\n", projectID, next)
 	return nil
 }
 
+// seedNorms 按「规范包 key + 条目 code」采用内置规范；已采用的条目由 Adopt 幂等跳过。
+func seedNorms(ctx context.Context, db *gorm.DB, userID, projectID store.UUID, packKey string, codes []string) error {
+	adopted, err := norms.NewService(db).AdoptByCode(ctx, userID, projectID, packKey, codes)
+	if err != nil {
+		return err
+	}
+	if !adopted {
+		fmt.Printf("= Norms from %s already adopted for %s, skipping\n", packKey, projectID)
+		return nil
+	}
+	fmt.Printf("✓ Adopted %d norms from %s for %s\n", len(codes), packKey, projectID)
+	return nil
+}
+
+// introPaperPlanPayload 与 intro_paper 场景骨架一致：摘要 + 4 章（文献库不是稿件章节）。
 func introPaperPlanPayload() []byte {
 	sections := []map[string]any{
 		{"id": "abstract", "title": "摘要与关键词", "responsibility": "目的、方法、主要结果与结论", "order": 1, "filePath": "front/abstract.tex"},
@@ -478,48 +606,43 @@ func introPaperPlanPayload() []byte {
 		{"id": "method", "title": "2 方法", "responsibility": "方法、模型或系统设计", "order": 3, "filePath": "sections/02-method.tex", "dependencies": []string{"introduction"}},
 		{"id": "results_discussion", "title": "3 结果与讨论", "responsibility": "实验设置、结果、分析与局限", "order": 4, "filePath": "sections/03-results-discussion.tex", "dependencies": []string{"method"}},
 		{"id": "conclusion", "title": "4 结论", "responsibility": "回答引言问题、总结发现与后续工作", "order": 5, "filePath": "sections/04-conclusion.tex", "dependencies": []string{"results_discussion"}},
-		{"id": "references", "title": "参考文献", "responsibility": "BibTeX 文献库", "order": 6, "filePath": "back/references.bib"},
 	}
 	payload, _ := json.Marshal(map[string]any{"sections": sections})
 	return payload
 }
 
+// reviewPlanPayload 与 undergraduate 场景骨架一致：摘要 + 6 章 + 致谢（文献库不是稿件章节）。
 func reviewPlanPayload(documentID uuid.UUID) []byte {
 	payload, _ := json.Marshal(map[string]any{
 		"sections": []map[string]any{
+			{"id": "abstract", "title": "摘要与关键词", "responsibility": "研究目的、方法、主要结果与结论；关键词 3–5 个。", "order": 1, "filePath": "front/abstract.tex"},
 			{
-				"id": "s1", "title": "引言", "responsibility": "提出研究问题与本文贡献", "order": 1,
-				"questions": []string{"研究问题是什么？"}, "filePath": "chapters/intro.tex",
+				"id": "introduction", "title": "第 1 章 绪论", "responsibility": "背景与意义、国内外研究现状、研究内容与论文结构。", "order": 2,
+				"questions": []string{"研究问题是什么？"}, "filePath": "sections/01-introduction.tex",
 				"claims": []map[string]any{{
 					"text": "本文提出一种面向本科毕业论文的写作辅助方法", "status": "reported",
 					"evidence": []map[string]any{{"documentId": documentID.String(), "quote": "本文提出了一种面向本科毕业论文的写作辅助方法。"}},
 				}},
 			},
+			{"id": "related_work", "title": "第 2 章 相关技术与理论基础", "responsibility": "支撑本课题的理论、技术与工具。", "order": 3, "filePath": "sections/02-related-work.tex", "dependencies": []string{"introduction"}},
+			{"id": "design", "title": "第 3 章 系统需求与总体设计", "responsibility": "需求分析、总体架构、模块与数据设计。", "order": 4, "filePath": "sections/03-design.tex", "dependencies": []string{"related_work"}},
+			{"id": "implementation", "title": "第 4 章 系统实现", "responsibility": "关键模块实现与关键技术问题。", "order": 5, "filePath": "sections/04-implementation.tex", "dependencies": []string{"design"}},
 			{
-				"id": "s2", "title": "研究方法", "responsibility": "说明样本、数据与方法", "order": 2,
-				"questions": []string{"样本量与数据来源是什么？"}, "filePath": "chapters/method.tex",
-				"dependencies": []string{"s1"},
+				"id": "evaluation", "title": "第 5 章 系统测试与结果分析", "responsibility": "测试环境、用例、结果与对比。", "order": 6,
+				"questions": []string{"结果是否支持结论？"}, "filePath": "sections/05-evaluation.tex",
+				"dependencies": []string{"implementation"},
 				"claims": []map[string]any{{
 					"text": "共收集 120 份有效样本", "status": "reported",
 					"evidence": []map[string]any{{"documentId": documentID.String(), "quote": "本研究共收集 120 份有效样本。"}},
 				}},
 			},
 			{
-				"id": "s3", "title": "实验结果", "responsibility": "报告实验结果", "order": 3,
-				"questions": []string{"结果是否支持结论？"}, "filePath": "chapters/results.tex",
-				"dependencies": []string{"s2"},
-				"claims":       []map[string]any{{"text": "准确率达到 92%", "status": "not_read"}},
+				"id": "conclusion", "title": "第 6 章 结论与展望", "responsibility": "回答研究问题、总结不足与后续工作。", "order": 7,
+				"questions": []string{"结论是否与实现和测试一致？"}, "filePath": "sections/06-conclusion.tex",
+				"dependencies": []string{"evaluation"},
+				"claims":       []map[string]any{{"text": "三个目标均已实现并通过测试", "status": "not_read"}},
 			},
-			{
-				"id": "s4", "title": "结论", "responsibility": "总结发现并回答研究问题", "order": 4,
-				"questions": []string{"结论是否与方法一致？"}, "filePath": "chapters/conclusion.tex",
-				"dependencies": []string{"s3"},
-				"claims":       []map[string]any{{"text": "研究结论应与方法部分的样本量一致", "status": "not_read"}},
-			},
-			{
-				"id": "s5", "title": "讨论", "responsibility": "讨论局限与未来工作", "order": 5,
-				"dependencies": []string{"s4"},
-			},
+			{"id": "acknowledgements", "title": "致谢", "responsibility": "致谢。", "order": 8, "filePath": "back/acknowledgements.tex"},
 		},
 	})
 	return payload
@@ -558,10 +681,11 @@ func seedS3(ctx context.Context, cfg *config.Settings) error {
 	return nil
 }
 
+// uploadSeedObject 按内容比对后写入：内容一致跳过，避免旧库上文件行升级了、对象还是旧的。
 func uploadSeedObject(ctx context.Context, s3 storage.Storage, projectID uuid.UUID, sf seedFile) {
 	key := storage.BuildKey(projectID.String(), sf.path)
-	if s3.Exists(ctx, key) {
-		fmt.Printf("= S3 object %s already exists, skipping\n", key)
+	if current, err := s3.Get(ctx, key); err == nil && string(current) == sf.content {
+		fmt.Printf("= S3 object %s unchanged, skipping\n", key)
 		return
 	}
 	if err := s3.Put(ctx, key, []byte(sf.content)); err != nil {
