@@ -173,7 +173,7 @@ func (s *Service) execute(runID store.UUID) {
 		}(unit)
 	}
 	wg.Wait()
-	s.finishRun(context.Background(), exec, &run, pc)
+	s.finishRun(context.Background(), exec, &run, pc, ctx.Err() != nil)
 }
 
 func (s *Service) runUnit(ctx context.Context, exec *runExecutor, run *store.ReviewRun,
@@ -383,7 +383,7 @@ func contextTruncated(raw []byte) bool {
 	return false
 }
 
-func (s *Service) finishRun(ctx context.Context, exec *runExecutor, run *store.ReviewRun, pc *projectContext) {
+func (s *Service) finishRun(ctx context.Context, exec *runExecutor, run *store.ReviewRun, pc *projectContext, timedOut bool) {
 	var latest store.ReviewRun
 	if err := s.DB.First(&latest, "id = ?", run.ID).Error; err != nil {
 		return
@@ -419,9 +419,12 @@ func (s *Service) finishRun(ctx context.Context, exec *runExecutor, run *store.R
 			failed++
 		default:
 			// 未终态单元一律按失败收敛，绝不把未覆盖展示成通过。
-			// 原因从该单元自己的 agent run 终态推导，而不是统一兜底文案——
-			// 兜底文案会把「模型没提交报告」「执行被取消」等真实原因全部吞掉。
+			// Run 级时限到点时统一报「本次检查超时」，不要把每个单元写成
+			// 「执行连接被中断」——那会把整次检查的预算问题误报成单个模型的连接问题。
 			reason := s.unitUnfinishedReason(u)
+			if timedOut {
+				reason = "本次检查超过时限未完成，未产出结论；可缩小检查范围后重试"
+			}
 			s.markUnit(u.ID, store.ReviewUnitFailed, reason)
 			u.Status = store.ReviewUnitFailed
 			u.ErrorText = reason
