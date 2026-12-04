@@ -220,11 +220,14 @@ export function CitationLibraryDialog({
         setCooldown(60)
         return '试得有点频繁，请等一分钟再试。'
       }
-      if (error.kind === 'network') return '网络好像断开了。检查网络后再试；你的文献库没有被改动。'
-      if (error.status === 502) return '文献服务暂时没有响应。请稍后再试；你的文献库没有被改动。'
       if (error.status === 400) {
         return '编号看起来不完整。DOI 一般以 10. 开头；arXiv 编号形如 2301.12345 或 hep-th/9901001。'
       }
+      // 424/5xx 是服务端或上游故障；别让用户以为是自己断网。
+      if (error.status === 424 || (error.status ?? 0) >= 500) {
+        return '文献服务暂时不可用。请稍后再试；你的文献库没有被改动。'
+      }
+      if (error.kind === 'network') return '网络好像断开了。检查网络后再试；你的文献库没有被改动。'
       return '文献服务出了点问题，暂时查不到这篇。请稍后再试。'
     }
     return '文献服务出了点问题，暂时查不到这篇。请稍后再试。'
@@ -232,17 +235,19 @@ export function CitationLibraryDialog({
 
   const handleResolve = async () => {
     if (resolving || writing || cooldown > 0) return
-    const parsed = classifyIdentifier(identifier)
-    if (!parsed) {
-      setInputError('编号看起来不完整。DOI 一般以 10. 开头；arXiv 编号形如 2301.12345 或 hep-th/9901001。')
-      return
-    }
+    // 新一轮查找先清掉上一轮的错误与预览，避免新旧提示同时出现。
     setInputError('')
     setResolveError('')
     setWriteError('')
     setStaleNotice('')
     setFreshOverride(null)
     setCreatedBib('')
+    setResolved(null)
+    const parsed = classifyIdentifier(identifier)
+    if (!parsed) {
+      setInputError('编号看起来不完整。DOI 一般以 10. 开头；arXiv 编号形如 2301.12345 或 hep-th/9901001。')
+      return
+    }
     setResolving(true)
     try {
       const result = await resolveCitation(parsed.value)
@@ -356,7 +361,11 @@ export function CitationLibraryDialog({
       setResolved(null)
       setIdentifier('')
       setFreshOverride(null)
-      if (created && !hasMainBibliography) setCreatedBib(target)
+      if (created && !hasMainBibliography) {
+        setCreatedBib(target)
+        // 首次导入且 main.tex 没有声明时默认勾选，避免用户编译后看到「?」。
+        setInsertBibliography(true)
+      }
     } catch (error) {
       setWriteError(`${friendlyErrorMessage(error)}；你的文献库没有被改动。`)
     } finally {

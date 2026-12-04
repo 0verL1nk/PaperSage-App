@@ -3,6 +3,8 @@ package citations
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -95,5 +97,79 @@ func TestResolveArxivInvalidXMLIsUnavailable(t *testing.T) {
 	service := newTestService(t, server.URL)
 
 	_, err := service.Resolve(context.Background(), "user-1", "2301.12345")
-	requireAPIError(t, err, 502, "Citation metadata unavailable")
+	requireAPIError(t, err, 424, "Citation metadata unavailable")
+}
+
+const testArxivAbsHTML = `<!DOCTYPE html><html><head>
+<meta name="citation_title" content="Chemotactic motility-induced phase separation">
+<meta name="citation_author" content="Zhao, Hongbo">
+<meta name="citation_author" content="Datta, Sujit S.">
+<meta name="citation_date" content="2023/01/29">
+<meta name="citation_doi" content="10.1103/PhysRevLett.131.118301">
+</head><body>
+<td class="tablecell subjects"><span class="primary-subject">Biological Physics (physics.bio-ph)</span></td>
+</body></html>`
+
+func TestResolveArxivFallsBackToAbstractPage(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/query", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	mux.HandleFunc("/abs/2301.12345", bodyHandler("text/html", testArxivAbsHTML))
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	service := newTestService(t, server.URL)
+
+	result, err := service.Resolve(context.Background(), "user-1", "2301.12345")
+	require.NoError(t, err)
+	assert.Equal(t, "arxiv", result.Kind)
+	assert.Equal(t, map[string]string{
+		"author":        "Zhao, Hongbo and Datta, Sujit S.",
+		"title":         "Chemotactic motility-induced phase separation",
+		"year":          "2023",
+		"doi":           "10.1103/PhysRevLett.131.118301",
+		"url":           "https://arxiv.org/abs/2301.12345",
+		"eprint":        "2301.12345",
+		"archivePrefix": "arXiv",
+		"primaryClass":  "physics.bio-ph",
+	}, result.Entry.Fields)
+}
+
+func TestResolveArxivBothUpstreamsFailIsUnavailable(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/query", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	mux.HandleFunc("/abs/2301.12345", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	service := newTestService(t, server.URL)
+
+	_, err := service.Resolve(context.Background(), "user-1", "2301.12345")
+	requireAPIError(t, err, 424, "Citation metadata unavailable")
+}
+
+func TestResolveArxivAbsRetriesOnceOnTransientFailure(t *testing.T) {
+	var absCalls int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/query", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	mux.HandleFunc("/abs/2301.12345", func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&absCalls, 1) == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		bodyHandler("text/html", testArxivAbsHTML)(w, r)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	service := newTestService(t, server.URL)
+
+	result, err := service.Resolve(context.Background(), "user-1", "2301.12345")
+	require.NoError(t, err)
+	assert.Equal(t, "Chemotactic motility-induced phase separation", result.Entry.Fields["title"])
+	assert.Equal(t, int32(2), atomic.LoadInt32(&absCalls))
 }

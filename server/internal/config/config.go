@@ -93,6 +93,7 @@ type Settings struct {
 	// 联系人邮箱可选，设置后按 Crossref 规范随请求发送 mailto。
 	CrossrefAPIBase              string        `env:"CROSSREF_API_BASE" envDefault:"https://api.crossref.org"`
 	ArxivAPIBase                 string        `env:"ARXIV_API_BASE" envDefault:"https://export.arxiv.org"`
+	ArxivAbsBase                 string        `env:"ARXIV_ABS_BASE" envDefault:"https://arxiv.org"`
 	CitationMetadataTimeout      time.Duration `env:"CITATION_METADATA_TIMEOUT" envDefault:"10s"`
 	CitationContactEmail         string        `env:"CITATION_CONTACT_EMAIL"`
 	CitationAllowPrivateMetadata bool          `env:"CITATION_ALLOW_PRIVATE_METADATA" envDefault:"false"`
@@ -186,6 +187,9 @@ func Load() (*Settings, error) {
 	}
 	if s.ArxivAPIBase, err = netguard.ValidateBaseURL(s.ArxivAPIBase, s.CitationAllowPrivateMetadata); err != nil {
 		return nil, fmt.Errorf("ARXIV_API_BASE: %w", err)
+	}
+	if s.ArxivAbsBase, err = netguard.ValidateBaseURL(s.ArxivAbsBase, s.CitationAllowPrivateMetadata); err != nil {
+		return nil, fmt.Errorf("ARXIV_ABS_BASE: %w", err)
 	}
 	if s.LatexResourceCacheMaxBytes <= 0 {
 		return nil, fmt.Errorf("LATEX_RESOURCE_CACHE_MAX_BYTES must be positive")

@@ -47,13 +47,13 @@ func TestResolveUpstreamErrors(t *testing.T) {
 		{
 			name:     "server error",
 			handler:  func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
-			wantCode: 502,
+			wantCode: 424,
 			wantInfo: "Citation metadata unavailable",
 		},
 		{
 			name:     "invalid json",
 			handler:  bodyHandler("application/json", `{"message":`),
-			wantCode: 502,
+			wantCode: 424,
 			wantInfo: "Citation metadata unavailable",
 		},
 		{
@@ -62,7 +62,7 @@ func TestResolveUpstreamErrors(t *testing.T) {
 				<-r.Context().Done()
 			},
 			timeout:  20 * time.Millisecond,
-			wantCode: 502,
+			wantCode: 424,
 			wantInfo: "Citation metadata unavailable",
 		},
 		{
@@ -70,7 +70,7 @@ func TestResolveUpstreamErrors(t *testing.T) {
 			handler: func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Length", fmt.Sprint(3<<20))
 			},
-			wantCode: 502,
+			wantCode: 424,
 			wantInfo: "Citation metadata unavailable",
 		},
 	}
@@ -207,5 +207,5 @@ func TestResolveSSRFBlockedByNetguard(t *testing.T) {
 	})
 
 	_, err := service.Resolve(context.Background(), "user-1", "10.1000/xyz123")
-	requireAPIError(t, err, 502, "Citation metadata unavailable")
+	requireAPIError(t, err, 424, "Citation metadata unavailable")
 }

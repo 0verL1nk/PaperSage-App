@@ -75,6 +75,7 @@ func newTestService(t *testing.T, base string, mutate ...func(*config.Settings))
 	cfg := &config.Settings{
 		CrossrefAPIBase:              base,
 		ArxivAPIBase:                 base,
+		ArxivAbsBase:                 base,
 		CitationMetadataTimeout:      2 * time.Second,
 		CitationAllowPrivateMetadata: true,
 		CitationResolvePerMinute:     100,
