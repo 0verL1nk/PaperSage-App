@@ -755,8 +755,16 @@ export async function compileLatexInBrowser(
       throw new Error('浏览器引擎输出不是有效的 PDF 文件')
     }
     let synctex: Uint8Array | null = null
+    let synctexTimer: number | undefined
     try {
-      const artifact = await engine.runPass<WorkerMessage>({ cmd: 'readsynctex', responseCmd: 'readsynctex' }, signal)
+      // The PDF is already finished; a stuck worker must not hold it hostage
+      // for the full compile command budget.
+      const artifact = await Promise.race([
+        engine.runPass<WorkerMessage>({ cmd: 'readsynctex', responseCmd: 'readsynctex' }, signal),
+        new Promise<never>((_, reject) => {
+          synctexTimer = window.setTimeout(() => reject(new Error('SyncTeX 读取超时')), 30_000)
+        }),
+      ])
       if (artifact.found && artifact.data instanceof ArrayBuffer) {
         synctex = new Uint8Array(artifact.data)
       } else {
@@ -764,6 +772,8 @@ export async function compileLatexInBrowser(
       }
     } catch (error) {
       logs.push(`SyncTeX: 定位数据读取失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      if (synctexTimer !== undefined) window.clearTimeout(synctexTimer)
     }
     return { pdf, log: logs.join('\n'), synctex }
   } catch (error) {

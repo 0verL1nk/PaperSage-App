@@ -36,6 +36,8 @@ export interface ProjectCompileState {
   resources: Record<string, BrowserLatexResourceEvent>
   /** Latest PDF compiled in this session, so the preview survives leaving the page. */
   pdf: Uint8Array | null
+  /** Mapping that belongs to `pdf`; null when this build produced none. */
+  synctex: Uint8Array | null
   error: string | null
   logs: string | null
   warning: string | null
@@ -70,6 +72,7 @@ function freshCompileState(projectName: string): ProjectCompileState {
     license: null,
     resources: {},
     pdf: null,
+    synctex: null,
     error: null,
     logs: null,
     warning: null,
