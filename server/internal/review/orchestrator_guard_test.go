@@ -47,7 +47,7 @@ func TestFinishRunDoesNotOverwriteTerminalRun(t *testing.T) {
 		svc: svc, runID: runID,
 		current: map[string]store.UUID{}, results: map[string]*unitResult{},
 	}
-	svc.finishRun(context.Background(), exec, &run, nil)
+	svc.finishRun(context.Background(), exec, &run, nil, false)
 
 	var gotRun store.ReviewRun
 	require.NoError(t, db.First(&gotRun, "id = ?", runID).Error)
