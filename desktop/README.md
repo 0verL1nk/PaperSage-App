@@ -22,6 +22,12 @@ go tool wails3 task dev             # Vite dev server + Go file watching
 go tool wails3 task package         # platform installer (Windows: NSIS, requires makensis)
 ```
 
+The pinned tool drags wails3's packaging graph (nfpm, goreleaser, …) into
+`go.mod` as indirect dependencies. None of it links into `bin/papersage.exe`
+(`go list -deps .` does not list it), so a Dependabot finding there is a
+build-tool finding, not shipped code — check reachability with `go mod why`
+before treating it as an app vulnerability.
+
 Release builds strip symbols (`-trimpath -ldflags "-s -w"`) and ship minified
 frontend code without source maps. Garble is opt-in only: its output is
 currently flagged by Windows Defender, so it is not used by default. If you
