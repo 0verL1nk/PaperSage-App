@@ -198,6 +198,49 @@ func (s *Service) Adopt(ctx context.Context, uid, projectID store.UUID, req adop
 	return s.ListProjectNorms(ctx, uid, projectID)
 }
 
+// AdoptByCode 按「规范包 key + 条目 code」采用指定条目，供 seed 等内部装配使用。
+// 缺任何一个 code 都直接报错，不做「少采用几条也算成功」的静默降级；
+// 返回是否新采用了条目，便于调用方输出幂等结果。
+func (s *Service) AdoptByCode(ctx context.Context, uid, projectID store.UUID, packKey string, codes []string) (bool, error) {
+	var pack store.NormPack
+	if err := s.DB.WithContext(ctx).Where("pack_key = ?", packKey).First(&pack).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, httpapi.NotFound("Norm pack")
+		}
+		return false, err
+	}
+	var entries []store.NormEntry
+	if err := s.DB.WithContext(ctx).Where("pack_id = ? AND code IN ?", pack.ID, codes).Find(&entries).Error; err != nil {
+		return false, err
+	}
+	byCode := map[string]store.UUID{}
+	for _, entry := range entries {
+		byCode[entry.Code] = entry.ID
+	}
+	ids := make([]string, 0, len(codes))
+	entryIDs := make([]store.UUID, 0, len(codes))
+	for _, code := range codes {
+		id, ok := byCode[code]
+		if !ok {
+			return false, httpapi.BadRequest("规范包里没有条目「" + code + "」")
+		}
+		ids = append(ids, id.String())
+		entryIDs = append(entryIDs, id)
+	}
+	// 用 store.UUID 而不是字符串：Value() 会把 UUID 写成 32 位无连字符，字符串参数对不上。
+	var enabled int64
+	if err := s.DB.WithContext(ctx).Model(&store.ProjectNormAdoption{}).
+		Where("project_id = ? AND entry_id IN ? AND state = ?", projectID, entryIDs, store.NormAdoptionEnabled).
+		Count(&enabled).Error; err != nil {
+		return false, err
+	}
+	if enabled == int64(len(ids)) {
+		return false, nil
+	}
+	_, err := s.Adopt(ctx, uid, projectID, adoptRequest{EntryIDs: ids})
+	return true, err
+}
+
 func (s *Service) UpdateAdoption(ctx context.Context, uid, projectID, entryID store.UUID, req adoptionPatch) (*adoptionResponse, error) {
 	if err := s.ownsProject(ctx, uid, projectID); err != nil {
 		return nil, err

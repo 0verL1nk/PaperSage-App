@@ -417,10 +417,14 @@ describe('scenario structure rules', () => {
 
   it('reports missing required sections and the thesis delivery chain', () => {
     const result = runPreflight({
-      files: [{ path: 'main.tex', content: text`\documentclass{ctexart}
+      files: [
+        { path: 'main.tex', content: text`\documentclass{ctexart}
 \begin{document}
-正文
-\end{document}` }],
+\input{sections/preface}
+\end{document}` },
+        { path: 'sections/preface.tex', content: text`\section{前言}
+正文` },
+      ],
       profile: thesis,
     })
     expect(result.issues.some((item) => item.rule === 'scenario-required-file' && item.severity === 'serious')).toBe(true)
@@ -441,13 +445,17 @@ describe('scenario structure rules', () => {
       },
     })
     const result = runPreflight({
-      files: [{ path: 'main.tex', content: text`\documentclass{ctexart}
+      files: [
+        { path: 'main.tex', content: text`\documentclass{ctexart}
 \begin{document}
-\section{一}
-正文
-\section{二}
-正文
-\end{document}` }],
+\input{sections/one}
+\input{sections/two}
+\end{document}` },
+        { path: 'sections/one.tex', content: text`\section{一}
+正文` },
+        { path: 'sections/two.tex', content: text`\section{二}
+正文` },
+      ],
       profile: paper,
     })
     const format = result.issues.find((item) => item.rule === 'scenario-format' && item.title === '小论文体例')
@@ -457,6 +465,30 @@ describe('scenario structure rules', () => {
     expect(result.checks).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'scenario-format', label: '小论文体例', status: 'issue' }),
     ]))
+  })
+
+  it('does not register the paper format rule for a thesis profile without a section cap', () => {
+    const thesisWithAbstract = profile({
+      checks: {
+        maxTopLevelSections: 0,
+        requireAbstract: true,
+        requireKeywords: true,
+        requireBibliography: true,
+      },
+    })
+    const result = runPreflight({
+      files: [
+        { path: 'main.tex', content: text`\documentclass{ctexart}
+\begin{document}
+\input{sections/one}
+\end{document}` },
+        { path: 'sections/one.tex', content: text`\section{一}
+正文` },
+      ],
+      profile: thesisWithAbstract,
+    })
+    expect(result.checks.some((check) => check.id === 'scenario-format')).toBe(false)
+    expect(result.issues.some((item) => item.rule === 'scenario-format')).toBe(false)
   })
 
   it('aggregates placeholder hits into one issue when a profile is present', () => {
@@ -486,5 +518,54 @@ describe('scenario structure rules', () => {
       plan: { status: 'adopted', sections: [{ id: 'design', title: '设计', filePath: 'sections/design.tex' }] },
     })
     expect(result.issues.some((item) => item.rule === 'scenario-plan-align')).toBe(true)
+  })
+
+  it('does not require the bibliography file to appear in the chapter plan', () => {
+    const withBib = profile({
+      sections: [
+        { id: 'design', title: '设计', responsibility: '', filePath: 'sections/design.tex', required: true, order: 1 },
+        { id: 'references', title: '参考文献', responsibility: '', filePath: 'back/references.bib', required: true, order: 2 },
+      ],
+    })
+    const result = runPreflight({
+      files: [
+        { path: 'sections/design.tex', content: text`\section{设计}
+正文` },
+        { path: 'back/references.bib', content: '@misc{a, title={A}}' },
+      ],
+      profile: withBib,
+      plan: { status: 'adopted', sections: [{ id: 'design', title: '设计', filePath: 'sections/design.tex' }] },
+    })
+    expect(result.issues.some((item) => item.rule === 'scenario-plan-align')).toBe(false)
+  })
+
+  it('skips scenario rules for a legacy single-file project instead of reporting every chapter', () => {
+    const result = runPreflight({
+      files: [{ path: 'main.tex', content: text`\documentclass{ctexart}
+\begin{document}
+\section{引言}
+正文
+\end{document}` }],
+      profile: thesis,
+    })
+    expect(result.issues.some((item) => item.rule === 'scenario-required-file')).toBe(false)
+    expect(result.issues.some((item) => item.rule === 'scenario-skeleton')).toBe(true)
+    expect(result.checks.every((check) => check.status === 'skipped')).toBe(true)
+  })
+
+  it('checks existence against the server file list when the snapshot is truncated', () => {
+    const result = runPreflight({
+      files: [{ path: 'main.tex', content: text`\documentclass{ctexart}
+\begin{document}
+\input{sections/design}
+\end{document}` }],
+      filePaths: ['main.tex', 'sections/design.tex', 'sections/implementation.tex', 'sections/evaluation.tex'],
+      profile: thesis,
+    })
+    expect(result.issues.some((item) => item.rule === 'scenario-required-file')).toBe(false)
+    expect(result.issues.some((item) => item.rule === 'snapshot-partial')).toBe(true)
+    expect(result.checks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'scenario-delivery-chain', status: 'skipped' }),
+    ]))
   })
 })

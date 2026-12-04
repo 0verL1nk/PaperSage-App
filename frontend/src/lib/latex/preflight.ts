@@ -46,6 +46,11 @@ export type PreflightInput = {
   files: PreflightFile[]
   /** 服务端识别的主文件；省略时按 \documentclass 自行识别（游客态）。 */
   roots?: string[]
+  /**
+   * 服务端结构识别给出的权威文件清单（含未进入快照的文件）。
+   * 快照有大小上限，判断「文件是否存在」必须用它，不能只看快照。
+   */
+  filePaths?: string[]
   /** 当前项目的论文场景配置；缺省时跳过场景结构规则（配置未加载/读取失败）。 */
   profile?: ScenarioProfile | null
   /** 已采用的章节计划；没有时不做计划对齐。 */
@@ -56,7 +61,8 @@ export type PreflightInput = {
 export type PreflightCheck = {
   id: string
   label: string
-  status: 'pass' | 'issue'
+  /** skipped：当前项目结构不适用（如旧单文件项目），不是通过也不是问题。 */
+  status: 'pass' | 'issue' | 'skipped'
 }
 
 export type PreflightResult = {
@@ -175,23 +181,59 @@ function hasBody(content: string, placeholders: string[]): boolean {
   return /[\p{L}\p{N}]/u.test(scan.replace(/[{}%]/g, ''))
 }
 
+/** 该 profile 会注册哪些场景规则；项目不适用时也要能说明「查过哪几条、为什么跳过」。 */
+function applicableRules(profile: ScenarioProfile, plan: PreflightPlan | null | undefined): PreflightCheck[] {
+  const rules: PreflightCheck[] = [{ id: 'scenario-required-file', label: '必需章节', status: 'pass' }]
+  if ((profile.checks.deliveryChain ?? []).length) {
+    rules.push({ id: 'scenario-delivery-chain', label: '设计—实现—测试交付链', status: 'pass' })
+  }
+  // 「小论文体例」只在小论文场景注册：本科没有一级章节数上限，这条规则不适用。
+  if (profile.checks.maxTopLevelSections > 0) {
+    rules.push({ id: 'scenario-format', label: '小论文体例', status: 'pass' })
+  }
+  if (plan?.status === 'adopted') {
+    rules.push({ id: 'scenario-plan-align', label: '章节计划对齐', status: 'pass' })
+  }
+  return rules
+}
+
 /**
  * 场景结构检查：所有判据都来自 profile 数据，不写场景分支，也不产生语义结论。
  * 返回值既含问题，也含逐项核对结论，便于页面显示「查过哪几条」。
+ *
+ * knownPaths 是服务端给出的权威文件清单，byPath 只是文本快照：两者不一致说明
+ * 快照被截断，此时只做路径级判断，不对没读到全文的文件下结论。
  */
 function scenarioRules(
   files: PreflightFile[],
   byPath: Map<string, PreflightFile>,
+  knownPaths: Set<string>,
   profile: ScenarioProfile,
   plan: PreflightPlan | null | undefined,
+  multiFile: boolean,
 ): { issues: PreflightIssue[]; checks: PreflightCheck[] } {
   const issues: PreflightIssue[] = []
   const checks: PreflightCheck[] = []
   const placeholders = [...new Set([...profile.placeholders, ...TEMPLATE_PLACEHOLDERS])]
   const required = profile.sections.filter((section) => section.required && section.filePath)
   const pathOf = (section: { filePath?: string }) => normalizePreflightPath(section.filePath ?? '')
+  const unreadable = (paths: string[]) => paths.filter((path) => knownPaths.has(path) && !byPath.has(path))
+  const applicable = applicableRules(profile, plan)
 
-  const missing = required.filter((section) => !byPath.has(pathOf(section)))
+  // 旧项目由单文件骨架创建：按新骨架逐条报缺失只会刷屏，明确说明跳过。
+  if (!multiFile) {
+    return {
+      issues: [issue(
+        'scenario-skeleton',
+        'suggestion',
+        '当前项目是单文件结构',
+        '项目没有按场景拆分章节文件，场景结构检查已跳过；通用检查与内容审阅不受影响。',
+      )],
+      checks: applicable.map((rule) => ({ ...rule, status: 'skipped' as const })),
+    }
+  }
+
+  const missing = required.filter((section) => !knownPaths.has(pathOf(section)))
   if (missing.length) {
     issues.push(issue(
       'scenario-required-file',
@@ -217,51 +259,65 @@ function scenarioRules(
 
   const chain = profile.checks.deliveryChain ?? []
   if (chain.length) {
-    const broken = chain.filter((path) => {
-      const file = byPath.get(normalizePreflightPath(path))
-      return !file || !hasBody(file.content, placeholders)
-    })
-    if (broken.length) {
-      issues.push(issue(
-        'scenario-delivery-chain',
-        'serious',
-        '设计—实现—测试交付链',
-        `这些章节文件缺失或还没有正文：${broken.join('、')}。三章要能互相对应：设计里提出的目标，实现里要有落地，测试里要有验证。`,
-        broken[0],
-      ))
+    const chainPaths = chain.map(normalizePreflightPath)
+    if (unreadable(chainPaths).length) {
+      checks.push({ id: 'scenario-delivery-chain', label: '设计—实现—测试交付链', status: 'skipped' })
+    } else {
+      const broken = chainPaths.filter((path) => {
+        const file = byPath.get(path)
+        return !file || !hasBody(file.content, placeholders)
+      })
+      if (broken.length) {
+        issues.push(issue(
+          'scenario-delivery-chain',
+          'serious',
+          '设计—实现—测试交付链',
+          `这些章节文件缺失或还没有正文：${broken.join('、')}。三章要能互相对应：设计里提出的目标，实现里要有落地，测试里要有验证。`,
+          broken[0],
+        ))
+      }
+      checks.push({ id: 'scenario-delivery-chain', label: '设计—实现—测试交付链', status: broken.length ? 'issue' : 'pass' })
     }
-    checks.push({ id: 'scenario-delivery-chain', label: '设计—实现—测试交付链', status: broken.length ? 'issue' : 'pass' })
   }
 
   const texFiles = files.filter((file) => file.path.toLowerCase().endsWith('.tex'))
   const formatProblems: string[] = []
   const maxSections = profile.checks.maxTopLevelSections
-  if (maxSections > 0) {
-    const count = texFiles.reduce((total, file) => total + (scanSource(file.content).match(/\\section\*?\s*\{/g)?.length ?? 0), 0)
-    if (count > maxSections) formatProblems.push(`当前有 ${count} 个一级章节，建议不超过 ${maxSections} 个。可以合并相近章节。`)
+  const formatReadable = unreadable([...knownPaths]).length === 0
+  const formatApplies = applicable.some((rule) => rule.id === 'scenario-format')
+  if (formatApplies && !formatReadable) {
+    // 快照不完整时「缺摘要/缺参考文献」可能是误报，宁可标不适用。
+    checks.push({ id: 'scenario-format', label: '小论文体例', status: 'skipped' })
+  } else if (formatApplies) {
+    if (maxSections > 0) {
+      const count = texFiles.reduce((total, file) => total + (scanSource(file.content).match(/\\section\*?\s*\{/g)?.length ?? 0), 0)
+      if (count > maxSections) formatProblems.push(`当前有 ${count} 个一级章节，建议不超过 ${maxSections} 个。可以合并相近章节。`)
+    }
+    const joined = texFiles.map((file) => scanSource(file.content)).join('\n')
+    if (profile.checks.requireAbstract && !joined.includes('\\begin{abstract}')) {
+      formatProblems.push('没有找到摘要。摘要需要写清目的、方法、主要结果与结论。')
+    }
+    if (profile.checks.requireKeywords && !joined.includes('关键词')) {
+      issues.push(issue('scenario-format', 'suggestion', '缺少关键词', '摘要后没有找到关键词。关键词用分号隔开，3–5 个即可。'))
+      formatProblems.push('缺少关键词。')
+    }
+    if (profile.checks.requireBibliography && !files.some((file) => file.path.toLowerCase().endsWith('.bib'))
+      && !joined.includes('\\bibitem') && !joined.includes('\\bibliography') && !joined.includes('\\addbibresource')) {
+      formatProblems.push('项目里没有参考文献文件（.bib）或文献表。可以在 back/references.bib 中登记文献。')
+    }
+    if (formatProblems.length) {
+      issues.push(issue('scenario-format', 'serious', '小论文体例', formatProblems.join(' ')))
+    }
+    checks.push({ id: 'scenario-format', label: '小论文体例', status: formatProblems.length ? 'issue' : 'pass' })
   }
-  const joined = texFiles.map((file) => scanSource(file.content)).join('\n')
-  if (profile.checks.requireAbstract && !joined.includes('\\begin{abstract}')) {
-    formatProblems.push('没有找到摘要。摘要需要写清目的、方法、主要结果与结论。')
-  }
-  if (profile.checks.requireKeywords && !joined.includes('关键词')) {
-    issues.push(issue('scenario-format', 'suggestion', '缺少关键词', '摘要后没有找到关键词。关键词用分号隔开，3–5 个即可。'))
-    formatProblems.push('缺少关键词。')
-  }
-  if (profile.checks.requireBibliography && !files.some((file) => file.path.toLowerCase().endsWith('.bib'))
-    && !joined.includes('\\bibitem') && !joined.includes('\\bibliography') && !joined.includes('\\addbibresource')) {
-    formatProblems.push('项目里没有参考文献文件（.bib）或文献表。可以在 back/references.bib 中登记文献。')
-  }
-  if (formatProblems.length) {
-    issues.push(issue('scenario-format', 'serious', '小论文体例', formatProblems.join(' ')))
-  }
-  checks.push({ id: 'scenario-format', label: '小论文体例', status: formatProblems.length ? 'issue' : 'pass' })
 
   if (plan?.status === 'adopted') {
     const planSections = plan.sections ?? []
     const planPaths = new Set(planSections.map((section) => normalizePreflightPath(section.filePath ?? '')).filter(Boolean))
     const planTitles = new Set(planSections.map((section) => section.title))
-    const missingInPlan = required.filter((section) => !planPaths.has(pathOf(section)) && !planTitles.has(section.title))
+    // 文献库不是稿件章节，章节计划里没有它是正常的。
+    const manuscript = required.filter((section) => pathOf(section).toLowerCase().endsWith('.tex'))
+    const missingInPlan = manuscript.filter((section) => !planPaths.has(pathOf(section)) && !planTitles.has(section.title))
     if (missingInPlan.length) {
       issues.push(issue(
         'scenario-plan-align',
@@ -280,6 +336,9 @@ function scenarioRules(
 export function runPreflight(input: PreflightInput): PreflightResult {
   const files = input.files.map((f) => ({ path: normalizePreflightPath(f.path), content: f.content }))
   const byPath = new Map(files.map((f) => [f.path, f]))
+  const knownPaths = new Set(
+    input.filePaths?.length ? input.filePaths.map(normalizePreflightPath) : files.map((f) => f.path),
+  )
   const issues: PreflightIssue[] = []
   const warnings: string[] = []
   const checks: PreflightCheck[] = []
@@ -581,8 +640,23 @@ export function runPreflight(input: PreflightInput): PreflightResult {
     }
   }
 
+  const truncated = [...knownPaths].some((path) => !byPath.has(path))
+  if (truncated) {
+    issues.push(issue(
+      'snapshot-partial',
+      'suggestion',
+      '部分文件没有读到全文',
+      `项目共 ${knownPaths.size} 个文件，本次读取了 ${files.length} 个；大文件的检查可能不完整。`,
+    ))
+  }
+
   if (input.profile) {
-    const result = scenarioRules(files, byPath, input.profile, input.plan)
+    const multiFile = [...included].some((path) => knownPaths.has(path))
+      || input.profile.sections.some((section) => {
+        const path = section.filePath ? normalizePreflightPath(section.filePath) : ''
+        return Boolean(path) && knownPaths.has(path)
+      })
+    const result = scenarioRules(files, byPath, knownPaths, input.profile, input.plan, multiFile)
     issues.push(...result.issues)
     checks.push(...result.checks)
   }
