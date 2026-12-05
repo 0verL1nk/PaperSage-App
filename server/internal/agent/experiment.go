@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -324,8 +326,8 @@ func (s *Service) buildExperimentInput(ctx context.Context, pid, uid store.UUID,
 
 	loaded, _, planWarnings := research.LoadAdoptedChapterPlan(ctx, s.DB, pid)
 	in.Warnings = append(in.Warnings, planWarnings...)
-	switch {
-	case loaded == nil:
+	switch loaded {
+	case nil:
 		in.PlanStatus = "missing"
 		in.Warnings = append(in.Warnings, "项目还没有可用的章节计划，分析未对齐章节职责")
 	default:
@@ -423,8 +425,8 @@ func buildExperimentPrompt(in experimentPromptInput) (string, string, []string) 
 	writeList("待验证", in.Brief.Unverified)
 
 	b.WriteString("\n## 章节计划\n")
-	switch {
-	case in.PlanStatus == "missing":
+	switch in.PlanStatus {
+	case "missing":
 		b.WriteString("没有可用的章节计划；分析未对齐章节职责，不要假设章节安排。\n")
 	default:
 		fmt.Fprintf(&b, "状态：%s\n", map[string]string{"adopted": "已采用", "candidate": "候选未采用"}[in.PlanStatus])
@@ -536,8 +538,129 @@ func stripJSONFence(raw string) string {
 	return strings.TrimSpace(s)
 }
 
+// 每个数字都必须能追溯到本段引用单元格：直接出现在单元格，或由引用值算出的
+// 差值/相对变化（允许按原文小数位四舍五入）。这是确定性核对，不做语义判断。
+var experimentNumberPattern = regexp.MustCompile(`\d+(?:\.\d+)?`)
+
+type experimentNumberToken struct {
+	raw      string
+	value    *big.Rat
+	decimals int
+}
+
+func verifyExperimentNumbers(text string, citations []experimentRowCitation, paragraph int) *httpapi.APIError {
+	direct := make([]*big.Rat, 0, len(citations))
+	for _, cite := range citations {
+		value, ok := new(big.Rat).SetString(strings.TrimSpace(strings.TrimSuffix(cite.Value, "%")))
+		if !ok {
+			continue
+		}
+		direct = append(direct, new(big.Rat).Abs(value))
+	}
+	derived := experimentDerivedValues(direct)
+	for _, token := range experimentNumbers(text) {
+		if experimentExactMatch(token.value, direct) {
+			continue
+		}
+		if experimentRoundedMatch(token.value, derived, token.decimals) {
+			continue
+		}
+		return experimentBadGateway(
+			"模型返回的第 %d 段出现未标注来源的数字「%s」；请让每个数字对应引用单元格，派生数值需能由引用值算出，请重新生成",
+			paragraph, token.raw)
+	}
+	return nil
+}
+
+func experimentNumbers(text string) []experimentNumberToken {
+	matches := experimentNumberPattern.FindAllStringIndex(text, -1)
+	out := make([]experimentNumberToken, 0, len(matches))
+	for _, match := range matches {
+		if experimentInsideIdentifier(text, match[0], match[1]) {
+			continue
+		}
+		raw := text[match[0]:match[1]]
+		value, ok := new(big.Rat).SetString(raw)
+		if !ok {
+			continue
+		}
+		decimals := 0
+		if dot := strings.IndexByte(raw, '.'); dot >= 0 {
+			decimals = len(raw) - dot - 1
+		}
+		out = append(out, experimentNumberToken{raw: raw, value: value, decimals: decimals})
+	}
+	return out
+}
+
+// experimentInsideIdentifier 跳过方法名/编号里的数字（如 GPT-4、ResNet-50、Top-5），
+// 这些是名称的一部分而不是实验数值。
+func experimentInsideIdentifier(text string, start, end int) bool {
+	isPart := func(c byte) bool {
+		return c == '.' || c == '_' || c == '+' || c == '-' ||
+			(c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+	}
+	isLetter := func(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+	left := start
+	for left > 0 && isPart(text[left-1]) {
+		left--
+	}
+	right := end
+	for right < len(text) && isPart(text[right]) {
+		right++
+	}
+	for i := left; i < right; i++ {
+		if isLetter(text[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func experimentExactMatch(value *big.Rat, allowed []*big.Rat) bool {
+	for _, item := range allowed {
+		if value.Cmp(item) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// experimentDerivedValues 覆盖提示词允许的派生数值：差值与相对变化（百分比）。
+func experimentDerivedValues(values []*big.Rat) []*big.Rat {
+	out := make([]*big.Rat, 0, len(values)*(len(values)-1))
+	for i := 0; i < len(values); i++ {
+		for j := i + 1; j < len(values); j++ {
+			diff := new(big.Rat).Sub(values[i], values[j])
+			out = append(out, new(big.Rat).Abs(diff))
+			for _, pair := range [][2]*big.Rat{{values[i], values[j]}, {values[j], values[i]}} {
+				if pair[1].Sign() == 0 {
+					continue
+				}
+				pct := new(big.Rat).Quo(new(big.Rat).Sub(pair[0], pair[1]), pair[1])
+				pct.Mul(pct, big.NewRat(100, 1))
+				out = append(out, new(big.Rat).Abs(pct))
+			}
+		}
+	}
+	return out
+}
+
+func experimentRoundedMatch(value *big.Rat, derived []*big.Rat, decimals int) bool {
+	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)
+	tolerance := new(big.Rat).SetFrac(big.NewInt(1), new(big.Int).Mul(scale, big.NewInt(2)))
+	for _, item := range derived {
+		diff := new(big.Rat).Sub(value, item)
+		diff.Abs(diff)
+		if diff.Cmp(tolerance) <= 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // verifyExperimentOutput 只做确定性核对：结构、行列越界、单元格逐字一致、
-// 数字段必须带引用。语义判断（结论是否成立）由用户审阅，不在这里冒充。
+// 数字段必须带引用且每个数字都能追溯到引用值。语义判断（结论是否成立）由用户审阅，不在这里冒充。
 func verifyExperimentOutput(raw string, table experimentTableInput) ([]experimentParagraph, []string, *httpapi.APIError) {
 	var out experimentModelOutput
 	decoder := json.NewDecoder(strings.NewReader(stripJSONFence(raw)))
@@ -581,6 +704,11 @@ func verifyExperimentOutput(raw string, table experimentTableInput) ([]experimen
 		}
 		if len(verified.Citations) == 0 && strings.ContainsAny(text, "0123456789") {
 			return nil, nil, experimentBadGateway("模型返回的第 %d 段包含数字但没有标注来源单元格，请点击重新生成", i+1)
+		}
+		if len(verified.Citations) > 0 {
+			if apiErr := verifyExperimentNumbers(text, verified.Citations, i+1); apiErr != nil {
+				return nil, nil, apiErr
+			}
 		}
 		citationCount += len(verified.Citations)
 		paragraphs = append(paragraphs, verified)

@@ -98,12 +98,25 @@ func TestVerifyExperimentOutputAcceptsExactCitation(t *testing.T) {
 	assert.Equal(t, []string{"N-001@v1"}, cites)
 }
 
+func TestVerifyExperimentOutputAcceptsRoundedDerivedNumber(t *testing.T) {
+	raw := `{"paragraphs":[{
+		"text": "准确率 92.5%，较 88.1% 相对提升 5.0%。",
+		"citations": [
+			{"row": 1, "column": 1, "value": "92.5"},
+			{"row": 0, "column": 1, "value": "88.1"}
+		]
+	}]}`
+	_, _, apiErr := verifyExperimentOutput(raw, experimentTableFixture())
+	require.Nil(t, apiErr, "四舍五入后的派生百分比应被接受")
+}
+
 func TestVerifyExperimentOutputRejectsFabrication(t *testing.T) {
 	table := experimentTableFixture()
 	cases := []struct{ name, raw, want string }{
 		{"引用值与单元格不一致", `{"paragraphs":[{"text":"准确率 93.1%","citations":[{"row":1,"column":1,"value":"93.1"}]}]}`, "引用值"},
 		{"引用单元格越界", `{"paragraphs":[{"text":"准确率 92.5%","citations":[{"row":9,"column":1,"value":"92.5"}]}]}`, "不存在的单元格"},
 		{"数字段没有引用", `{"paragraphs":[{"text":"准确率提升 4.4 个百分点"}]}`, "没有标注来源"},
+		{"有引用但另有未标注数字", `{"paragraphs":[{"text":"准确率 92.5%，提升 999%。","citations":[{"row":1,"column":1,"value":"92.5"}]}]}`, "999"},
 		{"全篇没有任何引用", `{"paragraphs":[{"text":"总体而言本文方法更好。"}]}`, "没有任何实验数值引用"},
 		{"输出不是 JSON", `抱歉，我无法完成`, "无法解析"},
 		{"段落为空", `{"paragraphs":[]}`, "段落数量"},
