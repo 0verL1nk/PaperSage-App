@@ -337,7 +337,7 @@ func TestRewriteKeepsLatexIntegrity(t *testing.T) {
 	require.NoError(t, f.db.Model(&store.AgentChangeProposal{}).Where("run_id = ?", runID).Count(&n).Error)
 	assert.Zero(t, n, "删引用的建议不得落库")
 
-	raw, _, err := f.files.GetFileRaw(context.Background(), f.project.UUID, "main.tex", f.user.UUID)
+	raw, _, _, err := f.files.GetFileRaw(context.Background(), f.project.UUID, "main.tex", f.user.UUID)
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), `\cite{zhang2024}`, "稿件不得被改动")
 }

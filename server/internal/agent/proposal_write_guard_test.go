@@ -122,7 +122,7 @@ func TestProposeEditNeverWritesBeforeUserApproval(t *testing.T) {
 		return rec
 	}
 	content := func() string {
-		raw, _, gerr := files.GetFileRaw(ctx, pid.UUID, "main.tex", uid.UUID)
+		raw, _, _, gerr := files.GetFileRaw(ctx, pid.UUID, "main.tex", uid.UUID)
 		require.NoError(t, gerr)
 		return string(raw)
 	}

@@ -49,8 +49,17 @@ type Settings struct {
 	// Browser compiles refresh their job with heartbeats; a running job that
 	// stays silent longer than this is treated as abandoned and timed out.
 	LatexBrowserJobStaleSeconds int `env:"LATEX_BROWSER_JOB_STALE_SECONDS" envDefault:"300"`
-	CompileJobMaxAgeHours       int `env:"COMPILE_JOB_MAX_AGE_HOURS" envDefault:"24"`
-	CompileHistoryLimit         int `env:"COMPILE_HISTORY_LIMIT" envDefault:"20"`
+	// 版本历史留存：每个文件保留最近 N 个修订 ∪ M 天内 ∪ 被任意版本引用的修订；
+	// 自动版本每个原因保留最近 K 份；手动版本上限 L 份（超出创建时拒绝）。
+	LatexVersionMaxRevisions    int `env:"LATEX_VERSION_MAX_REVISIONS" envDefault:"200"`
+	LatexVersionRetentionDays   int `env:"LATEX_VERSION_RETENTION_DAYS" envDefault:"30"`
+	LatexVersionAutoSnapshotMax int `env:"LATEX_VERSION_AUTO_SNAPSHOT_MAX" envDefault:"20"`
+	LatexVersionManualMax       int `env:"LATEX_VERSION_MANUAL_SNAPSHOT_MAX" envDefault:"100"`
+	LatexVersionGCIntervalHours int `env:"LATEX_VERSION_GC_INTERVAL_HOURS" envDefault:"6"`
+	// 强制客户端携带 expected_revision（切换窗口用；确认无旧客户端后删除开关）。
+	LatexRequireExpectedRevision bool `env:"LATEX_REQUIRE_EXPECTED_REVISION" envDefault:"false"`
+	CompileJobMaxAgeHours        int  `env:"COMPILE_JOB_MAX_AGE_HOURS" envDefault:"24"`
+	CompileHistoryLimit          int  `env:"COMPILE_HISTORY_LIMIT" envDefault:"20"`
 	// 浏览器编译错误诊断的保留天数（clamp 1–365）：到期硬删，防止表膨胀。
 	CompileDiagnosticRetentionDays int `env:"COMPILE_DIAGNOSTIC_RETENTION_DAYS" envDefault:"30"`
 
@@ -199,6 +208,22 @@ func Load() (*Settings, error) {
 	}
 	if s.CompileDiagnosticRetentionDays > 365 {
 		s.CompileDiagnosticRetentionDays = 365
+	}
+	// 版本留存下限保护：不能配置成 0（否则会把当前修订之外的历史全部清空）。
+	if s.LatexVersionMaxRevisions < 1 {
+		s.LatexVersionMaxRevisions = 1
+	}
+	if s.LatexVersionRetentionDays < 0 {
+		s.LatexVersionRetentionDays = 0
+	}
+	if s.LatexVersionAutoSnapshotMax < 1 {
+		s.LatexVersionAutoSnapshotMax = 1
+	}
+	if s.LatexVersionManualMax < 1 {
+		s.LatexVersionManualMax = 1
+	}
+	if s.LatexVersionGCIntervalHours < 1 {
+		s.LatexVersionGCIntervalHours = 1
 	}
 	// Python's parse_allowed_hosts strips whitespace and drops empty items.
 	s.AllowedHosts = normalizeHosts(s.AllowedHosts)

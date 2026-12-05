@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { FolderOpen, FolderSync, RefreshCw, Unlink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -21,6 +22,8 @@ import {
 } from '@/lib/folder-sync'
 import { useQueryClient } from '@tanstack/react-query'
 import { createLatexFile, fetchLatexFileContent, saveLatexFile, type LatexFileItem } from '@/services/latex-api'
+import { createAutoVersion } from '@/services/version-api'
+import { useSessionStore } from '@/store'
 import { latexKeys } from '@/lib/query-keys'
 import { fileSyncStatus, useFolderSyncStore, type FileSyncStatus } from '@/store/folder-sync-store'
 
@@ -72,6 +75,7 @@ export function FolderSyncDialog({
   const [changes, setChanges] = useState<SyncChange[]>([])
   const [busy, setBusy] = useState(false)
   const [comparing, setComparing] = useState(false)
+  const { t } = useTranslation()
   const applyStore = useFolderSyncStore()
   const storeProjects = useFolderSyncStore((state) => state.projectId)
   const storeChanges = useFolderSyncStore((state) => state.changes)
@@ -124,6 +128,15 @@ export function FolderSyncDialog({
     let applied = 0
     let failed = 0
     try {
+      // 覆盖云端内容前先留一版，导错了还能恢复；本机游客没有版本服务，不请求。
+      if (applicable.some((change) => change.kind !== 'created') && !useSessionStore.getState().isGuest) {
+        try {
+          await createAutoVersion(projectId, 'sync_import')
+        } catch {
+          toast.error(t('versions.syncVersionFailed'))
+          return
+        }
+      }
       for (const change of applicable) {
         const data = await folderSync.read(projectId, change.path)
         if (!data) {

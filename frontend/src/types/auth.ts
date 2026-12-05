@@ -8,27 +8,10 @@ const passwordSchema = z
 
 const accountSchema = z.string().trim().min(1, '请输入用户名或邮箱')
 
-const emailSchema = z
-  .string()
-  .trim()
-  .min(1, '请输入学校邮箱')
-  .email('邮箱格式不正确')
-
 export const loginSchema = z.object({
   username: accountSchema,
   password: passwordSchema,
 })
-
-export const registerSchema = z
-  .object({
-    email: emailSchema,
-    password: passwordSchema,
-    confirmPassword: z.string().min(1, '请再次输入密码'),
-  })
-  .refine((value) => value.password === value.confirmPassword, {
-    path: ['confirmPassword'],
-    message: '两次输入的密码不一致',
-  })
 
 export const emailCodeLoginSchema = z.object({
   // 验证码登录不限于学校邮箱（域名白名单由后端按部署配置），文案保持中性。
@@ -42,6 +25,11 @@ export const emailCodeLoginSchema = z.object({
     .trim()
     .min(1, '请输入验证码')
     .regex(/^\d{6}$/, '请输入 6 位数字验证码'),
+})
+
+/** 注册：邮箱验证码核销建号，并同时设置登录密码（不再走邮件链接验证）。 */
+export const registerSchema = emailCodeLoginSchema.extend({
+  password: passwordSchema,
 })
 
 /** 设置/修改密码表单；是否要求旧密码由页面按 hasPassword 再校验。 */

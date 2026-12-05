@@ -127,7 +127,10 @@ export async function registerWithEmail(email: string, rawPassword: string) {
 }
 
 export async function getEmailDomains(): Promise<string[]> {
-  const data = await getJson<{ domains?: string[] }>('/api/v1/auth/email-domains')
+  // 注册页的「目前支持」只是装饰性提示：拉不到就安静地不显示，不能弹错误 toast。
+  const data = await getJson<{ domains?: string[] }>('/api/v1/auth/email-domains', {
+    skipGlobalLoading: true,
+  })
   return data?.domains ?? []
 }
 

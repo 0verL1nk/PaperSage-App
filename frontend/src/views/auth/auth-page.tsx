@@ -1,35 +1,21 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect, useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import {
-  ChevronRight,
-  Eye,
-  EyeOff,
-  HardDrive,
-  LoaderCircle,
-  LogIn,
-  MailCheck,
-  ShieldCheck,
-  UserPlus,
-} from 'lucide-react'
+import { CircleAlert, Eye, EyeOff, HardDrive } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-} from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Separator } from '@/components/ui/separator'
 
-import { SmoothHeight } from '@/components/shared/smooth-height'
 import { useQuery } from '@tanstack/react-query'
 import {
   useLoginMutation,
-  useRegisterMutation,
   useSendEmailCodeMutation,
+  useSetPasswordMutation,
   useVerifyEmailCodeMutation,
 } from '@/hooks/auth-hooks'
 import { FrontendApiError } from '@/services'
@@ -62,6 +48,12 @@ function getErrorMessage(error: unknown) {
 
 function isRateLimited(error: unknown): boolean {
   return error instanceof FrontendApiError && (error.status === 429 || error.code === 429)
+}
+
+/** 邮件服务不可用（5xx）：不是「网络断开了」，要引导用户改走密码登录。 */
+function isServiceUnavailable(error: unknown): boolean {
+  if (!(error instanceof FrontendApiError)) return false
+  return (error.status ?? error.code ?? 0) >= 500
 }
 
 /** 后端 403 "Please verify your email" → 登录被验证门槛拦截 */
@@ -112,38 +104,88 @@ function AllowedDomainsHint() {
   })
   if (!data || data.length === 0) return null
   return (
-    <p className="ml-1 text-[11px] text-muted-foreground/70">
+    <p className="text-caption text-muted-foreground/80">
       目前支持：{data.join('、')}
     </p>
   )
 }
 
-/** 表单控件共用的紧凑样式，保持登录 / 注册两栏观感一致。 */
-const fieldInputClass =
-  'h-10 rounded-[10px] border-input/70 bg-muted/40 px-3 text-[13.5px] transition-colors placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:bg-background focus-visible:ring-1 focus-visible:ring-ring/50'
-const fieldLabelClass = 'text-[12.5px] font-medium text-foreground/80'
+/**
+ * 表单控件共用样式：输入框统一 44px 高、8px 圆角（primitive 自带 rounded-lg），
+ * 字段间距由容器统一给。
+ * 高度写死 px：本仓 html 字号是 15px，h-11 只有 41.25px、够不到 44px 触控门槛。
+ */
+const fieldInputClass = 'h-[44px] px-3'
+const fieldLabelClass = 'text-body-sm font-medium text-foreground/80'
+/** 轻文字切换：绝不用大块分段控件表达模式切换。 */
+const textSwitchClass = 'h-auto px-0 text-body-sm font-normal text-muted-foreground hover:text-foreground hover:underline'
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null
+  return (
+    <p id={id} className="text-caption font-medium text-destructive">
+      {message}
+    </p>
+  )
+}
+
+function FormError({ message }: { message: string }) {
+  if (!message) return null
+  return (
+    <Alert variant="destructive" className="rounded-lg bg-destructive/5 px-3 py-2.5">
+      <CircleAlert aria-hidden />
+      <AlertDescription className="text-body-sm font-medium leading-snug">{message}</AlertDescription>
+    </Alert>
+  )
+}
+
+function Field({
+  label,
+  htmlFor,
+  hint,
+  error,
+  errorId,
+  children,
+}: {
+  label: ReactNode
+  htmlFor: string
+  hint?: ReactNode
+  error?: string
+  errorId: string
+  children: ReactNode
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={htmlFor} className={fieldLabelClass}>{label}</Label>
+        {hint}
+      </div>
+      {children}
+      <FieldError id={errorId} message={error} />
+    </div>
+  )
+}
 
 export function AuthPage() {
   const navigate = useNavigate()
   const accessToken = useSessionStore((state) => state.accessToken)
-  const guestImportPending = useSessionStore((state) => state.guestImportPending)
   const loginMutation = useLoginMutation()
-  const registerMutation = useRegisterMutation()
   const sendCodeMutation = useSendEmailCodeMutation()
   const verifyCodeMutation = useVerifyEmailCodeMutation()
+  const setPasswordMutation = useSetPasswordMutation()
   // 本机/离线后端通常没配 SMTP，摆一个必然失败的验证码入口是坏体验。
   const codeLoginAvailable = getApiTarget() !== 'local'
   const [mode, setMode] = useState<AuthMode>('login')
   const [loginMethod, setLoginMethod] = useState<LoginMethod>(codeLoginAvailable ? 'code' : 'password')
-  const [authError, setAuthError] = useState('')
-  const [codeError, setCodeError] = useState('')
+  const [formError, setFormError] = useState('')
   const [cooldown, setCooldown] = useState(0)
   const [needsVerify, setNeedsVerify] = useState(false)
-  // 注册成功后待验证邮箱（常驻提醒，登录成功即清除）
-  const [pendingVerifyEmail, setPendingVerifyEmail] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [guestStarting, setGuestStarting] = useState(false)
   const [guestError, setGuestError] = useState('')
+  // 注册要先用验证码换到会话、再设置密码；期间不能让「已登录」跳转把页面
+  // 提前卸载，否则设密请求会跟着表单一起被丢掉。
+  const [savingPassword, setSavingPassword] = useState(false)
 
   useEffect(() => {
     if (cooldown <= 0) return
@@ -157,10 +199,10 @@ export function AuthPage() {
   })
 
   useEffect(() => {
-    if (accessToken) {
+    if (accessToken && !savingPassword) {
       navigate({ to: '/app/projects' })
     }
-  }, [accessToken, navigate])
+  }, [accessToken, savingPassword, navigate])
 
   const loginForm = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -169,54 +211,25 @@ export function AuthPage() {
 
   const registerForm = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { email: '', password: '', confirmPassword: '' },
+    defaultValues: { email: '', code: '', password: '' },
   })
 
   const handleLoginSubmit = loginForm.handleSubmit(async (values) => {
-    setAuthError('')
+    setFormError('')
     setNeedsVerify(false)
     try {
       const tokens = await loginMutation.mutateAsync(values)
-      setPendingVerifyEmail('')
       setSessionTokens(tokens)
       toast.success('登录成功', { description: '欢迎回来。' })
       await navigate({ to: '/app/projects' })
     } catch (error) {
-      setAuthError(getErrorMessage(error))
+      setFormError(getErrorMessage(error))
       setNeedsVerify(isVerifyRequired(error))
     }
   })
 
-  const switchLoginMethod = (method: LoginMethod) => {
-    setLoginMethod(method)
-    setAuthError('')
-    setCodeError('')
-    setNeedsVerify(false)
-  }
-
-  const handleSendCode = async () => {
-    setCodeError('')
-    const rawEmail = codeForm.getValues('email')
-    const parsed = emailCodeLoginSchema.shape.email.safeParse(rawEmail)
-    if (!parsed.success) {
-      codeForm.setError('email', { message: parsed.error.issues[0]?.message ?? '邮箱格式不正确' })
-      return
-    }
-    try {
-      await sendCodeMutation.mutateAsync(rawEmail.trim())
-      // 发送成功说明邮箱已合法，清掉上一次「请输入邮箱」的红字，避免误导。
-      codeForm.clearErrors('email')
-      toast.success('验证码已发送', { description: '请查收邮件，验证码 5 分钟内有效。' })
-      setCooldown(60)
-    } catch (error) {
-      setCodeError(getErrorMessage(error))
-      // 服务端冷却同样是 60s；本地同步倒计时，避免用户反复点击。
-      if (isRateLimited(error)) setCooldown(60)
-    }
-  }
-
   const handleCodeSubmit = codeForm.handleSubmit(async (values) => {
-    setCodeError('')
+    setFormError('')
     try {
       const result = await verifyCodeMutation.mutateAsync({
         email: values.email.trim(),
@@ -230,24 +243,120 @@ export function AuthPage() {
       })
       await navigate({ to: '/app/projects' })
     } catch (error) {
-      setCodeError(getErrorMessage(error))
+      setFormError(getErrorMessage(error))
     }
   })
 
+  /**
+   * 注册 = 验证码核销建号 + 立即设置登录密码（复用 HELE-41 的两个端点，后端零改动）。
+   * 密码没保存成功不拦登录：账号已由验证码核销建立，提示稍后在设置里补。
+   */
   const handleRegisterSubmit = registerForm.handleSubmit(async (values) => {
-    setAuthError('')
+    setFormError('')
     try {
-      await registerMutation.mutateAsync({
-        email: values.email,
-        password: values.password,
+      const result = await verifyCodeMutation.mutateAsync({
+        email: values.email.trim(),
+        code: values.code,
       })
-      setPendingVerifyEmail(values.email)
-      toast.success('请查收邮件', { description: '如果该邮箱需要验证，我们已发送验证邮件；未收到可重试。' })
-      setMode('login')
+      setSavingPassword(true)
+      setSessionTokens({ accessToken: result.accessToken, refreshToken: result.refreshToken })
+      try {
+        await setPasswordMutation.mutateAsync({ newPassword: values.password })
+        toast.success(result.isNewUser ? '账号已创建' : '登录成功', {
+          description: '之后可以使用邮箱和密码登录。',
+        })
+      } catch (error) {
+        // 400 = 该邮箱已有密码：保持不变，不覆盖别人的密码。
+        if (error instanceof FrontendApiError && (error.status === 400 || error.code === 400)) {
+          toast.success('已登录', { description: '该邮箱已有账号，密码保持不变。' })
+        } else {
+          toast.warning('已登录', { description: '密码未能保存，可稍后在「设置 → 账号与安全」中设置。' })
+        }
+      } finally {
+        setSavingPassword(false)
+      }
+      await navigate({ to: '/app/projects' })
     } catch (error) {
-      setAuthError(getErrorMessage(error))
+      setFormError(getErrorMessage(error))
     }
   })
+
+  const requestCode = async (
+    rawEmail: string,
+    setEmailError: (message: string) => void,
+    clearEmailError: () => void,
+  ) => {
+    setFormError('')
+    const parsed = emailCodeLoginSchema.shape.email.safeParse(rawEmail)
+    if (!parsed.success) {
+      setEmailError(parsed.error.issues[0]?.message ?? '邮箱格式不正确')
+      return
+    }
+    try {
+      await sendCodeMutation.mutateAsync(parsed.data)
+      // 发送成功说明邮箱已合法，清掉上一次「请输入邮箱」的红字，避免误导。
+      clearEmailError()
+      toast.success('验证码已发送', { description: '请查收邮件，验证码 5 分钟内有效。' })
+      setCooldown(60)
+    } catch (error) {
+      setFormError(
+        isServiceUnavailable(error)
+          ? '验证码服务暂时不可用，请改用密码登录或稍后重试。'
+          : getErrorMessage(error),
+      )
+      // 服务端冷却同样是 60s；本地同步倒计时，避免用户反复点击。
+      if (isRateLimited(error)) setCooldown(60)
+    }
+  }
+
+  const handleSendLoginCode = () =>
+    requestCode(
+      codeForm.getValues('email'),
+      (message) => codeForm.setError('email', { message }),
+      () => codeForm.clearErrors('email'),
+    )
+
+  const handleSendRegisterCode = () =>
+    requestCode(
+      registerForm.getValues('email'),
+      (message) => registerForm.setError('email', { message }),
+      () => registerForm.clearErrors('email'),
+    )
+
+  /** 切换登录/注册：把刚输入的邮箱带过去，不清空用户输入。 */
+  const switchMode = (next: AuthMode) => {
+    if (next === mode) return
+    setFormError('')
+    setNeedsVerify(false)
+    const email = mode === 'login'
+      ? (loginMethod === 'code' ? codeForm.getValues('email') : loginForm.getValues('username'))
+      : registerForm.getValues('email')
+    if (next === 'register') {
+      if (email.trim()) registerForm.setValue('email', email)
+      registerForm.clearErrors()
+    } else {
+      if (email.trim()) {
+        if (loginMethod === 'code') codeForm.setValue('email', email)
+        else loginForm.setValue('username', email)
+      }
+      ;(loginMethod === 'code' ? codeForm : loginForm).clearErrors()
+    }
+    setMode(next)
+  }
+
+  /** 切换验证码/密码：同上，邮箱跟随当前输入。 */
+  const switchLoginMethod = (method: LoginMethod) => {
+    if (method === loginMethod) return
+    const email = loginMethod === 'code' ? codeForm.getValues('email') : loginForm.getValues('username')
+    if (email.trim()) {
+      if (method === 'code') codeForm.setValue('email', email)
+      else loginForm.setValue('username', email)
+    }
+    ;(method === 'code' ? codeForm : loginForm).clearErrors()
+    setFormError('')
+    setNeedsVerify(false)
+    setLoginMethod(method)
+  }
 
   const handleGuestStart = async () => {
     if (guestStarting) return
@@ -264,388 +373,363 @@ export function AuthPage() {
     }
   }
 
+  const register = mode === 'register'
+  const title = register ? '创建 PaperSage 账号' : '登录 PaperSage'
+  const subtitle = register
+    ? '使用邮箱验证码注册，并设置登录密码'
+    : getApiTarget() === 'online'
+      ? '登录后同步你的文献、稿件与写作进度'
+      : '登录本机工作区，稿件保存在本机'
+
+  const sendDisabled = cooldown > 0 || sendCodeMutation.isPending
+  const sendLabel = cooldown > 0 ? `重新发送 ${cooldown}s` : '获取验证码'
+
   return (
     <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-background font-sans">
       {/* 银灰色系 Mesh 背景 (适配明暗主题) */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-        <div data-testid="auth-background-orb" className="auth-aurora auth-mesh absolute -left-[22%] -top-[25%] h-[78%] w-[86%] rounded-full blur-[96px]" />
-        <div className="auth-aurora-warm auth-mesh-reverse absolute -bottom-[20%] -right-[20%] h-[72%] w-[78%] rounded-full blur-[100px]" />
-        <div className="auth-aurora-cool auth-mesh absolute right-[4%] top-[12%] h-[52%] w-[54%] rounded-full blur-[90px] [animation-delay:-11s]" />
+        <div data-testid="auth-background-orb" className="auth-aurora auth-mesh absolute -left-[22%] -top-[25%] h-[78%] w-[86%] rounded-full opacity-60 blur-[96px]" />
+        <div className="auth-aurora-warm auth-mesh-reverse absolute -bottom-[20%] -right-[20%] h-[72%] w-[78%] rounded-full opacity-50 blur-[100px]" />
+        <div className="auth-aurora-cool auth-mesh absolute right-[4%] top-[12%] h-[52%] w-[54%] rounded-full opacity-40 blur-[90px] [animation-delay:-11s]" />
 
-        <div className="auth-grid absolute inset-0" />
+        <div className="auth-grid absolute inset-0 opacity-70" />
 
         {/* 微弱噪点层提升质感 */}
         <div className="absolute inset-0 bg-noise opacity-[0.03] mix-blend-overlay dark:opacity-[0.05]" />
       </div>
 
-      <div className="relative z-10 grid h-full w-full grid-cols-1 overflow-y-auto overscroll-contain lg:grid-cols-[minmax(0,1fr)_minmax(0,520px)] lg:overflow-hidden">
-        {/* 品牌栏：≥1024px 显示，垂直居中 */}
-        <aside className="hidden lg:flex lg:items-center lg:justify-center lg:px-14 xl:px-20">
-          <div className="flex w-full max-w-[340px] flex-col items-center text-center">
-            <div className="relative w-fit">
-              <div
-                aria-hidden="true"
-                className="absolute -inset-5 rounded-[28px] bg-accent/15 blur-2xl"
-              />
-              <img
-                src="/app-icon.png"
-                alt=""
-                className="relative size-[56px] rounded-[18px] shadow-[0_18px_40px_-18px_rgba(15,23,42,0.45)] ring-1 ring-black/5 dark:ring-white/10"
-              />
-            </div>
-            <h1 className="mt-7 text-[30px] font-semibold leading-none tracking-[-0.035em] text-foreground">
-              PaperSage
-            </h1>
-            <p className="mt-3 text-[13.5px] leading-6 text-muted-foreground">
-              科研论文写作 AI 辅助工作台
-            </p>
+      <div className="relative z-10 flex h-full min-h-0 w-full flex-col overflow-y-auto overscroll-contain">
+        <div className="auth-page-content mx-auto my-auto w-full max-w-[400px] px-4 py-10 sm:px-0">
+          {/* 品牌：轻量 lockup，宽度与卡片对齐 */}
+          <div className="mb-6 flex items-center justify-center gap-2.5">
+            <img
+              src="/app-icon.png"
+              alt=""
+              className="size-9 rounded-[10px] shadow-sm ring-1 ring-black/5 dark:ring-white/10"
+            />
+            <span className="text-h3 tracking-[-0.02em] text-foreground">PaperSage</span>
           </div>
-        </aside>
 
-        <main className="grid min-h-0 place-items-center px-4 sm:px-8 lg:border-l lg:border-border/40">
-          <div className="auth-page-content my-auto w-full max-w-[420px]">
-            {/* 窄屏品牌块：横向紧凑，低高度也不丢标题 */}
-            <div className="mb-5 flex items-center justify-center gap-2.5 lg:hidden">
-              <img
-                src="/app-icon.png"
-                alt=""
-                className="size-9 rounded-[10px] shadow ring-1 ring-black/5 dark:ring-white/10"
-              />
-              <div>
-                <h1 className="text-[17px] font-semibold leading-none tracking-tight text-foreground">PaperSage</h1>
-                <p className="mt-1 text-[11.5px] text-muted-foreground">科研论文写作 AI 辅助工作台</p>
-              </div>
-            </div>
+          <Card className="gap-0 py-0 shadow-sm">
+            <CardContent className="p-6 sm:p-8">
+              <header className="space-y-2">
+                <h1 className="text-h2 text-foreground">{title}</h1>
+                <p className="text-body-sm text-muted-foreground">{subtitle}</p>
+              </header>
 
-            <Card className="gap-0 overflow-hidden rounded-[18px] border border-border/60 bg-card/95 py-0 shadow-[0_30px_70px_-34px_rgba(15,23,42,0.55)] ring-1 ring-foreground/5 backdrop-blur-sm">
-              <CardContent className="p-0">
-                <div className="px-6 pb-5 pt-6 sm:px-7 sm:pt-7">
-                  <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-foreground">
-                    {mode === 'login' ? '登录 PaperSage' : '创建 PaperSage 账号'}
-                  </h2>
-                  <p className="mt-1 text-[12.5px] leading-5 text-muted-foreground">
-                    {mode === 'login'
-                      ? getApiTarget() === 'online'
-                        ? '登录后同步你的文献、稿件与写作进度'
-                        : '登录本机工作区，稿件保存在本机'
-                      : '使用学校邮箱注册，验证后即可开始'}
-                  </p>
-
-                  <Tabs
-                    value={mode}
-                    onValueChange={(v) => {
-                      setAuthError('')
-                      setNeedsVerify(false)
-                      setMode(v as AuthMode)
-                    }}
-                    className="mt-5 w-full gap-0"
+              {register ? (
+                <form noValidate onSubmit={handleRegisterSubmit} className="mt-6 space-y-4">
+                  <FormError message={formError} />
+                  <Field
+                    label="邮箱"
+                    htmlFor="register-email"
+                    error={registerForm.formState.errors.email?.message}
+                    errorId="register-email-error"
                   >
-                    <TabsList className="grid min-h-12 w-full grid-cols-2 rounded-[10px] bg-muted/60 p-[3px]">
-                      <TabsTrigger value="login" className="min-h-11 text-[13px] font-medium transition-all duration-200">
-                        账号登录
-                      </TabsTrigger>
-                      <TabsTrigger value="register" className="min-h-11 text-[13px] font-medium transition-all duration-200">
-                        注册新账号
-                      </TabsTrigger>
-                    </TabsList>
+                    <Input
+                      id="register-email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-invalid={Boolean(registerForm.formState.errors.email)}
+                      aria-describedby={registerForm.formState.errors.email ? 'register-email-error' : undefined}
+                      {...registerForm.register('email')}
+                      placeholder="例如：xiaoming@school.edu.cn"
+                      className={fieldInputClass}
+                    />
+                    <AllowedDomainsHint />
+                  </Field>
 
-                    <SmoothHeight className="pt-5" data-testid="auth-panels">
-                      <TabsContent value="login" className="mt-0 space-y-4 outline-none animate-in fade-in slide-in-from-left-2 duration-300 focus-visible:ring-2 focus-visible:ring-ring/50">
-                        {pendingVerifyEmail && (
-                          <div className="flex items-start gap-2.5 rounded-lg border border-primary/20 bg-primary/[0.06] p-3">
-                            <MailCheck className="mt-0.5 size-4 flex-none text-primary/70" />
-                            <div className="flex-1 text-[12px] leading-relaxed text-foreground/80">
-                              验证邮件已发送至 <span className="font-semibold">{pendingVerifyEmail}</span>，
-                              请查收并点击邮件中的链接激活账号后再登录（24 小时内有效，注意垃圾箱）。
-                              {guestImportPending && <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">本机还有未导入的游客项目，登录后可以确认导入。</p>}
-                              <ResendButton email={pendingVerifyEmail} className="ml-1" />
-                            </div>
-                          </div>
-                        )}
-                        {codeLoginAvailable && (
-                          <div role="group" aria-label="登录方式" className="grid grid-cols-2 gap-1 rounded-[10px] bg-muted/40 p-[3px]">
-                            <button
-                              type="button"
-                              aria-pressed={loginMethod === 'code'}
-                              onClick={() => switchLoginMethod('code')}
-                              className={cn(
-                                'h-12 rounded-lg text-[12.5px] font-medium transition-colors',
-                                loginMethod === 'code'
-                                  ? 'bg-background text-foreground shadow-sm'
-                                  : 'text-muted-foreground hover:text-foreground',
-                              )}
-                            >
-                              验证码登录
-                            </button>
-                            <button
-                              type="button"
-                              aria-pressed={loginMethod === 'password'}
-                              onClick={() => switchLoginMethod('password')}
-                              className={cn(
-                                'h-12 rounded-lg text-[12.5px] font-medium transition-colors',
-                                loginMethod === 'password'
-                                  ? 'bg-background text-foreground shadow-sm'
-                                  : 'text-muted-foreground hover:text-foreground',
-                              )}
-                            >
-                              密码登录
-                            </button>
-                          </div>
-                        )}
+                  <Field
+                    label="验证码"
+                    htmlFor="register-code"
+                    error={registerForm.formState.errors.code?.message}
+                    errorId="register-code-error"
+                  >
+                    <div className="flex gap-2">
+                      <Input
+                        id="register-code"
+                        inputMode="numeric"
+                        maxLength={6}
+                        autoComplete="one-time-code"
+                        aria-invalid={Boolean(registerForm.formState.errors.code)}
+                        aria-describedby={registerForm.formState.errors.code ? 'register-code-error' : undefined}
+                        {...registerForm.register('code', {
+                          onChange: (event: ChangeEvent<HTMLInputElement>) => {
+                            event.target.value = event.target.value.replace(/\D/g, '').slice(0, 6)
+                          },
+                        })}
+                        placeholder="6 位数字"
+                        className={cn(fieldInputClass, 'min-w-0 flex-1')}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleSendRegisterCode}
+                        disabled={sendDisabled}
+                        loading={sendCodeMutation.isPending}
+                        className="h-[44px] w-[104px] shrink-0 px-2.5"
+                      >
+                        {sendLabel}
+                      </Button>
+                    </div>
+                  </Field>
 
-                        {loginMethod === 'code' && codeLoginAvailable ? (
-                          <>
-                            {codeError && (
-                              <Alert variant="destructive" className="rounded-lg border-none bg-destructive/10 py-2.5 text-destructive">
-                                <ShieldCheck className="mr-2 h-4 w-4" />
-                                <AlertDescription className="text-[12px] font-medium leading-snug">{codeError}</AlertDescription>
-                              </Alert>
-                            )}
-                            <form onSubmit={handleCodeSubmit} className="space-y-3.5">
-                              <div className="space-y-1.5">
-                                <Label htmlFor="code-email" className={fieldLabelClass}>邮箱</Label>
-                                <Input
-                                  id="code-email"
-                                  type="email"
-                                  autoComplete="email"
-                                  autoCapitalize="none"
-                                  spellCheck={false}
-                                  {...codeForm.register('email')}
-                                  placeholder="例如：xiaoming@school.edu.cn"
-                                  className={cn(fieldInputClass, 'min-h-12')}
-                                />
-                                {codeForm.formState.errors.email && (
-                                  <p className="ml-1 text-[11.5px] text-destructive">{codeForm.formState.errors.email.message}</p>
-                                )}
-                                <AllowedDomainsHint />
-                              </div>
-                              <div className="space-y-1.5">
-                                <Label htmlFor="login-code" className={fieldLabelClass}>验证码</Label>
-                                <div className="flex gap-2">
-                                  <Input
-                                    id="login-code"
-                                    inputMode="numeric"
-                                    maxLength={6}
-                                    autoComplete="one-time-code"
-                                    {...codeForm.register('code', {
-                                      onChange: (event: ChangeEvent<HTMLInputElement>) => {
-                                        event.target.value = event.target.value.replace(/\D/g, '').slice(0, 6)
-                                      },
-                                    })}
-                                    placeholder="6 位数字"
-                                    className={cn(fieldInputClass, 'min-h-12 flex-1 tracking-[0.3em]')}
-                                  />
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={handleSendCode}
-                                    disabled={cooldown > 0 || sendCodeMutation.isPending}
-                                    className="h-12 flex-none rounded-[10px] px-3 text-[12.5px]"
-                                  >
-                                    {sendCodeMutation.isPending && <LoaderCircle className="mr-1 size-3.5 animate-spin" />}
-                                    {cooldown > 0 ? `重新发送（${cooldown}s）` : '获取验证码'}
-                                  </Button>
-                                </div>
-                                {codeForm.formState.errors.code && (
-                                  <p className="ml-1 text-[11.5px] text-destructive">{codeForm.formState.errors.code.message}</p>
-                                )}
-                                <p className="ml-1 text-[11px] leading-4 text-muted-foreground/80">
-                                  未注册的邮箱验证通过后会直接创建账号，无需先设密码。
-                                </p>
-                              </div>
-                              <Button
-                                type="submit"
-                                disabled={verifyCodeMutation.isPending}
-                                className="h-12 w-full gap-2 rounded-[10px] text-[13.5px] font-semibold"
-                              >
-                                {verifyCodeMutation.isPending
-                                  ? <LoaderCircle className="size-4 animate-spin" />
-                                  : <LogIn className="size-4" />}
-                                {verifyCodeMutation.isPending ? '正在登录...' : '登录 / 自动注册'}
-                              </Button>
-                            </form>
-                          </>
-                        ) : (
-                          <>
-                            {needsVerify && loginForm.getValues('username') && (
-                              <div className="text-[11.5px]">
-                                <ResendButton email={loginForm.getValues('username')} className="font-medium" />
-                              </div>
-                            )}
-                            {authError && (
-                              <Alert variant="destructive" className="rounded-lg border-none bg-destructive/10 py-2.5 text-destructive">
-                                <ShieldCheck className="mr-2 h-4 w-4" />
-                                <AlertDescription className="text-[12px] font-medium leading-snug">{authError}</AlertDescription>
-                              </Alert>
-                            )}
-                            <form onSubmit={handleLoginSubmit} className="space-y-3.5">
-                              <div className="space-y-1.5">
-                                <Label htmlFor="username" className={fieldLabelClass}>邮箱或用户名</Label>
-                                <Input
-                                  id="username"
-                                  autoComplete="username"
-                                  autoCapitalize="none"
-                                  spellCheck={false}
-                                  {...loginForm.register('username')}
-                                  placeholder="请输入账号或邮箱"
-                                  className={fieldInputClass}
-                                />
-                                {loginForm.formState.errors.username && (
-                                  <p className="ml-1 text-[11.5px] text-destructive">{loginForm.formState.errors.username.message}</p>
-                                )}
-                              </div>
-                              <div className="space-y-1.5">
-                                <div className="flex items-center justify-between">
-                                  <Label htmlFor="password" className={fieldLabelClass}>密码</Label>
-                                  <Link to="/auth/forgot-password" className="text-[11.5px] font-medium text-primary/80 transition-colors hover:text-primary">
-                                    忘记密码？
-                                  </Link>
-                                </div>
-                                <div className="relative">
-                                  <Input
-                                    id="password"
-                                    type={showPassword ? 'text' : 'password'}
-                                    autoComplete="current-password"
-                                    {...loginForm.register('password')}
-                                    placeholder="••••••••"
-                                    className={cn(fieldInputClass, 'pr-10')}
-                                  />
-                                  <button
-                                    type="button"
-                                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                                    onClick={() => setShowPassword(!showPassword)}
-                                    className="absolute right-0 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                  >
-                                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                  </button>
-                                </div>
-                                {loginForm.formState.errors.password && (
-                                  <p className="ml-1 text-[11.5px] text-destructive">{loginForm.formState.errors.password.message}</p>
-                                )}
-                              </div>
-                              <Button
-                                type="submit"
-                                disabled={loginMutation.isPending}
-                                className="h-12 w-full gap-2 rounded-[10px] text-[13.5px] font-semibold"
-                              >
-                                {loginMutation.isPending
-                                  ? <LoaderCircle className="size-4 animate-spin" />
-                                  : <LogIn className="size-4" />}
-                                {loginMutation.isPending ? '正在连接...' : '立即登录'}
-                              </Button>
-                            </form>
-                          </>
-                        )}
+                  <Field
+                    label="设置密码"
+                    htmlFor="register-password"
+                    error={registerForm.formState.errors.password?.message}
+                    errorId="register-password-error"
+                  >
+                    <PasswordInput
+                      id="register-password"
+                      autoComplete="new-password"
+                      placeholder="至少 8 位"
+                      show={showPassword}
+                      onToggle={() => setShowPassword((v) => !v)}
+                      invalid={Boolean(registerForm.formState.errors.password)}
+                      describedBy={registerForm.formState.errors.password ? 'register-password-error' : undefined}
+                      registration={registerForm.register('password')}
+                    />
+                  </Field>
 
-                      </TabsContent>
+                  <Button
+                    type="submit"
+                    loading={verifyCodeMutation.isPending || setPasswordMutation.isPending}
+                    className="h-[44px] w-full"
+                  >
+                    创建账号
+                  </Button>
 
-                      <TabsContent value="register" className="mt-0 space-y-4 outline-none animate-in fade-in slide-in-from-right-2 duration-300 focus-visible:ring-2 focus-visible:ring-ring/50">
-                        {authError && (
-                          <Alert variant="destructive" className="rounded-lg border-none bg-destructive/10 py-2.5 text-destructive">
-                            <ShieldCheck className="mr-2 h-4 w-4" />
-                            <AlertDescription className="text-[12px] font-medium leading-snug">{authError}</AlertDescription>
-                          </Alert>
-                        )}
-                        <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
-                          <div className="space-y-1.5">
-                            <Label htmlFor="reg-email" className={fieldLabelClass}>学校邮箱</Label>
-                            <Input
-                              id="reg-email"
-                              type="email"
-                              autoComplete="email"
-                              autoCapitalize="none"
-                              spellCheck={false}
-                              {...registerForm.register('email')}
-                              placeholder="例如：xiaoming@school.edu.cn"
-                              className={fieldInputClass}
-                            />
-                            {registerForm.formState.errors.email && (
-                              <p className="ml-1 text-[11.5px] text-destructive">{registerForm.formState.errors.email.message}</p>
-                            )}
-                            <AllowedDomainsHint />
-                          </div>
-                          <div className="space-y-1.5">
-                            <Label htmlFor="reg-password" className={fieldLabelClass}>设置密码</Label>
-                            <Input
-                              id="reg-password"
-                              type="password"
-                              autoComplete="new-password"
-                              {...registerForm.register('password')}
-                              placeholder="至少 8 位，包含字母与数字"
-                              className={fieldInputClass}
-                            />
-                            {registerForm.formState.errors.password && (
-                              <p className="ml-1 text-[11.5px] text-destructive">{registerForm.formState.errors.password.message}</p>
-                            )}
-                          </div>
-                          <div className="space-y-1.5">
-                            <Label htmlFor="reg-confirm" className={fieldLabelClass}>确认密码</Label>
-                            <Input
-                              id="reg-confirm"
-                              type="password"
-                              autoComplete="new-password"
-                              {...registerForm.register('confirmPassword')}
-                              placeholder="请再次输入密码"
-                              className={fieldInputClass}
-                            />
-                            {registerForm.formState.errors.confirmPassword && (
-                              <p className="ml-1 text-[11.5px] text-destructive">{registerForm.formState.errors.confirmPassword.message}</p>
-                            )}
-                          </div>
-                          <Button
-                            type="submit"
-                            disabled={registerMutation.isPending}
-                            className="h-12 w-full gap-2 rounded-[10px] text-[13.5px] font-semibold"
+                  <p className="text-center">
+                    <Button
+                      type="button"
+                      variant="link"
+                      onClick={() => switchMode('login')}
+                      className={textSwitchClass}
+                    >
+                      已有账号？返回登录
+                    </Button>
+                  </p>
+                </form>
+              ) : (
+                <>
+                  {loginMethod === 'password' ? (
+                    <form noValidate onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
+                      <FormError message={formError} />
+                      <Field
+                        label="邮箱或用户名"
+                        htmlFor="login-username"
+                        error={loginForm.formState.errors.username?.message}
+                        errorId="login-username-error"
+                      >
+                        <Input
+                          id="login-username"
+                          autoComplete="username"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          aria-invalid={Boolean(loginForm.formState.errors.username)}
+                          aria-describedby={loginForm.formState.errors.username ? 'login-username-error' : undefined}
+                          {...loginForm.register('username')}
+                          placeholder="请输入账号或邮箱"
+                          className={fieldInputClass}
+                        />
+                      </Field>
+
+                      <Field
+                        label="密码"
+                        htmlFor="login-password"
+                        error={loginForm.formState.errors.password?.message}
+                        errorId="login-password-error"
+                        hint={
+                          <Link
+                            to="/auth/forgot-password"
+                            className="text-caption font-medium text-muted-foreground transition-colors hover:text-foreground hover:underline"
                           >
-                            {registerMutation.isPending
-                              ? <LoaderCircle className="size-4 animate-spin" />
-                              : <UserPlus className="size-4" />}
-                            {registerMutation.isPending ? '正在创建...' : '创建我的账号'}
-                          </Button>
-                        </form>
-                      </TabsContent>
-                    </SmoothHeight>
-                  </Tabs>
+                            忘记密码？
+                          </Link>
+                        }
+                      >
+                        <PasswordInput
+                          id="login-password"
+                          autoComplete="current-password"
+                          placeholder="请输入密码"
+                          show={showPassword}
+                          onToggle={() => setShowPassword((v) => !v)}
+                          invalid={Boolean(loginForm.formState.errors.password)}
+                          describedBy={loginForm.formState.errors.password ? 'login-password-error' : undefined}
+                          registration={loginForm.register('password')}
+                        />
+                      </Field>
 
-                <div className="mt-4 border-t border-border/40 pt-3">
+                      <Button
+                        type="submit"
+                        loading={loginMutation.isPending}
+                        className="h-[44px] w-full"
+                      >
+                        登录
+                      </Button>
+
+                      {needsVerify && loginForm.getValues('username') && (
+                        <p className="text-caption text-muted-foreground">
+                          该邮箱还没有完成验证，
+                          <ResendButton email={loginForm.getValues('username')} className="ml-1 font-medium" />
+                        </p>
+                      )}
+
+                      {codeLoginAvailable && (
+                        <p className="text-center">
+                          <Button
+                            type="button"
+                            variant="link"
+                            onClick={() => switchLoginMethod('code')}
+                            className={textSwitchClass}
+                          >
+                            使用邮箱验证码登录
+                          </Button>
+                        </p>
+                      )}
+                    </form>
+                  ) : (
+                    <form noValidate onSubmit={handleCodeSubmit} className="mt-6 space-y-4">
+                      <FormError message={formError} />
+                      <Field
+                        label="邮箱"
+                        htmlFor="login-email"
+                        error={codeForm.formState.errors.email?.message}
+                        errorId="login-email-error"
+                      >
+                        <Input
+                          id="login-email"
+                          type="email"
+                          inputMode="email"
+                          autoComplete="email"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          aria-invalid={Boolean(codeForm.formState.errors.email)}
+                          aria-describedby={codeForm.formState.errors.email ? 'login-email-error' : undefined}
+                          {...codeForm.register('email')}
+                          placeholder="例如：xiaoming@school.edu.cn"
+                          className={fieldInputClass}
+                        />
+                      </Field>
+
+                      <Field
+                        label="验证码"
+                        htmlFor="login-code"
+                        error={codeForm.formState.errors.code?.message}
+                        errorId="login-code-error"
+                      >
+                        <div className="flex gap-2">
+                          <Input
+                            id="login-code"
+                            inputMode="numeric"
+                            maxLength={6}
+                            autoComplete="one-time-code"
+                            aria-invalid={Boolean(codeForm.formState.errors.code)}
+                            aria-describedby={codeForm.formState.errors.code ? 'login-code-error' : 'login-code-hint'}
+                            {...codeForm.register('code', {
+                              onChange: (event: ChangeEvent<HTMLInputElement>) => {
+                                event.target.value = event.target.value.replace(/\D/g, '').slice(0, 6)
+                              },
+                            })}
+                            placeholder="6 位数字"
+                            className={cn(fieldInputClass, 'min-w-0 flex-1')}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={handleSendLoginCode}
+                            disabled={sendDisabled}
+                            loading={sendCodeMutation.isPending}
+                            className="h-[44px] w-[104px] shrink-0 px-2.5"
+                          >
+                            {sendLabel}
+                          </Button>
+                        </div>
+                        <p id="login-code-hint" className="text-caption text-muted-foreground">
+                          未注册的邮箱验证通过后会直接创建账号，无需先设密码。
+                        </p>
+                      </Field>
+
+                      <Button
+                        type="submit"
+                        loading={verifyCodeMutation.isPending}
+                        className="h-[44px] w-full"
+                      >
+                        登录或注册
+                      </Button>
+
+                      {codeLoginAvailable && (
+                        <p className="text-center">
+                          <Button
+                            type="button"
+                            variant="link"
+                            onClick={() => switchLoginMethod('password')}
+                            className={textSwitchClass}
+                          >
+                            使用密码登录
+                          </Button>
+                        </p>
+                      )}
+                    </form>
+                  )}
+
+                  <div className="relative my-6" aria-hidden="true">
+                    <Separator />
+                    <span className="absolute inset-0 flex items-center justify-center">
+                      <span className="bg-card px-2.5 text-caption text-muted-foreground">或</span>
+                    </span>
+                  </div>
+
                   {guestError && (
-                    <Alert variant="destructive" className="mb-2 rounded-lg py-2.5">
-                      <ShieldCheck className="size-4" />
-                      <AlertDescription className="text-[12px]">{guestError}</AlertDescription>
+                    <Alert variant="destructive" className="mb-3 rounded-lg px-3 py-2">
+                      <CircleAlert aria-hidden />
+                      <AlertDescription className="text-body-sm">{guestError}</AlertDescription>
                     </Alert>
                   )}
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
                     onClick={handleGuestStart}
                     disabled={guestStarting}
+                    loading={guestStarting}
                     aria-label="以游客身份体验 PaperSage"
-                    className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-70"
+                    className="h-[44px] w-full gap-2"
                   >
-                    {guestStarting
-                      ? <LoaderCircle className="size-3.5 animate-spin" />
-                      : <HardDrive className="size-3.5" />}
-                    <span>{guestStarting ? '正在准备本机工作区…' : '免注册体验 PaperSage'}</span>
-                    {!guestStarting && <ChevronRight className="size-3.5 text-muted-foreground/50" />}
-                  </button>
-                  <p className="pb-1 text-center text-[11.5px] leading-4 text-muted-foreground">
+                    <HardDrive aria-hidden />
+                    免注册体验 PaperSage
+                  </Button>
+                  <p className="mt-2 text-center text-caption text-muted-foreground">
                     项目仅保存在此设备，可稍后导入账号
                   </p>
-                </div>
-                </div>
-              </CardContent>
+                </>
+              )}
 
-              <div className="flex items-center justify-between gap-3 border-t border-border/50 bg-muted/25 px-5 py-3 sm:px-6">
-                <p className="text-[10.5px] leading-4 text-muted-foreground">
-                  继续操作即表示同意
-                  <a href="#" className="mx-1 font-medium text-foreground/80 underline-offset-2 transition-colors hover:text-foreground hover:underline">服务条款</a>
-                  和
-                  <a href="#" className="ml-1 font-medium text-foreground/80 underline-offset-2 transition-colors hover:text-foreground hover:underline">隐私政策</a>
-                </p>
-                {!isDesktop() && <ApiTargetToggle prominent />}
-              </div>
-            </Card>
+              {!register && codeLoginAvailable && (
+                <div className="mt-6 border-t border-border/60 pt-4 text-center">
+                  <Button
+                    type="button"
+                    variant="link"
+                    onClick={() => switchMode('register')}
+                    className={textSwitchClass}
+                  >
+                    还没有账号？使用邮箱注册
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+            <p className="text-caption leading-5 text-muted-foreground">
+              继续操作即表示同意服务条款和隐私政策
+            </p>
+            {!isDesktop() && <ApiTargetToggle prominent />}
           </div>
-        </main>
+        </div>
       </div>
 
       {isDesktop() && (
@@ -655,6 +739,51 @@ export function AuthPage() {
           <WindowControls className="absolute right-0 top-0 z-40 h-9" />
         </>
       )}
+    </div>
+  )
+}
+
+/** 密码输入框：统一 44px 高，右侧显隐切换（aria-pressed + 中文 aria-label）。 */
+function PasswordInput({
+  id,
+  autoComplete,
+  placeholder,
+  show,
+  onToggle,
+  invalid,
+  describedBy,
+  registration,
+}: {
+  id: string
+  autoComplete: string
+  placeholder: string
+  show: boolean
+  onToggle: () => void
+  invalid: boolean
+  describedBy?: string
+  registration: ReturnType<ReturnType<typeof useForm<{ password: string }>>['register']>
+}) {
+  return (
+    <div className="relative">
+      <Input
+        id={id}
+        type={show ? 'text' : 'password'}
+        autoComplete={autoComplete}
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
+        {...registration}
+        placeholder={placeholder}
+        className={cn(fieldInputClass, 'pr-11')}
+      />
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label={show ? '隐藏密码' : '显示密码'}
+        aria-pressed={show}
+        className="absolute right-1 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        {show ? <EyeOff aria-hidden className="size-4" /> : <Eye aria-hidden className="size-4" />}
+      </button>
     </div>
   )
 }

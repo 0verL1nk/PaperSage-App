@@ -15,6 +15,7 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/auth"
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
+	"github.com/0verL1nk/GraduateProject/server/internal/latex"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 )
 
@@ -130,6 +131,11 @@ func (s *Service) decideProposal(ctx context.Context, userID, projectID, proposa
 	if s.files == nil {
 		// 不能静默跳过写入后仍标记为已应用——那会让"应用成功"成为谎报。
 		return nil, http.StatusInternalServerError, errors.New("files service unavailable")
+	}
+	// AI 改写前自动保存当前状态；连续采纳时复用 10 分钟内的上一份，避免刷屏。
+	if _, err := s.files.EnsureAutoSnapshot(ctx, projectID.UUID, userID.UUID,
+		latex.ReasonProposalApply); err != nil {
+		return nil, http.StatusInternalServerError, err
 	}
 	if _, err := s.files.UpdateFile(ctx, projectID.UUID, p.FilePath, newContent, userID.UUID); err != nil {
 		return nil, http.StatusInternalServerError, err

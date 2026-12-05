@@ -25,6 +25,8 @@ interface ConfirmDialogProps {
   isPending?: boolean
   /** 非空时在对话框内展示失败原因；弹窗保持打开，供用户重试或取消。 */
   errorMessage?: string | null
+  /** 内容已一致等无需执行的情况：确认按钮置灰。 */
+  confirmDisabled?: boolean
 }
 
 export function ConfirmDialog({
@@ -38,6 +40,7 @@ export function ConfirmDialog({
   onConfirm,
   isPending = false,
   errorMessage,
+  confirmDisabled = false,
 }: ConfirmDialogProps) {
   const { t } = useTranslation()
   const handleConfirm = async () => {
@@ -77,7 +80,7 @@ export function ConfirmDialog({
           <Button
             variant={variant === "destructive" ? "destructive" : "default"}
             onClick={handleConfirm}
-            disabled={isPending}
+            disabled={isPending || confirmDisabled}
           >
             {isPending ? t('common.processing') : confirmText ?? t('common.confirm')}
           </Button>

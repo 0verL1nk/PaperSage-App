@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react'
+import { UserFacingError } from '@/services/errors'
 
 const AUTO_SAVE_DELAY_MS = 1500
 
@@ -14,7 +15,9 @@ export interface AutoSaveHandle {
   /** Switch active file: saves pending changes first, then resets state. */
   switchFile: (filePath: string) => void
   /** Apply server content to refs — returns true if applied. */
-  applyServerContent: (content: string) => boolean
+  applyServerContent: (content: string, force?: boolean) => boolean
+  /** Drop all unsaved local drafts (used after a server-side restore). */
+  discardLocalEdits: () => void
   /** Current editor content from ref. */
   getContent: () => string
   /** Set the active file path (called during init). */
@@ -69,8 +72,11 @@ export function useAutoSave(saveMutation: SaveMutation): AutoSaveHandle {
         if (localEditsRef.current === content) localEditsRef.current = null
       },
       (reason: unknown) => {
-        const message = reason instanceof Error ? reason.message : String(reason)
-        const error = new Error(`Could not save ${filePath}: ${message}. Reopen the file and save it before continuing.`)
+        // 已是给用户看的中文（如「稿件已在其他位置更新」）就原样透出；
+        // 其余错误保留文件路径等上下文。草稿不清，重试时仍以它为准。
+        const error = reason instanceof UserFacingError
+          ? reason
+          : new Error(`Could not save ${filePath}: ${reason instanceof Error ? reason.message : String(reason)}. Reopen the file and save it before continuing.`)
         failuresRef.current.set(filePath, { content, error, reported: false })
         if (saveNowRef.current && !flushFailureRef.current) flushFailureRef.current = error
       },
@@ -156,23 +162,38 @@ export function useAutoSave(saveMutation: SaveMutation): AutoSaveHandle {
     activeFilePathRef.current = filePath
   }, [queueSave])
 
-  const applyServerContent = useCallback((content: string): boolean => {
-    if (activeFilePathRef.current) savedContentRef.current.set(activeFilePathRef.current, content)
-    if (localEditsRef.current === null) {
-      editorContentRef.current = content
-      return true
+  const applyServerContent = useCallback((content: string, force = false): boolean => {
+    const filePath = activeFilePathRef.current
+    if (filePath) savedContentRef.current.set(filePath, content)
+    if (!force && localEditsRef.current !== null) return false
+    if (force && filePath) {
+      // 恢复版本后以服务端内容为准：清掉全部草稿与失败记录，自动保存才不会
+      // 把恢复前的本地内容再写回去。
+      draftsRef.current.clear()
+      failuresRef.current.clear()
+      localEditsRef.current = null
     }
-    return false
+    editorContentRef.current = content
+    return true
   }, [])
 
   const getContent = useCallback(() => editorContentRef.current, [])
+
+  const discardLocalEdits = useCallback(() => {
+    // 连待触发的自动保存一起取消，否则它还会用旧缓冲把恢复前的内容写回去。
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = null
+    draftsRef.current.clear()
+    failuresRef.current.clear()
+    localEditsRef.current = null
+  }, [])
 
   const setActiveFile = useCallback((filePath: string) => {
     activeFilePathRef.current = filePath
   }, [])
 
   return useMemo<AutoSaveHandle>(
-    () => ({ onChange, saveNow, switchFile, applyServerContent, getContent, setActiveFile }),
-    [onChange, saveNow, switchFile, applyServerContent, getContent, setActiveFile],
+    () => ({ onChange, saveNow, switchFile, applyServerContent, discardLocalEdits, getContent, setActiveFile }),
+    [onChange, saveNow, switchFile, applyServerContent, discardLocalEdits, getContent, setActiveFile],
   )
 }

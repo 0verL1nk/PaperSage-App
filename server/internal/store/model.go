@@ -331,6 +331,7 @@ func coreModels() []any {
 		&User{}, &UserSettings{}, &ProjectGroup{}, &Project{},
 		&ProjectWritingState{},
 		&ProjectSource{}, &SourceVersion{}, &SourceExtraction{}, &SourceSegment{},
+		&ProjectSnapshot{}, &ProjectSnapshotFile{}, &LatexObjectCleanup{},
 		&ResearchArtifact{}, &ResearchArtifactRevision{}, &ResearchArtifactDependency{},
 		&ContentRecheckMark{},
 		&Folder{}, &Document{}, &LatexFile{}, &CompileJob{}, &CompileErrorReport{}, &RefreshToken{},
