@@ -32,6 +32,7 @@ import { FindingsPanel } from './review/findings-panel'
 import { ProvenanceSheet } from './review/provenance-sheet'
 import { ReadinessOverview } from './review/readiness-overview'
 import { runPreflight } from '@/lib/latex/preflight'
+import { describeRunFailure } from './review/run-failure'
 import { RunProgress } from './review/run-progress'
 import { ScopePanel } from './review/scope-panel'
 import { SelfCheckCard } from './review/self-check-card'
@@ -60,7 +61,10 @@ export function ReviewPage() {
     if (!agentSettings && !isGuest) void fetchSettings().catch(() => {})
   }, [agentSettings, fetchSettings, isGuest])
   const settingsPending = !isGuest && !agentSettings
-  const modelReady = Boolean(agentSettings?.providers?.length || agentSettings?.server_fallback?.configured)
+  const hasOwnProvider = Boolean(agentSettings?.providers?.length)
+  // server_fallback 只是「服务端配了默认模型」，不代表一定有额度，所以启动前无法判定可用性；
+  // 真的不可用时要靠失败原因兜住用户。
+  const modelReady = Boolean(hasOwnProvider || agentSettings?.server_fallback?.configured)
 
   const optionsQuery = useReviewOptions(projectId, signedIn)
   const runsQuery = useReviewRuns(projectId, signedIn)
@@ -209,6 +213,17 @@ export function ReviewPage() {
                 ? '至少勾选一个检查项。'
                 : ''
 
+  // 模型不可用（额度用尽 / 凭据失效）时页面上必须有配置模型的入口，否则用户只会反复点「重新检查」。
+  const runFailureText = runError
+    || (!runIsLive && startedHere && run && run.status !== 'succeeded'
+      ? run.status === 'cancelled'
+        ? '这一轮检查已取消，没有生成结果。'
+        : run.status === 'partial'
+          ? `部分检查失败：${run.error || '未覆盖的范围已在结果里标出。'}`
+          : `检查没能跑完：${run.error || '请稍后重试。'}`
+      : '')
+  const runFailure = describeRunFailure(runFailureText, { hasOwnProvider })
+
   const findings = payload?.findings ?? []
   const dimensions = payload?.dimensions ?? []
   const selectedUpdatedAt = selected?.report.updatedAt
@@ -271,18 +286,30 @@ export function ReviewPage() {
               />
             ) : null}
 
-            {runError || (startedHere && !runIsLive && run && run.status !== 'succeeded') ? (
-              <div role="alert" className="flex flex-col gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-body-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-2">
-                  <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                  <span className="break-words">
-                    {runError || (run?.status === 'cancelled' ? '这一轮检查已取消，没有生成结果。' : run?.status === 'partial' ? `部分检查失败：${run?.error || '未覆盖的范围已在结果里标出。'}` : `检查没能跑完：${run?.error || '请稍后重试。'}`)}
-                  </span>
+            {runFailureText ? (
+              runFailure.isModelUnavailable ? (
+                <SectionCard title={runFailure.title}>
+                  <p className="text-body-sm text-muted-foreground">{runFailure.detail}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button asChild className="min-h-[44px]">
+                      <Link to="/app/settings">配置自己的模型</Link>
+                    </Button>
+                    <Button type="button" variant="outline" className="min-h-[44px]" onClick={startReview} disabled={Boolean(disabledReason)}>
+                      <RefreshCw className="mr-2 size-4" />重新检查
+                    </Button>
+                  </div>
+                </SectionCard>
+              ) : (
+                <div role="alert" className="flex flex-col gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-body-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-2">
+                    <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                    <span className="break-words">{runFailureText}</span>
+                  </div>
+                  <Button type="button" variant="outline" className="min-h-[44px] shrink-0" onClick={startReview} disabled={Boolean(disabledReason)}>
+                    <RefreshCw className="mr-2 size-4" />重新检查
+                  </Button>
                 </div>
-                <Button type="button" variant="outline" className="min-h-[44px] shrink-0" onClick={startReview} disabled={Boolean(disabledReason)}>
-                  <RefreshCw className="mr-2 size-4" />重新检查
-                </Button>
-              </div>
+              )
             ) : null}
 
             <div className="grid min-w-0 gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
@@ -312,6 +339,7 @@ export function ReviewPage() {
                     running={runIsLive || createRun.isPending}
                     disabledReason={createRun.isPending ? '正在创建检查任务…' : disabledReason}
                     onStart={startReview}
+                    dimensionsAvailable={modelReady}
                   />
                 ) : null}
 

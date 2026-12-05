@@ -212,4 +212,24 @@ describe('ReviewPage 检查工作台', () => {
     expect(screen.getByText('登录后使用提交前检查')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /开始检查/ })).toBeNull()
   })
+
+  it('模型额度用尽时说清是模型不可用，并给出配置模型入口', () => {
+    mocks.createMutate.mockImplementation(
+      (_input: unknown, opts: { onSuccess: (run: ReviewRunView) => void }) =>
+        opts.onSuccess(runningRun({
+          id: 'run-failed',
+          status: 'failed',
+          error: '所有检查单元都失败了（27 个）：模型调用达到限额，请稍后重试',
+        })),
+    )
+    renderPage()
+
+    fireEvent.click(screen.getByRole('button', { name: /开始检查/ }))
+
+    expect(screen.getByText('模型暂时不可用')).toBeTruthy()
+    expect(screen.getByText(/不是你写的章节/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: '配置自己的模型' }).getAttribute('data-to')).toBe('/app/settings')
+    // 不能只甩一句「请稍后重试」：那会让学生以为是网络问题而反复点重试。
+    expect(screen.queryByText(/^检查没能跑完/)).toBeNull()
+  })
 })
