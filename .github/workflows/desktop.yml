@@ -54,7 +54,7 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           # server/go.mod pins the newer toolchain; desktop builds on it too.
           go-version-file: server/go.mod

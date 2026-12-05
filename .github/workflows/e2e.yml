@@ -69,7 +69,7 @@ jobs:
 
       # ── Backend (Go) setup ────────────────────────────────
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
