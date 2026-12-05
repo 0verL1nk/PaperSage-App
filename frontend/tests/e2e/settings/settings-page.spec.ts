@@ -13,7 +13,8 @@ test.describe('Settings (real backend)', () => {
     // 三个标签页可见
     await expect(page.getByRole('tab', { name: /常规|General/ })).toBeVisible({ timeout: 10_000 })
     await expect(page.getByRole('tab', { name: /编辑器|Editor/ })).toBeVisible()
-    await expect(page.getByRole('tab', { name: /AI|助手/ })).toBeVisible()
+    // 精确匹配「AI 助手」，避免与新增的「AI 用量」标签混淆。
+    await expect(page.getByRole('tab', { name: /^(AI 助手|AI Assistant)$/ })).toBeVisible()
   })
 
   test('theme change persists across reload', async ({ page }) => {

@@ -244,7 +244,7 @@ func (s *Service) countRows(ctx context.Context, f Filter, cols []string, extra 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	out := make([]groupRow, 0)
 	for rows.Next() {
@@ -297,7 +297,7 @@ func (s *Service) percentileValues(ctx context.Context, f Filter, cols []string,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	seen := make(map[string]int, len(counts))
 	out := make(map[string][]*int, len(counts))
