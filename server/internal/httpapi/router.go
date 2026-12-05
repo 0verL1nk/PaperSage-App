@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
+	"time"
 
 	cors "github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -58,12 +59,17 @@ func newEngine(logger *slog.Logger) *API {
 	e := gin.New()
 	api := &API{Engine: e}
 	e.Use(recoverMiddleware(logger))
+	e.Use(accessLogMiddleware(logger))
+	e.Use(serverTimingMiddleware())
 	// gin-contrib/cors：对应 FastAPI allow_origins=*, expose Content-Disposition
 	e.Use(cors.New(cors.Config{
 		AllowAllOrigins: true,
 		AllowMethods:    []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"},
 		AllowHeaders:    []string{"Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "X-PaperSage-Import-Bundle-Id", "X-PaperSage-Import-Local-Id", "X-Vercel-Trusted-OIDC-IdP-Token"},
-		ExposeHeaders:   []string{"Content-Disposition", "ETag", "Content-Length", "fileid", "fontid", "X-PaperSage-Resource-Revision"},
+		ExposeHeaders:   []string{"Content-Disposition", "ETag", "Content-Length", "fileid", "fontid", "X-PaperSage-Resource-Revision", "Server-Timing"},
+		// 前端与 API 不同子域且请求带 Authorization，浏览器每次新 URL 都要预检；
+		// 缓存 10 分钟，把 OPTIONS 往返从热路径上拿掉。
+		MaxAge: 10 * time.Minute,
 	}))
 
 	// 未匹配路由/方法 → Starlette 实测形态：裸 {"detail": ...}（双跑验证，

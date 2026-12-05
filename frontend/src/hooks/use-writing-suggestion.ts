@@ -100,20 +100,28 @@ export function useWritingSuggestion(
     [projectId, queryClient],
   )
 
-  const refreshAfterDecision = useCallback(async (proposal: agentApi.AgentChangeProposal) => {
+  const refreshAfterDecision = useCallback(async (proposal: agentApi.AgentChangeProposal, content?: string) => {
     await invalidate()
     await queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
+    if (content !== undefined) {
+      // 服务端已把写入后的正文带回：直接写缓存，省一次整份回拉与预检。
+      queryClient.setQueryData(
+        latexKeys.content(projectId, proposal.filePath),
+        { path: proposal.filePath, content },
+      )
+      return
+    }
     await queryClient.invalidateQueries({ queryKey: latexKeys.content(projectId, proposal.filePath) })
   }, [invalidate, projectId, queryClient])
 
   const applyComment = useCallback(async (proposal: agentApi.AgentChangeProposal) => {
     // 采纳前先落盘本地草稿：否则旧缓冲会在采纳后覆盖服务端的新正文
     if (beforeApply) await beforeApply()
-    await agentApi.applyProposal(proposal.id)
+    const applied = await agentApi.applyProposal(proposal.id)
     // 服务端已写入，但编辑器缓冲有本地修改时不会自动刷新；
     // 交给页面用 executeEdits 同步，才能保留 Monaco 原生撤销栈（Ctrl+Z）。
     afterApply?.(proposal)
-    await refreshAfterDecision(proposal)
+    await refreshAfterDecision(proposal, applied.content)
   }, [afterApply, beforeApply, refreshAfterDecision])
 
   const rejectComment = useCallback(async (

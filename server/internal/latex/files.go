@@ -38,6 +38,10 @@ var allowedExtensions = []string{
 
 var blockedExtensions = map[string]bool{".exe": true, ".dll": true, ".so": true, ".dylib": true}
 
+// ErrWriteConflict 表示读取后、写入前稿件已被其他请求修改（乐观锁失败）。
+// 调用方应提示用户内容已变化并重新读取，而不是覆盖较新的版本。
+var ErrWriteConflict = errors.New("file changed concurrently")
+
 var binaryExtensions = map[string]bool{
 	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".bmp": true, ".svg": true,
 	".webp": true, ".pdf": true, ".zip": true, ".tar": true, ".gz": true, ".bz2": true,
@@ -116,6 +120,26 @@ func (s *FilesService) findByPath(ctx context.Context, projectID uuid.UUID, file
 	return &f, nil
 }
 
+// findOwnedFile 一次查询取出「属于该用户的文件」（归属校验与取文件合并）。
+// 未命中时再区分项目不存在 / 文件不存在——错误文案与两次查询的旧路径保持一致。
+func (s *FilesService) findOwnedFile(ctx context.Context, projectID uuid.UUID, filePath string, userID uuid.UUID) (*store.LatexFile, error) {
+	var f store.LatexFile
+	err := s.DB.WithContext(ctx).
+		Model(&store.LatexFile{}).
+		Select("latex_files.*").
+		Joins("JOIN projects ON projects.id = latex_files.project_id").
+		Where("latex_files.project_id = ? AND latex_files.file_path = ? AND projects.owner_id = ? AND projects.deleted_at IS NULL",
+			store.UUID{UUID: projectID}, filePath, store.UUID{UUID: userID}).
+		First(&f).Error
+	if err == nil {
+		return &f, nil
+	}
+	if aerr := s.verifyProjectAccess(ctx, projectID, userID); aerr != nil {
+		return nil, aerr
+	}
+	return nil, fmt.Errorf("File not found") //nolint:staticcheck // ST1005: python 契约文案
+}
+
 // ListFiles 列出项目全部文件（按 file_path 排序）。
 func (s *FilesService) ListFiles(ctx context.Context, projectID, userID uuid.UUID) ([]store.LatexFile, error) {
 	if err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
@@ -130,10 +154,7 @@ func (s *FilesService) ListFiles(ctx context.Context, projectID, userID uuid.UUI
 
 // GetFileRaw 返回原始字节与 content-type（文本走缓存）。
 func (s *FilesService) GetFileRaw(ctx context.Context, projectID uuid.UUID, filePath string, userID uuid.UUID) ([]byte, string, error) {
-	if err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
-		return nil, "", err
-	}
-	f, err := s.findByPath(ctx, projectID, filePath)
+	f, err := s.findOwnedFile(ctx, projectID, filePath, userID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -287,13 +308,16 @@ func (s *FilesService) CreateFileWithImport(ctx context.Context, projectID uuid.
 
 // UpdateFile 更新内容（md5 相同则跳过上传）。
 func (s *FilesService) UpdateFile(ctx context.Context, projectID uuid.UUID, filePath, content string, userID uuid.UUID) (*store.LatexFile, error) {
-	if err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
-		return nil, err
-	}
-	f, err := s.findByPath(ctx, projectID, filePath)
+	f, err := s.findOwnedFile(ctx, projectID, filePath, userID)
 	if err != nil {
 		return nil, err
 	}
+	return s.UpdateFileRecord(ctx, f, content)
+}
+
+// UpdateFileRecord 写入一条调用方已校验归属并读出的文件记录（提案 apply 等热路径复用，
+// 免去 verify + find 两次串行查询）。调用方必须保证 f 来自本服务按用户归属读出的记录。
+func (s *FilesService) UpdateFileRecord(ctx context.Context, f *store.LatexFile, content string) (*store.LatexFile, error) {
 	contentBytes := []byte(content)
 	sum := md5.Sum(contentBytes)
 	newHash := hex.EncodeToString(sum[:])
@@ -310,10 +334,22 @@ func (s *FilesService) UpdateFile(ctx context.Context, projectID uuid.UUID, file
 	}
 	s.cache.Add(s3Key, content)
 	now := nowUTC()
-	_ = s.DB.WithContext(ctx).Model(&store.LatexFile{}).Where("id = ?", f.ID).
-		Updates(map[string]any{
-			"content_hash": newHash, "size_bytes": len(contentBytes), "last_saved_at": now,
-		}).Error
+	// 条件 UPDATE：project_id 防止跨项目误写；content_hash 是乐观锁，
+	// 关闭「读到写」之间被其他请求覆盖的窗口，冲突时零额外查询就能发现。
+	q := s.DB.WithContext(ctx).Model(&store.LatexFile{}).
+		Where("id = ? AND project_id = ?", f.ID, f.ProjectID)
+	if f.ContentHash != nil {
+		q = q.Where("content_hash = ?", strings.TrimSpace(*f.ContentHash))
+	}
+	res := q.Updates(map[string]any{
+		"content_hash": newHash, "size_bytes": len(contentBytes), "last_saved_at": now,
+	})
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, ErrWriteConflict
+	}
 	f.ContentHash = &newHash
 	f.SizeBytes = int64(len(contentBytes))
 	f.LastSavedAt = now
@@ -595,6 +631,11 @@ func MountFiles(rg *gin.RouterGroup, authMw gin.HandlerFunc, s *FilesService) {
 			return
 		}
 		f, err := s.UpdateFile(c.Request.Context(), projectID(c), fp, req.Content, uid(c))
+		if errors.Is(err, ErrWriteConflict) {
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: http.StatusConflict,
+				Info: "文件刚被其他窗口修改，请刷新后重新保存"})
+			return
+		}
 		if err != nil {
 			httpapi.WriteError(c.Writer, errText(404, err.Error()))
 			return

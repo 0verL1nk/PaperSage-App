@@ -30,7 +30,7 @@ func Open(ctx context.Context, cfg *config.Settings) (*gorm.DB, error) {
 	case isPostgresDSN(cfg.DSN()):
 		// Neon transaction poolers can reuse server-side prepared statement
 		// names across sessions. Prefer the simple protocol to avoid pgx's
-		// implicit prepared statements colliding between Function instances.
+		// implicit prepared statements colliding between connections.
 		pg := postgres.New(postgres.Config{DSN: cfg.DSN(), PreferSimpleProtocol: true})
 		return openSQL(ctx, cfg, logLevel, "postgres", pg)
 	case isMySQLDSN(cfg.DSN()):
@@ -41,6 +41,7 @@ func Open(ctx context.Context, cfg *config.Settings) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	registerQueryCounter(db)
 	if err := db.AutoMigrate(AllModels()...); err != nil {
 		return nil, err
 	}
@@ -96,8 +97,9 @@ func openSQL(ctx context.Context, cfg *config.Settings, logLevel logger.LogLevel
 	if err != nil {
 		return nil, err
 	}
-	// Function 会按请求横向扩容；限制每个实例的本地连接池，避免实例数
-	// 与每实例 50 条连接相乘后压垮 PostgreSQL。Neon pooled URL 再负责跨实例复用。
+	// 生产是单实例 systemd 常驻进程（Vercel Function 时代已结束）：池要覆盖
+	// 并发峰值，空闲连接必须留住，否则每个请求都要重新 TLS/认证到 Neon。
+	registerQueryCounter(db)
 	maxOpen := cfg.DBMaxOpenConns
 	if maxOpen <= 0 {
 		maxOpen = 10

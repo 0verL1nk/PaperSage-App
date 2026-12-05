@@ -25,6 +25,7 @@ vi.mock('react-pdf', () => ({
 }))
 
 import {
+  latexKeys,
   useLatexFiles,
   useLatexFileContent,
   useSaveLatexFile,
@@ -119,6 +120,22 @@ describe('use-latex hooks', () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true))
       expect(mockedSaveLatexFile).toHaveBeenCalledWith('proj-1', 'main.tex', 'new content', { skipGlobalLoading: true })
+    })
+
+    // 保存后不应再拉一次整份正文：内容就是客户端刚提交的，直接写缓存。
+    it('primes the content cache instead of refetching it', async () => {
+      mockedSaveLatexFile.mockResolvedValue(undefined)
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children)
+
+      const { result } = renderHook(() => useSaveLatexFile('proj-1'), { wrapper })
+      result.current.mutate({ filePath: 'main.tex', content: 'saved body' })
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(queryClient.getQueryData(latexKeys.content('proj-1', 'main.tex')))
+        .toEqual({ path: 'main.tex', content: 'saved body' })
+      expect(queryClient.getQueryState(latexKeys.content('proj-1', 'main.tex'))?.isInvalidated).toBe(false)
     })
   })
 

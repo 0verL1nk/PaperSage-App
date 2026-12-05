@@ -17,7 +17,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "", s.DatabaseMigrationURL)
 	assert.True(t, s.RunDBMigrations)
 	assert.Equal(t, 10, s.DBMaxOpenConns)
-	assert.Equal(t, 2, s.DBMaxIdleConns)
+	assert.Equal(t, 10, s.DBMaxIdleConns)
 	assert.Equal(t, 1800, s.DBConnMaxLifetimeSeconds)
 	assert.Equal(t, "", s.RedisURL)
 	assert.Equal(t, "dev-secret-key-change-in-production", s.SecretKey)

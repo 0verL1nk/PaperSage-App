@@ -47,9 +47,12 @@ export function useSaveLatexFile(projectId: string) {
     mutationFn: ({ filePath, content }: { filePath: string; content: string }) =>
       saveLatexFile(projectId, filePath, content, { skipGlobalLoading: true }),
     onSuccess: async (_, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: latexKeys.content(projectId, variables.filePath),
-      })
+      // 服务端原样保存刚提交的正文：直接写缓存，避免保存后立刻回拉整份文件
+      // （24 KB 正文 = 一次下行 + 一次跨域预检）。
+      queryClient.setQueryData(
+        latexKeys.content(projectId, variables.filePath),
+        { path: variables.filePath, content: variables.content },
+      )
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
       // .bib 改动会影响引用补全与文献库去重；.tex 由当前 buffer 兜底，不逐次失效。
       if (variables.filePath.toLowerCase().endsWith('.bib')) {
