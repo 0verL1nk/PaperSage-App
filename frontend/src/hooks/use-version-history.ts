@@ -22,6 +22,11 @@ export const versionKeys = {
     ['version-snapshots', projectId, 'diff', versionId, path, against] as const,
 }
 
+// 对比的「当前内容」在面板关闭期间会继续变化，缓存一过夜就会显示过期结论
+// （刚改完稿再打开却显示「与当前内容相同」）。这几个查询只在打开时用，
+// 每次重新启用都取最新，不走全局 30 秒新鲜期。
+const ALWAYS_FRESH = { staleTime: 0 } as const
+
 export function useVersionList(projectId: string, enabled: boolean) {
   return useQuery({
     queryKey: versionKeys.all(projectId),
@@ -30,6 +35,7 @@ export function useVersionList(projectId: string, enabled: boolean) {
       timeout: PAGE_QUERY_TIMEOUT_MS,
     }),
     enabled: !!projectId && enabled,
+    ...ALWAYS_FRESH,
   })
 }
 
@@ -46,6 +52,7 @@ export function useVersionFiles(
       timeout: PAGE_QUERY_TIMEOUT_MS,
     }),
     enabled: !!projectId && !!versionId && enabled,
+    ...ALWAYS_FRESH,
   })
 }
 
@@ -63,6 +70,7 @@ export function useVersionDiff(
       timeout: PAGE_QUERY_TIMEOUT_MS,
     }),
     enabled: !!projectId && !!versionId && !!path && enabled,
+    ...ALWAYS_FRESH,
   })
 }
 
