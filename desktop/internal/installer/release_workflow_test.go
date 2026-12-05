@@ -303,10 +303,9 @@ func TestReleaseWorkflowSafety(t *testing.T) {
 
 	t.Run("validation cannot wait for its own run", func(t *testing.T) {
 		step := releaseStepNamed(t, release.Jobs["validate"], "Require green CI for the tagged commit")
-		requireWorkflowText(t, step.Run, "GITHUB_RUN_ID", ".details_url", "filter=all")
-		if strings.Contains(step.Run, "latest[$1]") {
-			t.Error("checks must not be deduplicated solely by display name")
-		}
+		// 同名 check-run 的归并交给 scripts/check-release-checks.sh，且必须带上 .id
+		// 才能区分重跑前后的结果（HELE-104）。
+		requireWorkflowText(t, step.Run, "GITHUB_RUN_ID", ".details_url", "filter=all", ".id", "scripts/check-release-checks.sh")
 	})
 
 	t.Run("production deploy requires release success", func(t *testing.T) {
@@ -319,21 +318,29 @@ func TestReleaseWorkflowSafety(t *testing.T) {
 func TestReleaseCheckGateDoesNotHideFailures(t *testing.T) {
 	workflow := loadReleaseWorkflow(t, ".github/workflows/release.yml")
 	step := releaseStepNamed(t, workflow.Jobs["validate"], "Require green CI for the tagged commit")
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate workflow test")
+	}
+	root := filepath.Join(filepath.Dir(file), "..", "..", "..")
 	stub := `gh() { printf '{}'; }
-jq() { printf '%s\n' "$CHECK_FIXTURE"; }
+jq() { cat >/dev/null; printf '%s\n' "$CHECK_FIXTURE"; }
 sleep() { return 73; }
 `
 	for _, tc := range []struct {
 		name, checks, output string
 		success              bool
 	}{
-		{"same-name failure", "Build & Push\tfailure\t2026-01-01T00:00:00Z\nBuild & Push\tsuccess\t2026-01-01T00:01:00Z", "failing checks", false},
-		{"pending waits", "build\tpending\t2026-01-01T00:00:00Z\ntest\tsuccess\t2026-01-01T00:01:00Z", "waiting for CI", false},
-		{"same-name successes", "Build & Push\tsuccess\t2026-01-01T00:00:00Z\nBuild & Push\tsuccess\t2026-01-01T00:01:00Z", "completed checks are green", true},
+		{"rerun success supersedes failure", "Build & Push\tfailure\t201\nBuild & Push\tsuccess\t202", "green on their latest run (1 success)", true},
+		{"same-name successes", "Build & Push\tsuccess\t201\nBuild & Push\tsuccess\t202", "green on their latest run (1 success)", true},
+		{"rerun failure blocks", "Build & Push\tsuccess\t201\nBuild & Push\tfailure\t202", "latest run of Build & Push is not green: failure", false},
+		{"unrerun cancelled blocks", "Build & Push\tsuccess\t201\nWindows build\tcancelled\t202", "is not green: cancelled", false},
+		{"same-name rerun in progress waits", "Build & Push\tsuccess\t201\nBuild & Push\tin_progress\t202", "waiting for CI", false},
+		{"pending waits", "build\tpending\t201\ntest\tsuccess\t202", "waiting for CI", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command("bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", stub+step.Run)
-			cmd.Dir = t.TempDir()
+			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "GITHUB_RUN_ID=77", "GITHUB_REPOSITORY=example/example", "SHA=fixture", "CHECK_FIXTURE="+tc.checks)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.success || !strings.Contains(string(out), tc.output) {
@@ -341,6 +348,17 @@ sleep() { return 73; }
 			}
 		})
 	}
+
+	// 查询失败时，即使手上的行看起来全绿也不能放行：不完整的结果不算门禁结论。
+	t.Run("query failure never passes", func(t *testing.T) {
+		cmd := exec.Command("bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", stub+"gh() { return 1; }\n"+step.Run)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GITHUB_RUN_ID=77", "GITHUB_REPOSITORY=example/example", "SHA=fixture", "CHECK_FIXTURE=Build & Push\tsuccess\t201")
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "could not list check-runs") {
+			t.Errorf("exit error = %v, output = %s; want failure with %q", err, out, "could not list check-runs")
+		}
+	})
 }
 
 // The workflow's shell runs against a loopback-only GitHub API; no real release is touched.
