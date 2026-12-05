@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { AlertTriangle, Loader2, Sparkles, Square } from 'lucide-react'
+import { AlertTriangle, Sparkles, Square } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { EmptyState, ErrorState, LoadingState, StateBlock } from '@/components/shared'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -12,11 +13,15 @@ import { escapeLatex } from '@/lib/experiment-table/booktabs'
 import type { BoldMode, ExperimentTable } from '@/lib/experiment-table/types'
 import { friendlyErrorMessage } from '@/services/errors'
 import { generateExperimentAnalysis, type ExperimentAnalysisResult } from '@/services/experiment-api'
+import { useResearchArtifacts } from '@/services/research-api'
 import { useSessionStore } from '@/store'
 import { useSettingsStore } from '@/store/settings-store'
+import type { ChapterPlanPayload } from '@/types/research'
 
 interface ExperimentAnalysisPanelProps {
   projectId: string
+  /** 当前编辑文件，用于把章节计划的 filePath 预选为目标章节。 */
+  activeFilePath: string | null
   /** 与生成 LaTeX 完全一致的显示矩阵。 */
   table: ExperimentTable
   bold: BoldMode[]
@@ -28,7 +33,7 @@ interface ExperimentAnalysisPanelProps {
 }
 
 export function ExperimentAnalysisPanel({
-  projectId, table, bold, caption, label, onInsert, onBeforeGenerate,
+  projectId, activeFilePath, table, bold, caption, label, onInsert, onBeforeGenerate,
 }: ExperimentAnalysisPanelProps) {
   const navigate = useNavigate()
   const isGuest = useSessionStore((state) => state.isGuest)
@@ -49,8 +54,30 @@ export function ExperimentAnalysisPanel({
   const [paragraphs, setParagraphs] = useState<string[]>([])
   const abortRef = useRef<AbortController | null>(null)
 
-  // 表格设置变化后旧引用可能与当前表格不一致，必须清空重生成。
-  const signature = useMemo(() => JSON.stringify({ headers: table.headers, rows: table.rows, bold, caption }), [table, bold, caption])
+  // 只读取「已采用」的章节计划；候选计划不用于预选，避免把未确认安排当正式计划。
+  const { data: artifacts = [] } = useResearchArtifacts(
+    isGuest ? undefined : projectId, 'chapter_plan', { silent: true },
+  )
+  const planSections = useMemo(() => {
+    const adopted = artifacts.find((artifact) => artifact.kind === 'chapter_plan' && artifact.adoptedRevision != null)
+    const payload = adopted?.adopted?.payload as unknown as ChapterPlanPayload | undefined
+    return payload?.sections ?? []
+  }, [artifacts])
+  const [sectionId, setSectionId] = useState('')
+  useEffect(() => {
+    if (planSections.length === 0) {
+      setSectionId('')
+      return
+    }
+    const matched = activeFilePath ? planSections.find((section) => section.filePath === activeFilePath) : undefined
+    setSectionId(matched?.id ?? '')
+  }, [planSections, activeFilePath])
+
+  // 表格或目标章节变化后旧引用可能与当前上下文不一致，必须清空重生成。
+  const signature = useMemo(
+    () => JSON.stringify({ headers: table.headers, rows: table.rows, bold, caption, sectionId }),
+    [table, bold, caption, sectionId],
+  )
   useEffect(() => {
     setStatus('idle')
     setResult(null)
@@ -70,6 +97,7 @@ export function ExperimentAnalysisPanel({
       const response = await generateExperimentAnalysis(projectId, {
         table: { headers: table.headers, rows: table.rows, caption, label, bold },
         language,
+        sectionId: sectionId || undefined,
         focus: focus.trim() || undefined,
       }, controller.signal)
       setResult(response)
@@ -105,25 +133,55 @@ export function ExperimentAnalysisPanel({
   }
 
   if (isGuest) {
-    return <p className="text-sm text-muted-foreground">实验分析需要登录后连接云端模型；「表格生成」仍可离线使用。</p>
+    return (
+      <EmptyState
+        compact
+        title="实验分析需要登录"
+        description="生成分析要连接云端模型；「表格生成」仍可离线使用，登录后即可对同一张表生成草稿。"
+      />
+    )
   }
 
   if (!hasModel) {
     return (
-      <div className="rounded-lg border border-border/60 p-4">
-        <p className="text-sm font-medium">尚未配置 AI 模型</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          表格生成不受影响；要让模型基于这张表写分析草稿，请先在设置里添加模型服务商。
-        </p>
-        <Button size="sm" variant="outline" className="mt-3 min-h-11 md:min-h-9" onClick={() => void navigate({ to: '/app/settings' })}>
-          去设置
-        </Button>
-      </div>
+      <StateBlock
+        compact
+        title="尚未配置 AI 模型"
+        description="表格生成不受影响；要让模型基于这张表写分析草稿，请先在设置里添加模型服务商。"
+        action={(
+          <Button size="sm" variant="outline" className="min-h-11 md:min-h-9" onClick={() => void navigate({ to: '/app/settings' })}>
+            去设置
+          </Button>
+        )}
+      />
     )
   }
 
   return (
     <div className="space-y-3">
+      {planSections.length > 0 && (
+        <div className="space-y-1">
+          <Label htmlFor="experiment-section" className="text-xs">目标章节（可选）</Label>
+          <Select
+            value={sectionId || 'all'}
+            onValueChange={(value) => setSectionId(value === 'all' ? '' : value)}
+            disabled={status === 'loading'}
+          >
+            <SelectTrigger id="experiment-section" className="h-11 w-full md:h-9"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">整份计划（不指定章节）</SelectItem>
+              {planSections.map((section) => (
+                <SelectItem key={section.id} value={section.id}>
+                  {section.order}. {section.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-[10px] text-muted-foreground">
+            默认按当前编辑文件匹配章节；选择后分析会对齐该节职责，并参考已写正文。
+          </p>
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[140px_1fr]">
         <div className="space-y-1">
           <Label htmlFor="experiment-language" className="text-xs">写作语言</Label>
@@ -156,9 +214,13 @@ export function ExperimentAnalysisPanel({
       )}
 
       {status === 'loading' && (
-        <div className="flex items-center gap-3 text-sm text-muted-foreground">
-          <Loader2 size={16} className="animate-spin" />
-          正在结合项目规范与章节计划生成，最多约 2 分钟…
+        <div className="space-y-2">
+          <LoadingState
+            compact
+            variant="spinner"
+            title="正在生成分析草稿"
+            description="正在结合项目规范、章节计划与这张表生成，最多约 2 分钟。"
+          />
           <Button size="sm" variant="outline" className="min-h-11 md:min-h-9" onClick={cancel}>
             <Square size={12} /> 取消
           </Button>
@@ -166,18 +228,19 @@ export function ExperimentAnalysisPanel({
       )}
 
       {status === 'error' && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-          <p className="text-sm text-destructive">{error}</p>
-          <Button size="sm" variant="outline" className="mt-2 min-h-11 md:min-h-9" onClick={() => void generate()}>
-            重新生成
-          </Button>
-        </div>
+        <ErrorState
+          compact
+          title="生成失败"
+          description={error}
+          onRetry={() => void generate()}
+          retryLabel="重新生成"
+        />
       )}
 
       {status === 'success' && result && (
         <div className="space-y-3">
           {result.context.warnings.length > 0 && (
-            <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-xs text-amber-700 dark:text-amber-400">
+            <div className="rounded-lg border border-warning/40 bg-warning/5 p-3 text-xs text-warning-strong">
               <p className="font-medium">生成时缺少以下上下文，结论可能不完整：</p>
               <ul className="mt-1 list-disc pl-4">
                 {result.context.warnings.map((warning) => <li key={warning}>{warning}</li>)}
@@ -187,7 +250,8 @@ export function ExperimentAnalysisPanel({
 
           <p className="text-[11px] text-muted-foreground">
             来源：{result.model.name || '已配置模型'}（{result.model.source === 'user-settings' ? '我的设置' : '服务端配置'}）；
-            规范条款 {result.context.normsCount} 条，章节计划{result.context.planStatus === 'missing' ? '缺失' : result.context.planStatus === 'candidate' ? '为候选未采用' : '已采用'}。
+            规范条款 {result.context.normsCount} 条，章节计划{result.context.planStatus === 'missing' ? '缺失' : result.context.planStatus === 'candidate' ? '为候选未采用' : '已采用'}
+            {result.context.sectionTitle ? `，目标章节：${result.context.sectionTitle}` : ''}。
           </p>
 
           {paragraphs.map((paragraph, index) => {
