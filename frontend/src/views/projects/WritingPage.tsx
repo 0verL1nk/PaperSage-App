@@ -15,6 +15,7 @@ import {
   clientPointToPdfPoint, pageSize, regionToCssBox, supportsPreciseNavigation, type PdfPageBox,
 } from '@/lib/synctex/coordinates'
 import { EmptyPreview } from './empty-preview'
+import { PdfPreviewError } from './pdf-preview-error'
 import { CompileProgress, EngineLicenseLinks } from './compile-progress'
 import { CompileFailurePanel, CompileWarningSummary } from './compile-failure-panel'
 import { toast } from 'sonner'
@@ -719,6 +720,8 @@ export function WritingPage() {
 
   // Derived state
   const [pdfFileSource, setPdfFileSource] = useState<PdfRangeSource | { data: Uint8Array } | null>(null)
+  // PDF 打不开时的「重试加载」：换 key 让 react-pdf 重新读一次源，而不是停在错误页。
+  const [pdfReloadKey, setPdfReloadKey] = useState(0)
   const [pdfBuildId, setPdfBuildId] = useState<string | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
@@ -2279,10 +2282,17 @@ export function WritingPage() {
                 ) : pdfFileSource ? (
                   <div className="flex flex-col items-center gap-6 origin-top transition-transform duration-75 ease-out" style={{ transform: `scale(${displayScale / renderScale})` }}>
                     <Document
+                      key={pdfReloadKey}
                       file={pdfFileSource ? toPdfFile(pdfFileSource) : null}
                       options={pdfDocumentOptions}
                       onLoadSuccess={({ numPages }) => setNumPages(numPages)}
-                      loading={<LoadingSpinner text="Rendering..." />}
+                      loading={<LoadingSpinner text="正在渲染预览…" />}
+                      error={
+                        <PdfPreviewError
+                          onRetryCompile={() => void handleCompile()}
+                          onReload={() => setPdfReloadKey((key) => key + 1)}
+                        />
+                      }
                       className="flex flex-col gap-6"
                     >
                       {Array.from({ length: numPages }, (_, i) => {
