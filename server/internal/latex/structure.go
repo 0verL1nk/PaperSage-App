@@ -214,6 +214,14 @@ func ParseStructure(files []ProjectText) Structure {
 			if _, exists := byPath[target]; !exists {
 				continue
 			}
+			// 先去重再建单元：同一章节被重复包含时只能有一个单元，
+			// 否则同一章节会被检查多次，成倍消耗 Run 时限（生产实测 7 个单元被放成 13 个）。
+			if visited[target] {
+				out.Warnings = append(out.Warnings, StructureWarning{
+					Code: "include_cycle", Path: target, Detail: fmt.Sprintf("%s 被重复包含（可能存在循环引用）。", target),
+				})
+				continue
+			}
 			if top {
 				id := fmt.Sprintf("u%d", len(out.Units)+1)
 				unitOf[target] = id
@@ -221,12 +229,6 @@ func ParseStructure(files []ProjectText) Structure {
 					ID: id, Title: unitTitle(target, byPath[target]), FilePaths: []string{target},
 					Order: len(out.Units) + 1, SizeBytes: len(byPath[target]), Empty: strings.TrimSpace(byPath[target]) == "",
 				})
-			}
-			if visited[target] {
-				out.Warnings = append(out.Warnings, StructureWarning{
-					Code: "include_cycle", Path: target, Detail: fmt.Sprintf("%s 被重复包含（可能存在循环引用）。", target),
-				})
-				continue
 			}
 			walk(target, false)
 		}

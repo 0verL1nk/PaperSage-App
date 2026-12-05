@@ -46,6 +46,21 @@ func TestParseStructureMultiFileThesis(t *testing.T) {
 	}
 }
 
+// 主文件重复 \input 同一章节时只能生成一个单元：重复单元会让同一章节被检查多次，
+// 成倍消耗 Run 时限（生产实测两章四维被规划成 13 个单元而非 7 个）。
+func TestParseStructureDeduplicatesRepeatedInclude(t *testing.T) {
+	got := ParseStructure([]ProjectText{
+		{Path: "main.tex", Content: "\\documentclass{article}\n\\begin{document}\n\\input{body/ch1}\n\\input{body/ch1}\n\\end{document}\n"},
+		{Path: "body/ch1.tex", Content: "\\chapter{绪论}\n"},
+	})
+	if len(got.Units) != 1 {
+		t.Fatalf("units = %+v, want 1 (repeated include must not duplicate the unit)", got.Units)
+	}
+	if got.Units[0].FilePaths[0] != "body/ch1.tex" {
+		t.Fatalf("unit file = %+v", got.Units[0].FilePaths)
+	}
+}
+
 func TestParseStructureSingleFileAndPlaceholders(t *testing.T) {
 	got := ParseStructure([]ProjectText{
 		{Path: "paper.tex", Content: "\\documentclass{article}\n\\begin{document}\n正文\n\\end{document}\n"},
