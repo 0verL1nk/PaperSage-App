@@ -12,7 +12,7 @@
 
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 export const TEST_PROJECT_ID = 'test-project-1'
 export const WRITING_URL = `/project/${TEST_PROJECT_ID}/writing`
@@ -402,7 +402,7 @@ export async function mockWritingPageAPIs(page: Page) {
 
 /**
  * Walk the real login form (visiting /auth, filling the inputs, clicking
- * "立即登录") and wait for the post-login redirect to /app/projects.
+ * "登录") and wait for the post-login redirect to /app/projects.
  *
  * Use this when the spec exercises the real backend flow — register,
  * token refresh, 401 redirect, etc. For spec that only need a logged-in
@@ -429,13 +429,50 @@ export async function loginAs(
   const u = username ?? process.env.E2E_USER ?? 'e2euser'
   const p = password ?? process.env.E2E_PASS ?? 'e2epass1'
   await page.goto('/auth')
-  // 登录页默认「验证码登录」，密码登录需要先切到对应面板。
-  await page.getByRole('button', { name: '密码登录' }).click()
-  await page.getByPlaceholder('请输入账号或邮箱').fill(u)
-  await page.getByPlaceholder('••••••••').fill(p)
-  await page.getByRole('button', { name: '立即登录' }).click()
+  // 登录页默认「邮箱验证码」，密码登录需要先点轻文字切换。
+  await page.getByRole('button', { name: '使用密码登录' }).click()
+  await page.getByLabel('邮箱或用户名', { exact: true }).fill(u)
+  await page.getByLabel('密码', { exact: true }).fill(p)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
   await page.waitForURL(/\/app\/projects/, { timeout: 15_000 })
 }
+
+// ─── Email-code helpers (fakesmtp) ──────────────────────────────────
+
+const FAKE_SMTP_URL = process.env.E2E_FAKE_SMTP_URL ?? 'http://localhost:2526'
+
+/** 从 fakesmtp 取回发给该邮箱的最新 6 位验证码。 */
+export async function waitForEmailCode(request: APIRequestContext, email: string): Promise<string> {
+  let code = ''
+  await expect
+    .poll(async () => {
+      const resp = await request.get(`${FAKE_SMTP_URL}/messages?to=${encodeURIComponent(email)}`)
+      if (!resp.ok()) return ''
+      const body = (await resp.json()) as { messages?: Array<{ html?: string }> }
+      code = body.messages?.[0]?.html?.match(/>(\d{6})</)?.[1] ?? ''
+      return code
+    }, { timeout: 15_000, message: 'fakesmtp 应收到验证码邮件' })
+    .not.toBe('')
+  return code
+}
+
+/** 走完整的邮箱验证码登录（真实后端 + fakesmtp），停在 /app/projects。 */
+export async function loginWithEmailCode(
+  page: Page,
+  request: APIRequestContext,
+  email: string,
+): Promise<void> {
+  await page.goto('/auth')
+  await page.getByLabel('邮箱', { exact: true }).fill(email)
+  await page.getByRole('button', { name: '获取验证码' }).click()
+  await expect(page.getByRole('button', { name: /重新发送 \d+s/ })).toBeVisible()
+
+  const code = await waitForEmailCode(request, email)
+  await page.getByLabel('验证码', { exact: true }).fill(code)
+  await page.getByRole('button', { name: '登录或注册' }).click()
+  await page.waitForURL(/\/app\/projects/, { timeout: 15_000 })
+}
+
 
 /**
  * Clear the auth session and return to /auth. The router's beforeLoad

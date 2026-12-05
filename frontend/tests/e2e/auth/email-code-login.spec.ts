@@ -1,6 +1,6 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
-import { logout } from '../helpers'
+import { loginWithEmailCode, logout, waitForEmailCode } from '../helpers'
 
 /**
  * 邮箱验证码登录（真实后端 + fakesmtp 收信）：
@@ -10,40 +10,12 @@ import { logout } from '../helpers'
 const API_BASE = process.env.VITE_API_BASE_URL ?? 'http://localhost:5478'
 const FAKE_SMTP = process.env.E2E_FAKE_SMTP_URL ?? 'http://localhost:2526'
 
-async function waitForLoginCode(request: APIRequestContext, email: string): Promise<string> {
-  let code = ''
-  await expect
-    .poll(async () => {
-      const resp = await request.get(`${FAKE_SMTP}/messages?to=${encodeURIComponent(email)}`)
-      if (!resp.ok()) return ''
-      const body = (await resp.json()) as { messages?: Array<{ html?: string }> }
-      const match = body.messages?.[0]?.html?.match(/>(\d{6})</)
-      code = match?.[1] ?? ''
-      return code
-    }, { timeout: 15_000, message: 'fakesmtp 应收到验证码邮件' })
-    .not.toBe('')
-  return code
-}
-
-async function loginWithCode(page: Page, request: APIRequestContext, email: string): Promise<void> {
-  await page.goto('/auth')
-  await expect(page.getByRole('button', { name: '验证码登录' })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByLabel('邮箱', { exact: true }).fill(email)
-  await page.getByRole('button', { name: '获取验证码' }).click()
-  await expect(page.getByRole('button', { name: /重新发送（\d+s）/ })).toBeVisible()
-
-  const code = await waitForLoginCode(request, email)
-  await page.getByLabel('验证码', { exact: true }).fill(code)
-  await page.getByRole('button', { name: '登录 / 自动注册' }).click()
-  await expect(page).toHaveURL(/\/app\/projects/, { timeout: 15_000 })
-}
-
 test.describe('Email code login (real backend)', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
   test('new email logs in, auto-registers and the code cannot be replayed', async ({ page, request }) => {
     const email = `e2e_code_${Date.now()}@example.edu.cn`
-    await loginWithCode(page, request, email)
+    await loginWithEmailCode(page, request, email)
 
     // 一次性核销：同一验证码重放必须 401。
     const messages = await request.get(`${FAKE_SMTP}/messages?to=${encodeURIComponent(email)}`)
@@ -62,20 +34,45 @@ test.describe('Email code login (real backend)', () => {
     await page.goto('/auth')
     await page.getByLabel('邮箱', { exact: true }).fill(email)
     await page.getByRole('button', { name: '获取验证码' }).click()
-    await expect(page.getByRole('button', { name: /重新发送（\d+s）/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /重新发送 \d+s/ })).toBeVisible()
 
     await page.getByLabel('验证码', { exact: true }).fill('000000')
-    await page.getByRole('button', { name: '登录 / 自动注册' }).click()
+    await page.getByRole('button', { name: '登录或注册' }).click()
 
     await expect(page.getByText(/验证码不正确/)).toBeVisible({ timeout: 10_000 })
     await expect(page).toHaveURL(/\/auth/)
     await expect(page.getByLabel('邮箱', { exact: true })).toHaveValue(email)
   })
 
-  test('code-registered user can set a password and then sign in with it', async ({ page, request }) => {
+  test('registering from the code form saves a password in one pass', async ({ page, request }) => {
+    const email = `e2e_reg_pw_${Date.now()}@example.edu.cn`
+    const password = 'NewPass123'
+
+    await page.goto('/auth')
+    await page.getByRole('button', { name: '还没有账号？使用邮箱注册' }).click()
+    await page.getByLabel('邮箱', { exact: true }).fill(email)
+    await page.getByRole('button', { name: '获取验证码' }).click()
+
+    const code = await waitForEmailCode(request, email)
+    await page.getByLabel('验证码', { exact: true }).fill(code)
+    await page.getByLabel('设置密码', { exact: true }).fill(password)
+    await page.getByRole('button', { name: '创建账号' }).click()
+    await expect(page).toHaveURL(/\/app\/projects/, { timeout: 15_000 })
+
+    // 注册已同时设好密码，直接密码登录，不必再去设置页补一遍。
+    await logout(page)
+    await expect(page).toHaveURL(/\/auth/)
+    await page.getByRole('button', { name: '使用密码登录' }).click()
+    await page.getByLabel('邮箱或用户名', { exact: true }).fill(email)
+    await page.getByLabel('密码', { exact: true }).fill(password)
+    await page.getByRole('button', { name: '登录', exact: true }).click()
+    await expect(page).toHaveURL(/\/app\/projects/, { timeout: 15_000 })
+  })
+
+  test('code-registered user can set a password later from settings', async ({ page, request }) => {
     const email = `e2e_setpw_${Date.now()}@example.edu.cn`
     const password = 'NewPass123'
-    await loginWithCode(page, request, email)
+    await loginWithEmailCode(page, request, email)
 
     await page.goto('/app/settings')
     await page.getByRole('tab', { name: '账号与安全' }).click()
@@ -87,10 +84,10 @@ test.describe('Email code login (real backend)', () => {
 
     await logout(page)
     await expect(page).toHaveURL(/\/auth/)
-    await page.getByRole('button', { name: '密码登录' }).click()
-    await page.getByPlaceholder('请输入账号或邮箱').fill(email)
-    await page.getByPlaceholder('••••••••').fill(password)
-    await page.getByRole('button', { name: '立即登录' }).click()
+    await page.getByRole('button', { name: '使用密码登录' }).click()
+    await page.getByLabel('邮箱或用户名', { exact: true }).fill(email)
+    await page.getByLabel('密码', { exact: true }).fill(password)
+    await page.getByRole('button', { name: '登录', exact: true }).click()
     await expect(page).toHaveURL(/\/app\/projects/, { timeout: 15_000 })
   })
 })
