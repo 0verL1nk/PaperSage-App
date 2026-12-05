@@ -1010,7 +1010,7 @@ func (s *FilesService) createHandler(projectID, uid func(*gin.Context) uuid.UUID
 			writeLatexCreateError(c, err)
 			return
 		}
-_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(
+		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(
 			toFileResponse(f, s.fileRevision(c.Request.Context(), f)), ""))
 	}
 }

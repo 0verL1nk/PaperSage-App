@@ -37,7 +37,8 @@ const (
 	experimentMaxParagraphs  = 6
 	experimentMaxParaRunes   = 2000
 	experimentMaxTotalRunes  = 8000
-	experimentMinuteLimit    = 10
+	experimentUserPerTenMin  = 10
+	experimentUserPerHour    = 30
 	experimentTimeout        = 120 * time.Second
 )
 
@@ -131,8 +132,10 @@ func (s *Service) experimentAnalysis(c *gin.Context) {
 		return
 	}
 
-	if s.experimentLimiter != nil && !s.experimentLimiter.Allow("experiment:"+uid.String(), experimentMinuteLimit) {
-		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: http.StatusTooManyRequests, Info: "操作过于频繁，请稍后再试"})
+	if s.experimentLimiter != nil &&
+		(!s.experimentLimiter.AllowWindow("experiment:user:"+uid.String(), experimentUserPerTenMin, 10*time.Minute) ||
+			!s.experimentLimiter.AllowWindow("experiment:user-hour:"+uid.String(), experimentUserPerHour, time.Hour)) {
+		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: http.StatusTooManyRequests, Info: "实验分析请求太频繁，请稍后再试"})
 		return
 	}
 
@@ -175,13 +178,22 @@ func (s *Service) experimentAnalysis(c *gin.Context) {
 		return
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, experimentTimeout)
+	timeout := experimentTimeout
+	if s.Cfg.AgentModelTimeout > 0 && s.Cfg.AgentModelTimeout < timeout {
+		timeout = s.Cfg.AgentModelTimeout
+	}
+	// 配置更短的模型超时时以配置为准，避免网关先于应用断开。
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	resp, err := chatModel.Generate(runCtx, []*schema.Message{
 		{Role: schema.System, Content: system},
 		{Role: schema.User, Content: user},
 	})
 	if err != nil || resp == nil || strings.TrimSpace(resp.Content) == "" {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			httpapi.WriteError(c.Writer, &httpapi.APIError{Code: http.StatusGatewayTimeout, Info: "AI 分析超时，请稍后重试"})
+			return
+		}
 		httpapi.WriteError(c.Writer, experimentBadGateway("AI 分析服务暂时不可用，请稍后重试"))
 		return
 	}
@@ -371,14 +383,6 @@ func truncateUTF8(s string, maxBytes int) string {
 	return s[:cut]
 }
 
-func truncateRunes(s string, max int) (string, bool) {
-	runes := []rune(s)
-	if len(runes) <= max {
-		return s, false
-	}
-	return string(runes[:max]), true
-}
-
 func buildExperimentPrompt(in experimentPromptInput) (string, string, []string) {
 	warnings := append([]string(nil), in.Warnings...)
 	var b strings.Builder
@@ -397,9 +401,8 @@ func buildExperimentPrompt(in experimentPromptInput) (string, string, []string) 
 		if strings.TrimSpace(value) == "" {
 			return
 		}
-		text := value
-		if cut, truncated := truncateRunes(value, 2000); truncated {
-			text = cut
+		text := truncateRunes(value, 2000)
+		if text != value {
 			warnings = append(warnings, fmt.Sprintf("项目蓝图「%s」过长，上下文只包含前 2000 字", label))
 		}
 		fmt.Fprintf(&b, "- %s：%s\n", label, text)
@@ -514,8 +517,7 @@ const experimentSystemPrompt = `你是 PaperSage 的实验结果分析助手，�
 {"paragraphs":[{"text":"...","citations":[{"row":0,"column":1,"value":"88.1"}]}],"norm_refs":["N-001@v1"]}`
 
 func clipRunes(s string, max int) string {
-	cut, _ := truncateRunes(s, max)
-	return cut
+	return truncateRunes(s, max)
 }
 
 func stripJSONFence(raw string) string {
