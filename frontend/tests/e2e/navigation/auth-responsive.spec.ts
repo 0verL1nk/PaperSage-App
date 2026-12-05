@@ -46,7 +46,9 @@ test('auth and browser-local guest entry remain usable on narrow phones through 
       await page.reload({ waitUntil: 'domcontentloaded' })
     }
     await page.goto('/auth', { waitUntil: 'domcontentloaded' })
-    await expect(page.getByRole('tab', { name: '账号登录' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '登录 PaperSage' })).toBeVisible()
+    // 单焦点：三组堆叠分段控件必须彻底消失。
+    await expect(page.getByRole('tab')).toHaveCount(0)
     const backendToggle = page.getByRole('button', { name: /切换服务器，当前：在线/ })
     await expect(backendToggle).toBeVisible()
     expect(await backendToggle.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
@@ -54,20 +56,37 @@ test('auth and browser-local guest entry remain usable on narrow phones through 
       message: `auth must not overflow horizontally at ${viewport.name}`,
     }).toBe(true)
 
-    // 默认面板是验证码登录；密码表单的控件与触控尺寸同样要在窄屏可用。
-    await page.getByRole('button', { name: '密码登录' }).click()
-    const loginButton = page.getByRole('button', { name: '立即登录' })
+    // 默认是邮箱验证码；表单控件与主按钮都要能在窄屏落到视口内。
+    const codeLoginButton = page.getByRole('button', { name: '登录或注册' })
+    const codeInput = page.getByLabel('验证码', { exact: true })
+    await expect(codeInput).toBeVisible()
+    await codeLoginButton.scrollIntoViewIfNeeded()
+    await expect(codeLoginButton).toBeInViewport()
+    expect(await codeLoginButton.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+    const codeSendButton = page.getByRole('button', { name: '获取验证码' })
+    expect(await codeSendButton.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+    expect(await codeInput.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+
+    // 密码登录：控件与触控尺寸同样要在窄屏可用。
+    await page.getByRole('button', { name: '使用密码登录' }).click()
+    const loginButton = page.getByRole('button', { name: '登录', exact: true })
     await loginButton.scrollIntoViewIfNeeded()
     await expect(loginButton).toBeInViewport()
     expect(await loginButton.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
 
-    await page.getByRole('tab', { name: '注册新账号' }).click()
-    const registerButton = page.getByRole('button', { name: '创建我的账号' })
+    // 注册：只需邮箱、验证码、密码三项，CTA 可见且不溢出。
+    await page.getByRole('button', { name: '还没有账号？使用邮箱注册' }).click()
+    const registerButton = page.getByRole('button', { name: '创建账号' })
     await registerButton.scrollIntoViewIfNeeded()
-    await expect(page.getByLabel('学校邮箱')).toBeVisible()
+    await expect(page.getByLabel('设置密码', { exact: true })).toBeVisible()
     await expect(registerButton).toBeInViewport()
     expect(await registerButton.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), {
+      message: `register panel must not overflow horizontally at ${viewport.name}`,
+    }).toBe(true)
 
+    // 游客入口只在登录态出现。
+    await page.getByRole('button', { name: '已有账号？返回登录' }).click()
     const guestButton = page.getByRole('button', { name: '以游客身份体验 PaperSage' })
     await expect(guestButton).toBeVisible()
     expect(await guestButton.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)

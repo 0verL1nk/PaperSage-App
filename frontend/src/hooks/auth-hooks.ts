@@ -1,7 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import {
   loginWithPassword,
-  registerWithEmail,
   sendEmailCode,
   setPassword,
   verifyEmailCode,
@@ -13,12 +12,8 @@ export function useLoginMutation() {
   })
 }
 
-export function useRegisterMutation() {
-  return useMutation({
-    mutationFn: ({ email, password }: { email: string; password: string }) =>
-      registerWithEmail(email, password),
-  })
-}
+// 链接式注册（registerWithEmail）不再有 UI 入口：注册改走「邮箱验证码 +
+// 设置密码」，后端 POST /auth/register 保留给历史未验证账号与 API 调用方。
 
 export function useSendEmailCodeMutation() {
   return useMutation({
