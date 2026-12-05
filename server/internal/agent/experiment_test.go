@@ -23,6 +23,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/storage"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 )
 
@@ -68,7 +69,7 @@ type experimentTestEnv struct {
 
 func newExperimentTestEnv(t *testing.T, baseURL string, withModel bool) *experimentTestEnv {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/experiment.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "experiment.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
