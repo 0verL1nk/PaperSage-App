@@ -57,11 +57,10 @@ type AgentRun struct {
 	// Trigger：chat（用户对话）/auto（停顿自动检查）/manual（手动检查本段）。
 	Trigger string `gorm:"column:trigger;size:20;not null;default:chat"`
 	// FocusJSON 是建议 Run 的焦点快照（文件/章节/段落/选区与段落 hash），重试复用。
-	FocusJSON    datatypes.JSON `gorm:"column:focus_json"`
+	FocusJSON datatypes.JSON `gorm:"column:focus_json"`
+	// FeatureKind 是发起 Run 的产品入口（chat / cross_chapter_review），由入口显式传值。
+	FeatureKind  string         `gorm:"column:feature_kind;size:32;not null;default:chat"`
 	Temperature  *float64       `gorm:"column:temperature;type:decimal(4,2)"`
-	InputTokens  int            `gorm:"column:input_tokens;not null;default:0"`
-	OutputTokens int            `gorm:"column:output_tokens;not null;default:0"`
-	LatencyMs    int64          `gorm:"column:latency_ms;not null;default:0"`
 	LastSequence int64          `gorm:"column:last_sequence;not null;default:0"`
 	ErrorJSON    datatypes.JSON `gorm:"column:error_json"`
 	StartedAt    *time.Time     `gorm:"column:started_at;index:ix_runs_conversation_started,priority:2"`

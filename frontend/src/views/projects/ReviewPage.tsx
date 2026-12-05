@@ -177,7 +177,7 @@ export function ReviewPage() {
   const previous = validReports[selectedIndex + 1]
   const payload = selected?.payload ?? null
 
-  const startReview = () => {
+const startReview = () => {
     if (!options || runIsLive) return
     const byId = new Map(options.units.map((unit) => [unit.id, unit]))
     const filePaths = [...new Set(unitIds.flatMap((id) => byId.get(id)?.filePaths ?? []))]

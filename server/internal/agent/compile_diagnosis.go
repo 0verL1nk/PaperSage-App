@@ -189,6 +189,12 @@ func (s *Service) compileDiagnosis(c *gin.Context) {
 		})
 		return
 	}
+	// 一次性诊断调用不在 Run 内，run_id 留空；其余归属与 runexec 一致。
+	chatModel = wrapUsage(chatModel, usageMeta{
+		recorder: s.Usage, userID: uid, projectID: projectID,
+		featureKind: FeatureKindCompileDiagnosis,
+		provider:    resolved.Name, providerSource: resolved.Source, model: resolved.Model,
+	})
 	started := time.Now()
 	reply, genErr := chatModel.Generate(callCtx, []*schema.Message{
 		{Role: schema.System, Content: diagnosisSystemPrompt},

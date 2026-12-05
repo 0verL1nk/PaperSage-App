@@ -357,7 +357,7 @@ func (s *Service) createSuggestion(c *gin.Context) {
 	if mode != "" {
 		runContent, agentKey, promptVersion = "请按要求改写选中的段落。", RewriteAgentKey, rewritePromptVersion
 	}
-	result, err := s.createRootRun(ctx, *conv, uid, req.ClientRequestID, runContent, nil)
+	result, err := s.createRootRun(ctx, *conv, uid, req.ClientRequestID, runContent, FeatureKindWritingSuggestion, nil)
 	if err != nil {
 		s.writeRootRunError(c, conv.ID, uid, err)
 		return
@@ -371,7 +371,8 @@ func (s *Service) createSuggestion(c *gin.Context) {
 		result.run.Trigger, result.run.AgentKey, result.run.PromptVersion = trigger, agentKey, promptVersion
 		rc := runContext{
 			RunID: result.run.ID, ConversationID: conv.ID, ProjectID: projectID, UserID: uid,
-			Content: runContent, Model: result.model, Suggestion: spec,
+			Content: runContent, FeatureKind: FeatureKindWritingSuggestion,
+			Model: result.model, Suggestion: spec,
 			finalizeDeadline: result.finalizeDeadline,
 		}
 		if err := s.StartRun(rc); err != nil {
