@@ -556,6 +556,31 @@ func TestUpdateFileExpectedRevision(t *testing.T) {
 	require.Equal(t, 200, resp.StatusCode)
 }
 
+// 存量文件（未登记修订）列表里 revision 为 0，前端会把 0 原样带回；
+// 惰性回填会把它变成 revision 1，基准必须跟着换成 1，否则首次保存必然 409。
+func TestUpdateFileLegacyFileAcceptsZeroExpectedRevision(t *testing.T) {
+	ts := testutil.New(t)
+	pid := createProjectAPI(t, ts, "存量项目")
+	require.NoError(t, ts.DB.Create(&store.LatexFile{
+		ProjectID: store.UUID{UUID: uuid.MustParse(pid)}, FilePath: "legacy.tex",
+	}).Error)
+
+	payload, _ := json.Marshal(map[string]any{"content": "首次保存", "expected_revision": 0})
+	resp := ts.Do(t, http.MethodPut, "/api/v1/projects/"+pid+"/latex-files/legacy.tex", payload)
+	require.Equal(t, 200, resp.StatusCode)
+	env := decodeEnvelope(t, resp)
+	var data struct {
+		Revision int64 `json:"revision"`
+	}
+	require.NoError(t, json.Unmarshal(env.Data, &data))
+	assert.Equal(t, int64(2), data.Revision, "回填的 revision 1 + 本次保存")
+	assert.Equal(t, "首次保存", getLatexContent(t, ts, pid, "legacy.tex"))
+
+	// 回填完成后旧基准 0 不再成立：仍按并发冲突拒绝。
+	resp = ts.Do(t, http.MethodPut, "/api/v1/projects/"+pid+"/latex-files/legacy.tex", payload)
+	require.Equal(t, 409, resp.StatusCode)
+}
+
 func TestSnapshotPermissionIsolation(t *testing.T) {
 	ts := testutil.New(t)
 	pid := createProjectAPI(t, ts, "私有项目")

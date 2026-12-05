@@ -386,12 +386,16 @@ func (s *FilesService) updateFile(ctx context.Context, projectID uuid.UUID, file
 		return f, nil // 内容未变，跳过
 	}
 	// 存量文件先惰性回填 revision 1（独立事务；并发回填由唯一约束仲裁）。
+	// 事务内会重新读取文件行，这里不需要再取一次。
 	if f.SourceID == nil {
 		if err := s.backfillFileSource(ctx, f.ID, userID); err != nil {
 			return nil, err
 		}
-		if f, err = s.findByPath(ctx, projectID, filePath); err != nil {
-			return nil, err
+		// 客户端看到的是未登记修订的存量文件（revision 0），回填后即为 revision 1：
+		// 把基准换成 1，否则首次保存会被自己刚做的回填判成并发冲突。
+		if expected != nil && *expected == 0 {
+			one := int64(1)
+			expected = &one
 		}
 	}
 

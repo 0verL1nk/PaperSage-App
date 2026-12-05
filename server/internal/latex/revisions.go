@@ -75,21 +75,6 @@ func (s *FilesService) ensureFileSource(ctx context.Context, tx *gorm.DB, f *sto
 	return nil
 }
 
-// currentVersion 返回来源当前指针指向的修订。
-func (s *FilesService) currentVersion(ctx context.Context, sourceID store.UUID) (*store.SourceVersion, error) {
-	var src store.ProjectSource
-	if err := s.DB.WithContext(ctx).Where("id = ?", sourceID).First(&src).Error; err != nil {
-		return nil, err
-	}
-	var ver store.SourceVersion
-	if err := s.DB.WithContext(ctx).
-		Where("source_id = ? AND revision = ?", sourceID, src.CurrentRevision).
-		First(&ver).Error; err != nil {
-		return nil, err
-	}
-	return &ver, nil
-}
-
 // currentRevisions 批量返回文件当前修订号（无来源的文件不在 map 中）。
 func (s *FilesService) currentRevisions(ctx context.Context, files []store.LatexFile) map[store.UUID]int64 {
 	ids := make([]store.UUID, 0, len(files))

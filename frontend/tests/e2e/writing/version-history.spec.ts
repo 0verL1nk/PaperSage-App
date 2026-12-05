@@ -76,7 +76,7 @@ test.describe('Version history restore (real backend)', () => {
     await page.getByRole('button', { name: '版本历史' }).click()
     await expect(panel).toBeVisible({ timeout: 30_000 })
     await panel.getByText(versionName).click()
-    await expect(panel.getByText('改动的文件')).toBeVisible()
+    await expect(panel.getByText('改动的文件', { exact: true })).toBeVisible()
     await expect(panel.getByTestId('version-diff-view')).toBeVisible({ timeout: 30_000 })
 
     await panel.getByRole('button', { name: '恢复这个文件' }).click()

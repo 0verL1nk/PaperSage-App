@@ -50,17 +50,19 @@ export function useSaveLatexFile(projectId: string) {
   return useMutation({
     mutationFn: async ({ filePath, content }: { filePath: string; content: string }) => {
       // 用文件列表缓存里的 revision 作为写入基准：别处已更新时后端会拒绝，
-      // 避免静默覆盖。缓存里没有（如刚创建）就不带，交给后端判断。
+      // 避免静默覆盖。缓存里没有或为 0（存量文件尚未登记修订）就不带，
+      // 交给后端判断——带 0 会让首次保存被判成冲突。
       const cachedRevision = queryClient
         .getQueryData<LatexFileItem[]>(latexKeys.files(projectId))
         ?.find((file) => file.file_path === filePath)?.revision
+      const expectedRevision = cachedRevision && cachedRevision > 0 ? cachedRevision : undefined
       try {
         return await saveLatexFile(
           projectId,
           filePath,
           content,
           { skipGlobalLoading: true },
-          cachedRevision,
+          expectedRevision,
         )
       } catch (error) {
         if (versionRestoreReason(error) === 'revision_conflict') {
