@@ -2,12 +2,14 @@ package agent_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +21,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/auth"
 	"github.com/0verL1nk/GraduateProject/server/internal/config"
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
+	"github.com/0verL1nk/GraduateProject/server/internal/storage"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 )
@@ -57,6 +60,7 @@ type experimentTestEnv struct {
 	db     *gorm.DB
 	api    *httpapi.API
 	cfg    *config.Settings
+	stg    storage.Storage
 	userID store.UUID
 	projID store.UUID
 	token  string
@@ -91,14 +95,39 @@ func newExperimentTestEnv(t *testing.T, baseURL string, withModel bool) *experim
 		cfg.AgentAllowPrivateProviderURLs = true
 	}
 
-	svc := agent.NewService(db, testutil.NewMemStorage(), nil, cfg, nil)
+	stg := testutil.NewMemStorage()
+	svc := agent.NewService(db, stg, nil, cfg, nil)
 	authSvc := auth.NewService(db, cfg, nil)
 	router := httpapi.New(nil)
 	agent.Mount(router.Group(httpapi.APIVersion), authSvc.AuthRequired(), svc)
 
 	token, err := auth.CreateAccessToken(cfg.SecretKey, uid.String(), 30)
 	require.NoError(t, err)
-	return &experimentTestEnv{db: db, api: router, cfg: cfg, userID: uid, projID: pid, token: token}
+	return &experimentTestEnv{db: db, api: router, cfg: cfg, stg: stg, userID: uid, projID: pid, token: token}
+}
+
+// seedChapterPlan 写入一个已采用的章节计划与目标章节正文，供 sectionId 路径使用。
+func (e *experimentTestEnv) seedChapterPlan(t *testing.T, chapterText string) {
+	t.Helper()
+	const path = "chapters/exp.tex"
+	plan := `{"sections":[{"id":"s4","title":"实验与结果分析","responsibility":"报告实验结果并解释差异","order":4,"filePath":"chapters/exp.tex"}]}`
+	artifact := store.ResearchArtifact{
+		ProjectID: e.projID, Kind: store.ResearchArtifactChapterPlan, State: "active",
+		CurrentRevision: 1, CreatedBy: e.userID,
+	}
+	require.NoError(t, e.db.Create(&artifact).Error)
+	require.NoError(t, e.db.Model(&store.ResearchArtifact{}).Where("id = ?", artifact.ID).
+		Update("adopted_revision", 1).Error)
+	require.NoError(t, e.db.Create(&store.ResearchArtifactRevision{
+		ArtifactID: artifact.ID, Revision: 1, PayloadJSON: []byte(plan),
+		Origin: "user", Status: store.ResearchArtifactRevisionAdopted, CreatedBy: e.userID,
+	}).Error)
+
+	key := storage.BuildKey(e.projID.String(), path)
+	require.NoError(t, e.stg.Put(context.Background(), key, []byte(chapterText)))
+	require.NoError(t, e.db.Create(&store.LatexFile{
+		ProjectID: e.projID, FilePath: path, SizeBytes: int64(len(chapterText)), S3Key: &key,
+	}).Error)
 }
 
 func (e *experimentTestEnv) post(t *testing.T, token string, body any) *httptest.ResponseRecorder {
@@ -233,4 +262,46 @@ func TestExperimentAnalysisWithoutModelIsExplicit(t *testing.T) {
 	rec := env.post(t, env.token, validExperimentBody())
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	assert.Contains(t, rec.Body.String(), "尚未配置 AI 模型")
+}
+
+func TestExperimentAnalysisTimeoutIsExplicit(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(400 * time.Millisecond)
+	}))
+	t.Cleanup(slow.Close)
+	env := newExperimentTestEnv(t, slow.URL, true)
+	env.cfg.AgentModelTimeout = 100 * time.Millisecond
+
+	rec := env.post(t, env.token, validExperimentBody())
+	require.Equal(t, http.StatusGatewayTimeout, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "AI 分析超时")
+}
+
+func TestExperimentAnalysisTargetsChapterSection(t *testing.T) {
+	fake, lastBody := fakeCompletion(t, exactAnalysisJSON)
+	env := newExperimentTestEnv(t, fake.URL, true)
+	env.seedChapterPlan(t, `\section{实验与结果分析}
+已有正文：在测试集上采样 200 条。`)
+
+	body := validExperimentBody()
+	body["sectionId"] = "s4"
+	rec := env.post(t, env.token, body)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), `"sectionTitle":"实验与结果分析"`)
+
+	prompt := lastBody()
+	assert.Contains(t, prompt, "目标章节")
+	assert.Contains(t, prompt, "已有正文：在测试集上采样 200 条。", "目标章节正文必须进入上下文")
+}
+
+func TestExperimentAnalysisRejectsUnknownSection(t *testing.T) {
+	fake, _ := fakeCompletion(t, exactAnalysisJSON)
+	env := newExperimentTestEnv(t, fake.URL, true)
+	env.seedChapterPlan(t, "正文")
+	// sectionId 校验发生在模型调用前，配置模型只是为了走到这一层。
+	body := validExperimentBody()
+	body["sectionId"] = "not-in-plan"
+	rec := env.post(t, env.token, body)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "章节计划已变化")
 }
