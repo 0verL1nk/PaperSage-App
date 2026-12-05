@@ -1,4 +1,14 @@
-# 两场景固定演示路径（本科毕业论文 / 入门级学术小论文）
+# 中期答辩演示脚本（本科毕业论文 / 入门级学术小论文）
+
+本文件是中期答辩（2027-02）演示范围与验收用例的**冻结版本**，同时是一份可复现的操作脚本。
+
+| 项 | 值 |
+|---|---|
+| 冻结日期 | 2026-12-05 |
+| 冻结来源 | HELE-5「冻结中期答辩演示范围与验收用例」 |
+| 冻结时提交 | PaperSage-App `8447e10` |
+| 冻结内容 | 两场景 × 三阶段演示路径、两个固定案例、失败恢复用例、证据对应关系、未完成项 |
+| 变更规则 | 改动要先在 issue 里写明原因并重新冻结；未完成项只能补记，不能为了让脚本「跑得通」而删条目 |
 
 `make seed` 写入两套固定案例，全部为合成内容，不含真实论文、学校或人名。
 案例只提供**项目、文件、章节计划与已采用的规范**；检查报告不预置，语义结论必须由真实模型跑出。
@@ -8,15 +18,70 @@
 | 本科毕业论文 | `44444444-4444-4444-4444-444444444444` | `undergraduate_thesis` | 10 | 8 节 | 3 条 |
 | 入门级学术小论文 | `66666666-6666-6666-6666-666666666666` | `intro_paper` | 7 | 5 节 | 3 条 |
 
-## 准备
+## 一、复现环境（换一台机器按本节执行即可复现）
+
+前置：Node + pnpm、Go、Python ≥ 3.9（仅离线评价校验需要）。
 
 ```bash
-make seed   # 连续执行两次：第二次应全部输出 = ... unchanged / skipping
+# 0) 前端依赖
+cd frontend && pnpm install --prefer-offline && cd ..
+
+# 1) 本地 S3（纯 Go，免 Docker，默认 :9000）
+cd server && go build -o bin/devs3 ./cmd/devs3 && ./bin/devs3 &
+
+# 2) server/.env —— seed 与后端必须读同一份
+cat > .env <<'ENV'
+DATABASE_URL=sqlite:///./e2e-go.db
+SECRET_KEY=local-secret-not-for-prod
+REDIS_URL=
+LATEX_CLSI_ENABLED=false
+S3_ENDPOINT=http://localhost:9000
+S3_ACCESS_KEY=dev-access
+S3_SECRET_KEY=dev-secret
+S3_BUCKET=papersage
+S3_REGION=us-east-1
+S3_PUBLIC_URL=http://localhost:9000
+ENV
+
+# 3) 固定案例：幂等，连跑两次，第二次应全部 unchanged/skipping 或 already exists
+go run ./cmd/seed
+go run ./cmd/seed
+
+# 4) 后端（:5478）
+go build -o bin/papersage ./cmd/papersage && ./bin/papersage &
+
+# 5) 前端（:5173）
+cd ../frontend && pnpm dev --host 127.0.0.1 --port 5173
 ```
 
-登录账号 `e2euser`（口令由 CI 的 `E2E_PASS` 注入）。
+登录账号 `e2euser`。**接口或脚本登录时 `password` 要填 `sha256("e2epass1")` 的十六进制**——前端登录页会先做一次 SHA-256，seed 存的是 `HashPassword(sha256("e2epass1"))`：
 
-## 路径一：本科毕业论文
+```bash
+printf 'e2epass1' | sha256sum | cut -d' ' -f1   # e6f354aa9bfb9b24ab9e538f9368661918a01e45b1abfe25e382a74f099a49ac
+```
+
+两个实测坑：
+
+- **别用 `make dev` 起后端**：它内联 `DATABASE_URL=sqlite:///./papersage.db`，与 `.env` 不是同一个库（环境变量优先于 `.env`），seed 写的固定案例在那里不存在（实测：该库登录 `e2euser` 返回 401）。要一键起服务就用本节第 4、5 步，或把 `.env` 的库名与 `make dev` 对齐。
+- `make dev-s3` 与第 1 步等价（同为 `:9000`），二者选一，别同时起两个。
+
+### 本机复现记录（2026-12-05，linux/arm64，go1.24.4，Python 3.13）
+
+| 步骤 | 命令 | 原始结果 |
+|---|---|---|
+| 建栈 | `devs3` + `.env` + `go build ./cmd/papersage` | `BUILD OK`；`GET /health` → `{"status":"healthy","retrievalMode":"keyword"}` |
+| 种子第 1 次 | `go run ./cmd/seed` | 两个固定案例各写入 10 / 7 个 LaTeX 文件与 S3 对象、各采用 3 条规范 |
+| 种子第 2 次 | `go run ./cmd/seed` | 全部 `unchanged, skipping` / `already exists, skipping`（幂等成立） |
+| 固定案例存在 | `GET /api/v1/projects/44444444…`、`…/66666666…` | 均 `code 200`，`scenario` 为 `undergraduate_thesis` / `intro_paper` |
+| 场景档案挂载 | `GET /api/v1/projects/{id}/review/options` | 均 `code 200`；本科 10 文件 / 8 单元 / 8 节计划，小论文 7 / 5 / 5；`warnings: []` |
+| 骨架同源回归 | `go test ./cmd/seed/... ./internal/review/... ./internal/rag/...` | `ok cmd/seed 0.046s`、`ok internal/review 16.559s`、`ok internal/rag 0.986s` |
+| 场景自检规则 | `pnpm exec vitest run src/lib/latex/preflight.test.ts src/lib/latex/compile-error.test.ts --maxWorkers=1` | `Test Files 2 passed`，`Tests 45 passed` |
+
+## 二、演示路径
+
+主路径定为**账号模式下的两个固定案例**（本地 seed 栈）。游客模式见路径三，本轮不作为主路径。
+
+### 路径一：本科毕业论文（桌面 1440×900）
 
 1. 打开「跨章节检查固定案例（本科毕设）」→ 检查页。
 2. **格式与结构自检**（不需要模型）：
@@ -32,7 +97,9 @@ make seed   # 连续执行两次：第二次应全部输出 = ... unchanged / sk
    - 不出现 `paper_contribution_closure`——这是小论文专属维度。
 4. 刷新页面后报告仍在，结论带章节/文件定位与逐字引文。
 
-## 路径二：入门级学术小论文
+证据：准备步 `frontend/tests/e2e/projects/project-lifecycle.spec.ts`；自检规则 `frontend/src/lib/latex/preflight.test.ts`（`scenario structure rules` 组，本轮 45 passed）与 `docs/verification/images/2026-12-scenario/thesis-1440.png`；第 3 步是真实模型结论，本轮未验证（见未完成项 1）。
+
+### 路径二：入门级学术小论文（桌面 1440×900 + 手机 390×844）
 
 1. 打开「跨章节检查固定案例（学术小论文）」→ 检查页。
 2. **格式与结构自检**（不需要模型）：
@@ -46,11 +113,41 @@ make seed   # 连续执行两次：第二次应全部输出 = ... unchanged / sk
    - 不出现 `thesis_engineering_closure`。
 4. 刷新页面后报告仍在。
 
-## 未配置模型时
+证据：同路径一（`paper-1440.png`、`paper-390.png`）；手机端 320–390px 无横向溢出与四阶段 tab 可达见本轮生产走查截图。
 
-- 格式与结构自检照常可用。
-- 内容审阅明确提示「配置模型后可以运行」，不返回任何关键词或规则替身结论。
-- 场景专属维度显示为不可用，不是「通过」。
+### 路径三：游客试用（不作为主路径）
+
+新建项目 → 论文撰写 → 编译成功出 PDF → 检查完善本地自检可用。**但**：不能切换场景、自检不出场景规则、无法跑模型、选中改写无反馈。只在讲「零门槛试用」时点一下，不展示上述四个入口。
+
+证据：`frontend/tests/e2e/guest-local-workspace.spec.ts`。
+
+## 三、失败恢复用例
+
+要求：失败时给出**明确的失败状态**，不允许把失败或降级伪装成正常结果、实时调用或「全部通过」。
+
+| 故障 | 期望的用户可见表现 | 覆盖方式 / 证据 | 本轮状态 |
+|---|---|---|---|
+| 模型不可用（未配置 / 额度耗尽 / 调用失败） | 跨章节检查明确「检查没能跑完」并列出失败单元数；研究顾问给出失败与「重试回答」；不显示未经验证的通过结论 | `server/internal/review/orchestrator.go:435` 汇总「所有检查单元都失败了（N 个）：…」，`orchestrator_test.go:393` 断言；前端 `ReviewPage.tsx:279`；截图 `docs/verification/research-writing/local-2026-11-15/H1-rate-limit.png`、`H1-invalid-key.png` | ✅ 有自动化断言 + 截图；成功路径未验证 |
+| 编译失败 | 错误面板给出章节/行定位与可操作提示；取消或中断编译不留僵尸任务 | `frontend/src/lib/latex/compile-error.test.ts`（本轮 45 passed 含此文件）；`frontend/tests/e2e/writing/compile-error-navigation.spec.ts`、`.../browser-compile-recovery.spec.ts`；截图 `ux-audit-2026-11-08/fixed-compile-error.png`、`ux-21-compile-error.png` | ✅ 有单元测试 + e2e 用例；e2e 本轮未执行。已知缺陷见未完成项 2 |
+| 编译耗时远超文案 | 文案与实测一致，或给出进度与预估剩余时间 | 文案固定写死在 `frontend/src/views/projects/compile-progress.tsx:102` 与 `frontend/src/views/projects/empty-preview.tsx:11`（「1–3 分钟 / 几秒」，并被 `__tests__/compile-progress.test.tsx:87` 锁定）；实测冷编译 14–15 分钟、二次编译约 9 分钟 | ❌ 不满足，见未完成项 2 |
+| 索引失败（资料入库 / 嵌入失败） | 明确失败状态，不把空检索结果说成「没有资料」 | `server/internal/rag/register.go:9` 明确「索引失败只记日志不阻断入库」；`docs/verification/research-writing/no-arbitrary-limits-audit.md` 第 22、46 行把它列为未解决；未配置嵌入模型时 `/health` 的 `retrievalMode` 为 `keyword`（本机实测），工具描述已如实标注为词袋降级 | ❌ 不满足「明确失败状态」，见未完成项 4 |
+| 未配置模型 | 自检照常可用；内容审阅提示「配置模型后可以运行」；场景专属维度显示为不可用，不是「通过」 | 同第一行代码路径 | ✅ |
+
+## 四、未完成项与原因
+
+冻结决定：**中期答辩主路径 = 账号模式 + 本地 seed 栈**。以下未完成项不写进可演示范围，也不从脚本里删掉。
+
+1. **真实模型成功路径本轮零验证**（跨章节检查结论、研究顾问对话）。原因：生产模型额度耗尽（18/18 检查单元失败）、本地未配置模型。影响：不补齐则「AI 检查 + 研究顾问」两段答辩当天讲不了。答辩前必须用演示账号各跑一次并留截图/日志。
+2. **编译耗时文案与实测不符**：文案称冷编译 1–3 分钟、后续几秒，实测冷编译 14–15 分钟、二次编译约 9 分钟；错误面板还存在「第 27 行」与「未给出可定位文件与行号」自相矛盾、以及暴露内部错误编号。影响：现场超时风险。缓解：答辩机提前做一次冷编译预热并保持项目打开。
+3. **生产站没有固定案例**：`cmd/seed` 只被 `.github/workflows/e2e.yml`、`nightly.yml` 调用，部署流水线不含 seed，生产站点 `/project/44444444…` 报「项目不存在或无权访问」。冻结决定：固定案例路径只在本地 seed 栈演示；若要在生产演示，需单独解决 seed 上线，不在本 issue 内改部署。
+4. **索引失败没有用户可见状态**：失败只写日志，没有逐文档状态或重试入口；未配置嵌入模型时整体降级为 `keyword` 检索。影响：「资料入库 / 检索」这一段只能讲结构，不能声称语义检索已验证。
+5. **评价集的真实执行未实现**：执行入口、预算批准、授权账号、模型与采样锁定、输出脱敏与存档均未实现（`server/scripts/research_writing_eval/README.md`）。本轮入库的只有离线结构校验记录，见 `server/scripts/research_writing_eval/FREEZE.md`。
+6. **游客模式四个入口不可用**：切换场景空下拉、自检静默跳过场景规则、选中改写无反馈、新建项目只有单文件骨架。已按分诊进 HELE-4，修好前不纳入演示主路径。
+
+## 五、冻结的固定评价用例
+
+`server/scripts/research_writing_eval/` 的 30 项固定提示评价任务、两种固定 prompt、素材与评分配置随本脚本一同冻结，冻结日期 2026-12-05，记录与原始校验输出见 `server/scripts/research_writing_eval/FREEZE.md`。
+该目录只有离线结构校验，不产生任何模型质量分数；不得把 validator 通过说成系统或模型效果已验证。
 
 ## 截图
 
