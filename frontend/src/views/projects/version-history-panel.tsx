@@ -24,9 +24,9 @@ import {
 import { cn } from '@/lib/utils'
 import { isFrontendApiError } from '@/services/errors'
 import type { FileChange, FileChangeStatus, VersionSummary, VersionReason } from '@/services/version-api'
-import { versionConflictReason } from '@/services/version-api'
+import { versionConflictReason, versionRestoreReason } from '@/services/version-api'
 import {
-  useCreateVersion, useDeleteVersion, useVersionDiff, useVersionFiles, useVersionList,
+  useCreateVersion, useDeleteVersion, useRestoreVersion, useVersionDiff, useVersionFiles, useVersionList,
 } from '@/hooks/use-version-history'
 import { useIsMobile, useIsWide } from '@/hooks/use-compact-layout'
 import { VersionDiffView } from './version-diff-view'
@@ -37,6 +37,8 @@ export interface VersionHistoryPanelProps {
   onOpenChange: (open: boolean) => void
   /** 打开面板前的保存失败时，顶部提示条如实说明。 */
   saveFailed?: boolean
+  /** 恢复成功后通知页面刷新编辑器（内容与文件列表已由 hook 失效）。 */
+  onRestored?: (payload: { mode: 'all' | 'file'; filePath?: string }) => void
 }
 
 type MobileLevel = 'versions' | 'files' | 'diff'
@@ -104,6 +106,7 @@ export function VersionHistoryPanel({
   open,
   onOpenChange,
   saveFailed = false,
+  onRestored,
 }: VersionHistoryPanelProps) {
   const { t } = useTranslation()
   const isMobile = useIsMobile()
@@ -117,6 +120,10 @@ export function VersionHistoryPanel({
   const [newVersionOpen, setNewVersionOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<VersionSummary | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [restoreTarget, setRestoreTarget] = useState<VersionSummary | null>(null)
+  // null 表示整项目恢复；非 null 表示只恢复这个文件。
+  const [restoreFilePath, setRestoreFilePath] = useState<string | null>(null)
+  const [restoreError, setRestoreError] = useState<string | null>(null)
 
   const listQuery = useVersionList(projectId, open)
   const versions = useMemo(
@@ -165,6 +172,15 @@ export function VersionHistoryPanel({
 
   const createMutation = useCreateVersion(projectId)
   const deleteMutation = useDeleteVersion(projectId)
+  const restoreMutation = useRestoreVersion(projectId)
+
+  // 恢复弹窗的计数必须始终以「当前内容」为基准，与面板里选中的对比对象无关。
+  const restoreFilesQuery = useVersionFiles(
+    projectId,
+    restoreTarget?.id ?? null,
+    'current',
+    open && restoreTarget !== null && restoreFilePath === null,
+  )
 
   const versionLabel = useCallback((version: VersionSummary) => {
     if (version.kind === 'manual') return version.name ?? t('versions.manualSave')
@@ -183,6 +199,83 @@ export function VersionHistoryPanel({
   }, [files])
 
   const grouped = useMemo(() => groupChangedFiles(files ?? []), [files])
+
+  // 「版本 → 当前」方向：modified 会被改写，added 是当前多出来的（整项目恢复会删掉），
+  // removed 是版本里有、现在缺失的（整项目恢复会找回）。
+  const restoreCounts = useMemo(() => {
+    const result = { added: 0, modified: 0, removed: 0 }
+    for (const file of restoreFilesQuery.data?.files ?? []) {
+      if (file.status === 'added') result.added += 1
+      else if (file.status === 'modified') result.modified += 1
+      else if (file.status === 'removed') result.removed += 1
+    }
+    return result
+  }, [restoreFilesQuery.data])
+
+  const restoreDescription = t('versions.restoreDescription', restoreCounts)
+  const nothingToRestore = restoreCounts.added + restoreCounts.modified + restoreCounts.removed === 0
+
+  const openRestoreAll = (version: VersionSummary) => {
+    setRestoreError(null)
+    setRestoreFilePath(null)
+    setRestoreTarget(version)
+  }
+
+  const openRestoreFile = (version: VersionSummary, path: string) => {
+    setRestoreError(null)
+    setRestoreFilePath(path)
+    setRestoreTarget(version)
+  }
+
+  const closeRestore = () => {
+    setRestoreTarget(null)
+    setRestoreFilePath(null)
+    setRestoreError(null)
+  }
+
+  const restoreFailureText = (error: unknown) => {
+    const reason = versionRestoreReason(error)
+    if (reason === 'path_conflict') return t('versions.restorePathConflict')
+    if (reason === 'content_unavailable') return t('versions.restoreContentUnavailable')
+    if (reason === 'file_not_in_version') return t('versions.restoreFileMissing')
+    if (reason === 'revision_conflict' || reason === 'revision_required') {
+      return t('versions.restoreReloadFirst')
+    }
+    return t('versions.restoreFailed')
+  }
+
+  const submitRestore = async () => {
+    if (!restoreTarget) return
+    const mode = restoreFilePath ? 'file' : 'all'
+    try {
+      const result = await restoreMutation.mutateAsync({
+        versionId: restoreTarget.id,
+        input: mode === 'file'
+          ? { mode, file_path: restoreFilePath ?? undefined }
+          : { mode },
+      })
+      if (result.already_current) {
+        toast.info(t('versions.restoreAlreadyCurrent'))
+      } else {
+        toast.success(restoreFilePath
+          ? t('versions.restoreFileDone', { path: restoreFilePath })
+          : t('versions.restoreDone'))
+        onRestored?.(mode === 'file'
+          ? { mode, filePath: restoreFilePath ?? undefined }
+          : { mode })
+      }
+      closeRestore()
+    } catch (error) {
+      if (isFrontendApiError(error) && (error.status === 404 || error.code === 404)) {
+        toast.error(t('versions.gone'))
+        closeRestore()
+        void listQuery.refetch()
+        return
+      }
+      setRestoreError(restoreFailureText(error))
+      throw error
+    }
+  }
 
   const selectVersion = (versionId: string) => {
     setRequestedVersionId(versionId)
@@ -243,32 +336,30 @@ export function VersionHistoryPanel({
                   {summary}
                 </span>
               </button>
-              {version.kind === 'manual' && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="mt-1 mr-1 shrink-0"
-                      aria-label={t('versions.delete')}
-                    >
-                      <MoreHorizontal size={14} />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onSelect={() => {
-                        setDeleteError(null)
-                        setDeleteTarget(version)
-                      }}
-                    >
-                      <Trash2 size={13} />
-                      {t('versions.delete')}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="mt-1 mr-1 shrink-0"
+                    aria-label={t('versions.delete')}
+                  >
+                    <MoreHorizontal size={14} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    onSelect={() => {
+                      setDeleteError(null)
+                      setDeleteTarget(version)
+                    }}
+                  >
+                    <Trash2 size={13} />
+                    {t('versions.delete')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </li>
         )
@@ -372,6 +463,9 @@ export function VersionHistoryPanel({
         isLoading={diffQuery.isPending}
         isError={diffQuery.isError}
         onRetry={() => void diffQuery.refetch()}
+        onRestoreFile={selectedVersion
+          ? () => openRestoreFile(selectedVersion, selectedFile.file_path)
+          : undefined}
       />
     )
   }
@@ -402,6 +496,16 @@ export function VersionHistoryPanel({
         <span className="text-caption text-muted-foreground">
           {t('versions.overview', counts)}
         </span>
+      )}
+      {selectedVersion && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto h-8 shrink-0"
+          onClick={() => openRestoreAll(selectedVersion)}
+        >
+          {t('versions.restore')}
+        </Button>
       )}
     </div>
   )
@@ -597,6 +701,27 @@ export function VersionHistoryPanel({
           if (reason === 'manual_limit') return t('versions.manualLimit')
           return error instanceof Error ? error.message : null
         }}
+      />
+
+      <ConfirmDialog
+        open={restoreTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) closeRestore()
+        }}
+        title={restoreFilePath
+          ? t('versions.restoreFileTitle')
+          : t('versions.restoreTitle')}
+        description={restoreFilePath
+          ? t('versions.restoreFileDescription', { path: restoreFilePath })
+          : nothingToRestore
+            ? t('versions.restoreAlreadyCurrent')
+            : restoreDescription}
+        confirmText={t('versions.restoreConfirm')}
+        cancelText={t('common.cancel')}
+        isPending={restoreMutation.isPending}
+        confirmDisabled={restoreFilePath === null && (restoreFilesQuery.isPending || nothingToRestore)}
+        errorMessage={restoreError}
+        onConfirm={submitRestore}
       />
 
       <ConfirmDialog

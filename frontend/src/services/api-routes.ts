@@ -102,6 +102,8 @@ export const VERSIONS = {
   auto: (projectId: string) => `${V1}/projects/${projectId}/version-snapshots/auto`,
   remove: (projectId: string, versionId: string) =>
     `${V1}/projects/${projectId}/version-snapshots/${versionId}`,
+  restore: (projectId: string, versionId: string) =>
+    `${V1}/projects/${projectId}/version-snapshots/${versionId}/restore`,
   files: (projectId: string, versionId: string) =>
     `${V1}/projects/${projectId}/version-snapshots/${versionId}/files`,
   diff: (projectId: string, versionId: string) =>

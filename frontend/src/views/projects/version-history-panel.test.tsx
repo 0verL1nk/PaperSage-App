@@ -7,6 +7,7 @@ import type { FileChange, VersionDiffResponse, VersionSummary } from '@/services
 import {
   useCreateVersion,
   useDeleteVersion,
+  useRestoreVersion,
   useVersionDiff,
   useVersionFiles,
   useVersionList,
@@ -23,7 +24,7 @@ vi.mock('@/app/theme-context', () => ({
   useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
 }))
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 
 vi.mock('@/hooks/use-version-history', () => ({
   useVersionList: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock('@/hooks/use-version-history', () => ({
   useVersionDiff: vi.fn(),
   useCreateVersion: vi.fn(),
   useDeleteVersion: vi.fn(),
+  useRestoreVersion: vi.fn(),
 }))
 
 import { toast } from 'sonner'
@@ -109,6 +111,7 @@ function mockDiff(diff: VersionDiffResponse | undefined) {
 
 let createMutate: ReturnType<typeof vi.fn>
 let deleteMutate: ReturnType<typeof vi.fn>
+let restoreMutate: ReturnType<typeof vi.fn>
 
 beforeAll(async () => {
   await i18n.changeLanguage('zh-CN')
@@ -119,6 +122,7 @@ beforeEach(() => {
   window.innerWidth = 1440
   createMutate = vi.fn()
   deleteMutate = vi.fn()
+  restoreMutate = vi.fn()
   vi.mocked(useCreateVersion).mockReturnValue({
     mutateAsync: createMutate,
     isPending: false,
@@ -127,18 +131,23 @@ beforeEach(() => {
     mutateAsync: deleteMutate,
     isPending: false,
   } as never)
+  vi.mocked(useRestoreVersion).mockReturnValue({
+    mutateAsync: restoreMutate,
+    isPending: false,
+  } as never)
   mockList([])
   mockFiles([])
   mockDiff(undefined)
 })
 
-function renderPanel(saveFailed = false) {
+function renderPanel(saveFailed = false, onRestored?: (payload: { mode: 'all' | 'file'; filePath?: string }) => void) {
   return render(
     <VersionHistoryPanel
       projectId="p1"
       open
       saveFailed={saveFailed}
       onOpenChange={() => {}}
+      onRestored={onRestored}
     />,
   )
 }
@@ -282,7 +291,7 @@ describe('VersionHistoryPanel', () => {
     expect(nameInput).toHaveValue('初稿完成')
   })
 
-  it('offers delete only for manual versions and asks for confirmation', async () => {
+  it('offers delete for manual and auto versions and asks for confirmation', async () => {
     mockList([
       makeVersion({
         id: 'v-manual',
@@ -304,7 +313,7 @@ describe('VersionHistoryPanel', () => {
     renderPanel()
 
     const triggers = screen.getAllByRole('button', { name: '删除这个版本' })
-    expect(triggers).toHaveLength(1)
+    expect(triggers).toHaveLength(2)
 
     await user.click(triggers[0])
     await user.click(await screen.findByRole('menuitem', { name: '删除这个版本' }))
@@ -315,6 +324,124 @@ describe('VersionHistoryPanel', () => {
 
     expect(deleteMutate).toHaveBeenCalledWith('v-manual')
     expect(toast.success).toHaveBeenCalledWith('已删除版本')
+  })
+
+  it('restores a whole version after showing the counts against current', async () => {
+    mockList([
+      makeVersion({ id: 'v-restore', kind: 'manual', name: '初稿完成', changed_file_count: 3 }),
+    ])
+    mockFiles([
+      makeFile({ file_path: 'main.tex', status: 'modified' }),
+      makeFile({ file_path: 'extra.tex', status: 'added' }),
+      makeFile({ file_path: 'gone.tex', status: 'removed' }),
+      makeFile({ file_path: 'refs.bib', status: 'unchanged' }),
+    ])
+    mockDiff(makeDiff({ file_path: 'main.tex' }))
+    restoreMutate.mockResolvedValue({
+      already_current: false,
+      restored: 1,
+      moved: 0,
+      revived: 1,
+      deleted: 1,
+      pre_restore_snapshot_id: 'pre-1',
+    })
+    const onRestored = vi.fn()
+    const user = userEvent.setup()
+    renderPanel(false, onRestored)
+
+    await user.click(await screen.findByRole('button', { name: '恢复到这个版本' }))
+
+    const confirm = await screen.findByRole('dialog', { name: '恢复到这个版本？' })
+    expect(within(confirm).getByText(
+      '将改写 1 个、删除 1 个、找回 1 个文件。恢复前会自动保存当前状态为保护版本。',
+    )).toBeInTheDocument()
+    await user.click(within(confirm).getByRole('button', { name: '确认恢复' }))
+
+    expect(restoreMutate).toHaveBeenCalledWith({ versionId: 'v-restore', input: { mode: 'all' } })
+    expect(toast.success).toHaveBeenCalledWith('已恢复到这个版本')
+    expect(onRestored).toHaveBeenCalledWith({ mode: 'all' })
+  })
+
+  it('says nothing changed when the version already matches current', async () => {
+    mockList([
+      makeVersion({ id: 'v-restore', kind: 'manual', name: '初稿完成', changed_file_count: 0 }),
+    ])
+    restoreMutate.mockResolvedValue({
+      already_current: true,
+      restored: 0,
+      moved: 0,
+      revived: 0,
+      deleted: 0,
+      pre_restore_snapshot_id: null,
+    })
+    const onRestored = vi.fn()
+    const user = userEvent.setup()
+    renderPanel(false, onRestored)
+
+    await user.click(await screen.findByRole('button', { name: '恢复到这个版本' }))
+
+    const confirm = await screen.findByRole('dialog', { name: '恢复到这个版本？' })
+    expect(within(confirm).getByText('当前内容已经和这个版本一致，无需恢复。')).toBeInTheDocument()
+    expect(within(confirm).getByRole('button', { name: '确认恢复' })).toBeDisabled()
+    expect(restoreMutate).not.toHaveBeenCalled()
+    expect(onRestored).not.toHaveBeenCalled()
+  })
+
+  it('keeps the restore dialog open and explains a path conflict', async () => {
+    mockList([
+      makeVersion({ id: 'v-restore', kind: 'manual', name: '初稿完成', changed_file_count: 1 }),
+    ])
+    mockFiles([makeFile({ file_path: 'main.tex', status: 'modified' })])
+    mockDiff(makeDiff({ file_path: 'main.tex' }))
+    restoreMutate.mockRejectedValue(new FrontendApiError('请求失败', {
+      kind: 'backend',
+      status: 409,
+      details: { code: 409, data: { reason: 'path_conflict' }, info: 'conflict' },
+    }))
+    const user = userEvent.setup()
+    renderPanel()
+
+    await user.click(await screen.findByRole('button', { name: '恢复到这个版本' }))
+    const confirm = await screen.findByRole('dialog', { name: '恢复到这个版本？' })
+    await user.click(within(confirm).getByRole('button', { name: '确认恢复' }))
+
+    expect(await within(confirm).findByRole('alert'))
+      .toHaveTextContent('原来的位置已经有别的文件，请改用整项目恢复')
+    expect(screen.getByRole('dialog', { name: '恢复到这个版本？' })).toBeInTheDocument()
+  })
+
+  it('restores a single file from the diff pane', async () => {
+    mockList([
+      makeVersion({ id: 'v-file', kind: 'manual', name: '初稿完成', changed_file_count: 1 }),
+    ])
+    mockFiles([makeFile({ file_path: 'chapters/intro.tex', status: 'modified' })])
+    mockDiff(makeDiff({ file_path: 'chapters/intro.tex' }))
+    restoreMutate.mockResolvedValue({
+      already_current: false,
+      restored: 1,
+      moved: 0,
+      revived: 0,
+      deleted: 0,
+      pre_restore_snapshot_id: 'pre-2',
+    })
+    const onRestored = vi.fn()
+    const user = userEvent.setup()
+    renderPanel(false, onRestored)
+
+    await user.click(await screen.findByRole('button', { name: '恢复这个文件' }))
+
+    const confirm = await screen.findByRole('dialog', { name: '恢复这个文件？' })
+    expect(within(confirm).getByText(
+      '将把「chapters/intro.tex」恢复为这个版本的内容；恢复前会自动保存当前状态为保护版本。',
+    )).toBeInTheDocument()
+    await user.click(within(confirm).getByRole('button', { name: '确认恢复' }))
+
+    expect(restoreMutate).toHaveBeenCalledWith({
+      versionId: 'v-file',
+      input: { mode: 'file', file_path: 'chapters/intro.tex' },
+    })
+    expect(toast.success).toHaveBeenCalledWith('已恢复「chapters/intro.tex」')
+    expect(onRestored).toHaveBeenCalledWith({ mode: 'file', filePath: 'chapters/intro.tex' })
   })
 
   it('explains binary files and offers both downloads', async () => {

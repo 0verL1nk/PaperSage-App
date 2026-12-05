@@ -64,7 +64,9 @@ describe('editor save and folder sync before update', () => {
       const preparation = prepareForUpdate().then(finished)
       await waitFor(() => expect(mocks.call).toHaveBeenCalledWith(expect.stringContaining('.Info'), 'project-1'))
       await act(async () => { await Promise.resolve(); await Promise.resolve() })
-      expect(mocks.save).toHaveBeenCalledWith('project-1', 'main.tex', 'edited content', { skipGlobalLoading: true })
+      expect(mocks.save).toHaveBeenCalledWith(
+        'project-1', 'main.tex', 'edited content', { skipGlobalLoading: true }, undefined,
+      )
       expect(finished).not.toHaveBeenCalled()
 
       info.resolve({ bound: true, paused: false, files: 1 })

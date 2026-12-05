@@ -64,7 +64,30 @@ export interface VersionDiffResponse {
   new_download_url: string | null
 }
 
-export type VersionConflictReason = 'name_duplicate' | 'manual_limit' | 'auto_undeletable'
+export type VersionConflictReason = 'name_duplicate' | 'manual_limit'
+
+/** 恢复失败的 reason：决定用户下一步该做什么。 */
+export type VersionRestoreReason =
+  | 'path_conflict'
+  | 'content_unavailable'
+  | 'file_not_in_version'
+  | 'restore_mode_invalid'
+  | 'revision_conflict'
+  | 'revision_required'
+
+export interface RestoreVersionInput {
+  mode: 'all' | 'file'
+  file_path?: string
+}
+
+export interface RestoreVersionResult {
+  already_current: boolean
+  restored: number
+  moved: number
+  revived: number
+  deleted: number
+  pre_restore_snapshot_id: string | null
+}
 
 export interface CreateVersionInput {
   name: string
@@ -82,14 +105,24 @@ function requireCloudVersions() {
   if (useSessionStore.getState().isGuest) throw new GuestCapabilityError('版本历史')
 }
 
-/** 409 的 reason 决定用户下一步：换名字 / 删旧版本 / 自动版本不可删。 */
+/** 409 的 reason 决定用户下一步：换名字 / 删旧版本。 */
 export function versionConflictReason(error: unknown): VersionConflictReason | null {
   if (!(error instanceof FrontendApiError)) return null
   const details = error.details as { data?: { reason?: unknown } } | null | undefined
   const reason = details?.data?.reason
-  return reason === 'name_duplicate' || reason === 'manual_limit' || reason === 'auto_undeletable'
-    ? reason
-    : null
+  return reason === 'name_duplicate' || reason === 'manual_limit' ? reason : null
+}
+
+const RESTORE_REASONS: readonly VersionRestoreReason[] = [
+  'path_conflict', 'content_unavailable', 'file_not_in_version',
+  'restore_mode_invalid', 'revision_conflict', 'revision_required',
+]
+
+export function versionRestoreReason(error: unknown): VersionRestoreReason | null {
+  if (!(error instanceof FrontendApiError)) return null
+  const details = error.details as { data?: { reason?: unknown } } | null | undefined
+  const reason = details?.data?.reason
+  return RESTORE_REASONS.find((candidate) => candidate === reason) ?? null
 }
 
 function againstQuery(against: VersionAgainst) {
@@ -123,6 +156,18 @@ export function createAutoVersion(projectId: string, reason: AutoVersionReason) 
 export function deleteVersion(projectId: string, versionId: string) {
   requireCloudVersions()
   return deleteFetch<{ deleted: true }>(VERSIONS.remove(projectId, versionId))
+}
+
+export function restoreVersion(
+  projectId: string,
+  versionId: string,
+  input: RestoreVersionInput,
+) {
+  requireCloudVersions()
+  return postJson<RestoreVersionResult, RestoreVersionInput>(
+    VERSIONS.restore(projectId, versionId),
+    input,
+  )
 }
 
 export function getVersionFiles(

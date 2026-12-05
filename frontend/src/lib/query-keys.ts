@@ -9,4 +9,6 @@ export const latexKeys = {
   files: (projectId: string) => ['latex-files', projectId] as const,
   content: (projectId: string, filePath: string) =>
     ['latex-file-content', projectId, filePath] as const,
+  /** 前缀键：整项目恢复等会同时改多个文件时，一次失效全部内容查询。 */
+  contents: (projectId: string) => ['latex-file-content', projectId] as const,
 }

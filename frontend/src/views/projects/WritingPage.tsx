@@ -686,6 +686,7 @@ export function WritingPage() {
     window.addEventListener(PREPARE_UPDATE_EVENT, prepare)
     return () => window.removeEventListener(PREPARE_UPDATE_EVENT, prepare)
   }, [saveBeforeUpdate])
+
   useFolderSyncStatus(projectId)
   const createMutation = useCreateLatexFile(projectId)
   const deleteMutation = useDeleteLatexFile(projectId)
@@ -858,6 +859,30 @@ export function WritingPage() {
     setEditorContent(autoSave.getContent())
     if (isMobile) setMobileView('editor')
   }, [autoSave, isMobile])
+
+  // 恢复版本后以服务端内容为准：先丢弃本地草稿，避免自动保存把恢复前的内容
+  // 写回去；再刷新文件列表，当前文件被删时切到 main.tex 或第一个文件。
+  const handleRestored = useCallback(async (payload: { mode: 'all' | 'file'; filePath?: string }) => {
+    autoSave.discardLocalEdits()
+    const { data: nextFiles } = await refetchFiles()
+    const list = nextFiles ?? files
+    let target = activeFilePathRef.current
+    if (!target || !list.some((file) => file.file_path === target)) {
+      const fallback = list.find((file) => file.file_path === 'main.tex')?.file_path ?? list[0]?.file_path
+      if (!fallback) return
+      target = fallback
+      handleSelectFile(fallback)
+      toast.info(`当前文件已不在项目中，已切换到 ${fallback}`)
+    }
+    if (payload.mode === 'file' && payload.filePath !== target) return
+    try {
+      const fresh = await fetchLatexFileContent(projectId, target)
+      autoSave.applyServerContent(fresh.content, true)
+      setEditorContent(fresh.content)
+    } catch {
+      toast.error('恢复完成，但编辑器内容暂时没刷新，请重新打开这个文件。')
+    }
+  }, [autoSave, files, handleSelectFile, projectId, refetchFiles])
 
   /** 跳到项目内某个文件的某一行；文件不在本项目时返回 false。 */
   const navigateToLine = useCallback((filePath: string, line: number): boolean => {
@@ -2408,6 +2433,7 @@ export function WritingPage() {
           projectId={projectId}
           open={isVersionHistoryOpen}
           saveFailed={versionSaveFailed}
+          onRestored={(payload) => void handleRestored(payload)}
           onOpenChange={(next) => {
             setIsVersionHistoryOpen(next)
             // 关闭后把焦点还给编辑器；面板本身不持有编辑器实例。

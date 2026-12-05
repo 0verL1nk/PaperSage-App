@@ -16,7 +16,9 @@ import {
   getVersionDiff,
   getVersionFiles,
   listVersions,
+  restoreVersion,
   versionConflictReason,
+  versionRestoreReason,
   type VersionSummary,
 } from './version-api'
 import { FrontendApiError } from './errors'
@@ -142,7 +144,9 @@ describe('version-api', () => {
     // 游客检查发生在发请求之前，与 latex-api 一样同步抛出能力限制。
     expect(() => listVersions('p1')).toThrow(GuestCapabilityError)
     expect(() => createVersion('p1', { name: '初稿' })).toThrow(GuestCapabilityError)
+    expect(() => createAutoVersion('p1', 'sync_import')).toThrow(GuestCapabilityError)
     expect(() => deleteVersion('p1', 'v1')).toThrow(GuestCapabilityError)
+    expect(() => restoreVersion('p1', 'v1', { mode: 'all' })).toThrow(GuestCapabilityError)
     expect(() => getVersionFiles('p1', 'v1', 'current')).toThrow(GuestCapabilityError)
     expect(() => getVersionDiff('p1', 'v1', 'main.tex', 'current')).toThrow(GuestCapabilityError)
     expect(() => downloadVersionFile('p1', 'v1', 'main.tex')).toThrow(GuestCapabilityError)
@@ -151,6 +155,51 @@ describe('version-api', () => {
     expect(mockedPostJson).not.toHaveBeenCalled()
     expect(mockedDeleteFetch).not.toHaveBeenCalled()
     expect(mockedDownloadBlob).not.toHaveBeenCalled()
+  })
+
+  it('restores a whole version with the frozen body', async () => {
+    const result = {
+      already_current: false,
+      restored: 2,
+      moved: 1,
+      revived: 1,
+      deleted: 1,
+      pre_restore_snapshot_id: 'pre-1',
+    }
+    mockedPostJson.mockResolvedValue(result)
+
+    await expect(restoreVersion('p1', 'v1', { mode: 'all' })).resolves.toEqual(result)
+    expect(mockedPostJson).toHaveBeenCalledWith(
+      '/api/v1/projects/p1/version-snapshots/v1/restore',
+      { mode: 'all' },
+    )
+  })
+
+  it('restores one file and keeps the path in the body', async () => {
+    mockedPostJson.mockResolvedValue({})
+    await restoreVersion('p1', 'v1', { mode: 'file', file_path: 'chapters/第 1 章.tex' })
+    expect(mockedPostJson).toHaveBeenCalledWith(
+      '/api/v1/projects/p1/version-snapshots/v1/restore',
+      { mode: 'file', file_path: 'chapters/第 1 章.tex' },
+    )
+  })
+
+  it('reads the restore reason from the envelope data', () => {
+    const reason = (value: unknown) => versionRestoreReason(new FrontendApiError('请求失败', {
+      kind: 'backend',
+      status: 409,
+      details: { code: 409, data: { reason: value }, info: 'conflict' },
+    }))
+
+    expect(reason('path_conflict')).toBe('path_conflict')
+    expect(reason('content_unavailable')).toBe('content_unavailable')
+    expect(reason('file_not_in_version')).toBe('file_not_in_version')
+    expect(reason('revision_conflict')).toBe('revision_conflict')
+    expect(reason('revision_required')).toBe('revision_required')
+    expect(reason('unknown_reason')).toBeNull()
+    expect(versionRestoreReason(new FrontendApiError('请求失败', { kind: 'backend', status: 500 })))
+      .toBeNull()
+    expect(versionRestoreReason(new Error('boom'))).toBeNull()
   })
 
   it('reads the conflict reason from the envelope data', () => {

@@ -102,11 +102,18 @@ export function fetchLatexFileContent(projectId: string, filePath: string, confi
   return getJson<LatexFileContent>(LATEX.fileContent(projectId, filePath), config)
 }
 
-export function saveLatexFile(projectId: string, filePath: string, content: string, config?: ApiRequestConfig<{ content: string }>): Promise<LatexFileItem> {
+export function saveLatexFile(
+  projectId: string,
+  filePath: string,
+  content: string,
+  config?: ApiRequestConfig<{ content: string }>,
+  /** 保存前看到的 revision；带上它可避免覆盖其他位置的更新。 */
+  expectedRevision?: number,
+): Promise<LatexFileItem> {
   if (useSessionStore.getState().isGuest) return saveGuestLatexFile(projectId, filePath, content)
-  return putJson<LatexFileItem, { content: string }>(
+  return putJson<LatexFileItem, { content: string; expected_revision?: number }>(
     LATEX.fileContent(projectId, filePath),
-    { content },
+    expectedRevision === undefined ? { content } : { content, expected_revision: expectedRevision },
     config,
   )
 }

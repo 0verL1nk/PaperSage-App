@@ -4,6 +4,14 @@ import axios from 'axios'
 export const NETWORK_ERROR_MESSAGE = '网络连接失败，请检查网络后重试。'
 export const UNKNOWN_ERROR_MESSAGE = '发生未知错误，请稍后重试。'
 
+/** 消息本身已是给用户看的中文，展示层不要再套英文模板。 */
+export class UserFacingError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UserFacingError'
+  }
+}
+
 export type ApiErrorKind = 'backend' | 'http' | 'network' | 'unknown'
 
 export type FrontendApiErrorOptions = {

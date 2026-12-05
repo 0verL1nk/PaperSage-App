@@ -16,6 +16,8 @@ interface VersionDiffViewProps {
   isLoading: boolean
   isError: boolean
   onRetry: () => void
+  /** 只把这个文件恢复为版本内容；不传则不显示入口。 */
+  onRestoreFile?: () => void
 }
 
 type MonacoThemeApi = {
@@ -93,6 +95,7 @@ export function VersionDiffView({
   isLoading,
   isError,
   onRetry,
+  onRestoreFile,
 }: VersionDiffViewProps) {
   const { t } = useTranslation()
   const narrow = useNarrowLayout()
@@ -202,27 +205,36 @@ export function VersionDiffView({
   }
 
   return (
-    <div className="h-full min-h-0" data-testid="version-diff-view">
-      <DiffEditor
-        height="100%"
-        language={languageForPath(file.file_path)}
-        original={diff.old_text}
-        modified={diff.new_text}
-        theme={dark ? DIFF_THEME_DARK : DIFF_THEME}
-        options={{
-          readOnly: true,
-          originalEditable: false,
-          minimap: { enabled: false },
-          renderSideBySide: !narrow,
-          automaticLayout: true,
-          scrollBeyondLastLine: false,
-          renderOverviewRuler: false,
-          folding: false,
-          fontSize: 13,
-          lineHeight: 1.6,
-          wordWrap: 'on',
-        }}
-      />
+    <div className="flex h-full min-h-0 flex-col">
+      {onRestoreFile && (
+        <div className="flex flex-none items-center justify-end gap-2 border-b border-border px-3 py-1.5">
+          <Button variant="outline" size="sm" className="h-8" onClick={onRestoreFile}>
+            {t('versions.restoreFileAction')}
+          </Button>
+        </div>
+      )}
+      <div className="min-h-0 flex-1" data-testid="version-diff-view">
+        <DiffEditor
+          height="100%"
+          language={languageForPath(file.file_path)}
+          original={diff.old_text}
+          modified={diff.new_text}
+          theme={dark ? DIFF_THEME_DARK : DIFF_THEME}
+          options={{
+            readOnly: true,
+            originalEditable: false,
+            minimap: { enabled: false },
+            renderSideBySide: !narrow,
+            automaticLayout: true,
+            scrollBeyondLastLine: false,
+            renderOverviewRuler: false,
+            folding: false,
+            fontSize: 13,
+            lineHeight: 1.6,
+            wordWrap: 'on',
+          }}
+        />
+      </div>
     </div>
   )
 }
