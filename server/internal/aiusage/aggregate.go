@@ -347,7 +347,7 @@ func percentileRank(p float64, n int64) int64 {
 
 // trueLiteral 返回当前方言的布尔真值字面量（SQLite/MySQL 用 1，PostgreSQL 用 true）。
 func (s *Service) trueLiteral() string {
-	if s.DB != nil && s.DB.Dialector != nil && s.DB.Dialector.Name() == "postgres" {
+	if s.DB != nil && s.DB.Dialector != nil && s.DB.Name() == "postgres" {
 		return "true"
 	}
 	return "1"

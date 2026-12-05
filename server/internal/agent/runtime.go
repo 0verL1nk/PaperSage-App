@@ -60,8 +60,6 @@ var clientFeatureKinds = map[string]bool{
 	FeatureKindCrossChapterReview: true,
 }
 
-func validFeatureKind(v string) bool { return validFeatureKinds[v] }
-
 func clientSelectableFeatureKind(v string) bool { return clientFeatureKinds[v] }
 
 // normalizeFeatureKind：缺省 chat；非法值由 HTTP 层拒绝，这里只做兜底。
