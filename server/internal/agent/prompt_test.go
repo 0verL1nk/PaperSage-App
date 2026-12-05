@@ -14,6 +14,7 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 type fakeNorms struct {
@@ -27,7 +28,7 @@ func (f fakeNorms) AdoptedForProject(context.Context, store.UUID) ([]norms.Entry
 
 func promptFixture(t *testing.T, provider norms.Provider) (*Service, store.UUID, store.UUID) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/prompt.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "prompt.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

@@ -17,6 +17,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/research"
 	"github.com/0verL1nk/GraduateProject/server/internal/storage"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 const reviewMethodText = `\section{方法}
@@ -77,7 +78,7 @@ type reviewFixture struct {
 
 func newReviewFixture(t *testing.T) reviewFixture {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/review.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "review.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

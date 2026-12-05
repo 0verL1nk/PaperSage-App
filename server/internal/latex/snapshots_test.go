@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/auth"
 	"github.com/0verL1nk/GraduateProject/server/internal/latex"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 )
 
@@ -26,7 +26,7 @@ import (
 
 func versioningDB(t *testing.T) (*gorm.DB, latex.FilesService, *testutil.MemStorage, uuid.UUID, uuid.UUID) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "ver.db")),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "ver.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()

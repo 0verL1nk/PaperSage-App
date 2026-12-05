@@ -26,6 +26,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 	"gorm.io/datatypes"
@@ -97,7 +98,7 @@ type rewriteFixture struct {
 // newRewriteFixture 装配与生产一致的 Run 管线：真 SQLite、真 FilesService、脚本化模型。
 func newRewriteFixture(t *testing.T, rec *rewritePromptRecorder, reply func(call int) string) rewriteFixture {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/rewrite.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "rewrite.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()

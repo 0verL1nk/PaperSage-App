@@ -28,6 +28,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
@@ -64,7 +65,7 @@ func partTypes(parts []map[string]any) []string {
 
 // Run 生命周期契约：创建 → 订阅 → 幂等 → 乐观锁 → 重试 → 取消。
 func TestRunLifecycleContract(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/runs.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "runs.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
@@ -209,7 +210,7 @@ func TestRunLifecycleContract(t *testing.T) {
 // lifecycleAPI uses an isolated SQLite file and a local scripted model only.
 func lifecycleAPI(t *testing.T, modelURL string) (*agent.Service, *gorm.DB, string, func(string, string, string) *httptest.ResponseRecorder) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/lifecycle.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "lifecycle.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()

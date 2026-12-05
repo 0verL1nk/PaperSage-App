@@ -21,10 +21,11 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/config"
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 func TestCompleteConversationHistory(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/history.db"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "history.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -158,7 +159,7 @@ func TestCompleteConversationHistory(t *testing.T) {
 func TestHistoryConcurrentConversationDeletion(t *testing.T) {
 	for _, tc := range []struct{ path, deletion string }{{"api", "soft"}, {"model", "soft"}, {"api", "hard"}, {"model", "hard"}} {
 		t.Run(tc.path+"/"+tc.deletion, func(t *testing.T) {
-			db, err := gorm.Open(sqlite.Open(t.TempDir()+"/deletion.db"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+			db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "deletion.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 			require.NoError(t, err)
 			sqlDB, err := db.DB()
 			require.NoError(t, err)
@@ -233,7 +234,7 @@ func TestHistoryConcurrentConversationDeletion(t *testing.T) {
 }
 
 func TestLoadHistorySkipsEmptyAssistantMessages(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/empty-assistant.db"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "empty-assistant.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)

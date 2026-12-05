@@ -8,13 +8,15 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 // 回归：升级前建好的 SQLite 库上，AutoMigrate 既不回填 deleted_seq，也不重建同名的
 // 唯一索引（只判 HasIndex(name)），于是「删除后重建同名文件」照旧撞唯一键——
 // 也就是本次要修的那个 bug 在老开发库上根本没被修好。sqliteRepair 必须补上这两件事。
 func TestSQLiteRepairFixesLegacyUniqueIndex(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/legacy.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "legacy.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	t.Cleanup(func() {

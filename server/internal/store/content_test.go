@@ -14,12 +14,13 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/migrations"
 )
 
 // Exercise the actual SQLite AutoMigrate path, not just the model tags.
 func TestContentConstraints(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/content.db"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "content.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -82,7 +83,7 @@ func TestContentConstraints(t *testing.T) {
 }
 
 func TestSourceAssetMapping(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/assets.db"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "assets.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -115,7 +116,7 @@ func TestSourceAssetMapping(t *testing.T) {
 
 // Both INSERT and UPDATE must reject an existing source from another project.
 func TestSourceAssetProjectIsolation(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/isolation.db"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "isolation.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)

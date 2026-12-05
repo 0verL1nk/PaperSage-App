@@ -33,6 +33,7 @@ export function ScopePanel({
   running,
   disabledReason,
   onStart,
+  dimensionsAvailable = true,
 }: {
   options: ReviewOptions
   unitIds: string[]
@@ -44,6 +45,8 @@ export function ScopePanel({
   running: boolean
   disabledReason: string
   onStart: () => void
+  /** 没有可用的模型时，逐章语义检查跑不了，勾选框要如实置灰。 */
+  dimensionsAvailable?: boolean
 }) {
   const selectableUnits = options.units.filter((unit) => !unit.empty)
   const chapterDimensions = options.dimensions.filter((dimension) => dimension.scope === 'chapter')
@@ -80,7 +83,7 @@ export function ScopePanel({
         ) : (
           <div className="max-h-60 space-y-0.5 overflow-y-auto pr-1">
             {options.units.map((unit) => (
-              <label key={unit.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1.5 hover:bg-muted/40">
+              <label key={unit.id} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-md px-1 py-1.5 hover:bg-muted/40">
                 <Checkbox
                   id={`review-unit-${unit.id}`}
                   className="mt-0.5"
@@ -105,12 +108,18 @@ export function ScopePanel({
 
       <div>
         <p className="mb-2 text-body-sm font-medium">检查项（{dimensionKeys.length}/{options.dimensions.length}）</p>
+        {dimensionsAvailable ? null : (
+          <p className="mb-2 rounded-md bg-muted/30 px-3 py-2 text-caption text-muted-foreground">
+            这些检查项要读正文，需要模型。先在设置里配置模型，之后就能勾选运行。
+          </p>
+        )}
         <div className="space-y-1">
           {[...chapterDimensions, ...collectionDimensions].map((dimension) => (
-            <label key={dimension.key} className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1.5 hover:bg-muted/40">
+            <label key={dimension.key} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-md px-1 py-1.5 hover:bg-muted/40">
               <Checkbox
                 id={`review-dimension-${dimension.key}`}
                 className="mt-0.5"
+                disabled={!dimensionsAvailable}
                 checked={dimensionKeys.includes(dimension.key)}
                 onCheckedChange={(checked) => toggleDimension(dimension.key, Boolean(checked))}
               />

@@ -13,6 +13,7 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/agent"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 type fakeUnitRunner struct {
@@ -32,7 +33,7 @@ func (f *fakeUnitRunner) CancelRun(store.UUID) bool { return true }
 
 func newReviewDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/retry.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "retry.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()

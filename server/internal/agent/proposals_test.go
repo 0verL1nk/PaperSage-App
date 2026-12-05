@@ -24,6 +24,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
@@ -31,7 +32,7 @@ import (
 // 建议应用是一条安全敏感路径：必须由服务端重新校验基准版本，
 // 过期建议不得用旧基准覆盖新内容，且不得重复应用。
 func TestProposalApplyReject(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/prop.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "prop.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
@@ -143,7 +144,7 @@ func TestProposalApplyReject(t *testing.T) {
 
 // P0 要求：助手不得直接改稿——工具集里不能有整文件覆盖的写盘工具。
 func TestProjectToolsHasNoWriteTool(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/tools.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "tools.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	t.Cleanup(func() {

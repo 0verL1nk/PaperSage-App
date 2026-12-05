@@ -13,12 +13,13 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/bootstrap"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 func TestShutdownKeepsDatabaseOpenUntilAgentDrain(t *testing.T) {
 	for _, drainErr := range []error{nil, errors.New("terminal persistence failed")} {
 		t.Run("drain", func(t *testing.T) {
-			db, err := gorm.Open(sqlite.Open(t.TempDir()+"/shutdown.db"), &gorm.Config{})
+			db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "shutdown.db")), &gorm.Config{})
 			require.NoError(t, err)
 			sqlDB, err := db.DB()
 			require.NoError(t, err)
@@ -46,7 +47,7 @@ func TestShutdownKeepsDatabaseOpenUntilAgentDrain(t *testing.T) {
 }
 
 func TestShutdownForcesHTTPClosedOnDeadline(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/shutdown.db"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "shutdown.db")), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)

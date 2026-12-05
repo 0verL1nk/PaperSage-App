@@ -14,11 +14,12 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 func TestPersistRunEvidenceIsVersionedAndIdempotent(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/evidence.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "evidence.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
@@ -73,7 +74,7 @@ func TestPersistRunEvidenceIsVersionedAndIdempotent(t *testing.T) {
 
 // wiki_write 的来源回溯：把本 Run 的证据写成 wiki 来源行，重复写不产生重复。
 func TestPersistWikiSourcesIsIdempotent(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/wiki-sources.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "wiki-sources.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

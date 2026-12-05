@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
@@ -60,7 +61,7 @@ func TestCloseRacesAdmissionAndOtherClosers(t *testing.T) {
 }
 
 func TestTerminalTransactionIsIdempotentAndKeepsApproval(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/terminal.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "terminal.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()

@@ -16,10 +16,11 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/config"
 	"github.com/0verL1nk/GraduateProject/server/internal/settings"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 func TestResolveModelDoesNotFallbackOnSystemSettingsReadError(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/missing-system.db"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "missing-system.db")), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -32,7 +33,7 @@ func TestResolveModelDoesNotFallbackOnSystemSettingsReadError(t *testing.T) {
 }
 
 func TestResolveModelDoesNotFallbackOnDatabaseError(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/missing.db"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "missing.db")), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -44,7 +45,7 @@ func TestResolveModelDoesNotFallbackOnDatabaseError(t *testing.T) {
 }
 
 func TestModelSelectionThroughSettingsService(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/persist.db"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "persist.db")), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -65,7 +66,7 @@ func TestModelSelectionThroughSettingsService(t *testing.T) {
 }
 
 func TestResolveSelectedUserModel(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/models.db"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "models.db")), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)

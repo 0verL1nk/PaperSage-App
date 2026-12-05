@@ -28,6 +28,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/latex"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
@@ -35,7 +36,7 @@ import (
 const suggestionParagraph = "人工智能正在改变科研写作方式，但通用写作助手常常给出缺少依据的空泛建议。"
 
 func TestSuggestionRunGatesAndUndo(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/suggestion.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "suggestion.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()

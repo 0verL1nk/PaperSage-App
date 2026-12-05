@@ -26,6 +26,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
@@ -42,7 +43,7 @@ import (
 //	#4 子 agent → 终答（返回给主 agent 作为工具结果）
 //	#5 主 agent → 终答（带出处）
 func TestAgenticSearchSubagent(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/agentic.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "agentic.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
