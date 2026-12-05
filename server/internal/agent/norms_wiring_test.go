@@ -11,13 +11,14 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 // 回归：Agent 工具写检查报告时必须带同一权威规范 Provider。
 // 生产事故是 tools.go 直接 research.NewService(db)，Provider 为 nil，
 // create_research_artifact 在「学术规范库未接入」上自我拒绝，报告永远存不下来。
 func TestNewResearchServiceCarriesNormsProvider(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/wiring.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "wiring.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

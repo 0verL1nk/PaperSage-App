@@ -13,10 +13,11 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 func TestBuildTranscriptKeepsToolIdentityAndProposal(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/transcript.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "transcript.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
@@ -80,7 +81,7 @@ func TestBuildTranscriptKeepsToolIdentityAndProposal(t *testing.T) {
 }
 
 func TestBuildTranscriptMarksFailedToolOutput(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/transcript-failed.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "transcript-failed.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

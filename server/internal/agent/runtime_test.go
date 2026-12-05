@@ -21,11 +21,12 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/config"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 func eventFixture(t *testing.T) (*Service, runContext) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/events.db?_busy_timeout=5000&_journal_mode=WAL"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "events.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()

@@ -15,10 +15,11 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 func TestReconcileOrphanRunsFailsRunsFromPreviousProcess(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/reconcile.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "reconcile.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
@@ -78,7 +79,7 @@ func TestReconcileOrphanRunsFailsRunsFromPreviousProcess(t *testing.T) {
 }
 
 func TestReconcilePreservesRootTranscriptWithoutExposingChild(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/reconcile-partial.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "reconcile-partial.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
@@ -161,7 +162,7 @@ func TestSettleReconciledActivitiesUsesChildTerminalStatus(t *testing.T) {
 }
 
 func TestReconcilePreservesLongUTF8AnswerWithinTextLimit(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/reconcile-long.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "reconcile-long.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

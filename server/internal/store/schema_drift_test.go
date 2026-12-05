@@ -18,6 +18,7 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 // 漂移检查：逐表比对 Go 模型与 schema/tables/*.sql（SQL-first 真相源）的列集合。
@@ -108,7 +109,7 @@ func TestSchemaDrift(t *testing.T) {
 func TestAllModelsCoversRagTables(t *testing.T) {
 	_ = rag.WikiPage{} // 触发 rag 的 init() 注册
 
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/allmodels.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "allmodels.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	t.Cleanup(func() {

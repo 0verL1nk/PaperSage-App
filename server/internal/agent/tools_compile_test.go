@@ -15,12 +15,13 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/agent"
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 )
 
 // #79：返回值必须以机器标记开头（前端正则依赖），并在其后说明模型读不到编译结果。
 func TestCompileProjectReturnsBrowserRequestMarkerWithExplanation(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/compile.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "compile.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

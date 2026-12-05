@@ -14,6 +14,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/config"
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 // 持久化契约（用户需求：重启不丢登录态）：
@@ -37,7 +38,7 @@ func newAuthTestServerOnDB(t *testing.T, db *gorm.DB) *httptest.Server {
 
 func TestRefreshSurvivesRestart(t *testing.T) {
 	// 显式文件库：:memory: 库在两个 gorm.DB 间不共享
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/restart.db"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "restart.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
 	// Windows：TempDir 清理会因 sqlite 句柄未释放而失败，显式关库

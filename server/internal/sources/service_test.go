@@ -14,11 +14,12 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 func setupService(t *testing.T) (*Service, *gorm.DB, store.UUID, store.UUID, store.UUID, store.UUID) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/sources-svc.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "sources-svc.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

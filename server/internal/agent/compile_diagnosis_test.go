@@ -23,6 +23,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/latex"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 )
 
@@ -43,7 +44,7 @@ type diagnosisFixture struct {
 
 func newDiagnosisFixture(t *testing.T, modelURL string, seed map[string]string) *diagnosisFixture {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/diag.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "diag.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

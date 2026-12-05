@@ -12,6 +12,7 @@ import (
 
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 func TestLatexIntegrityGuard(t *testing.T) {
@@ -63,7 +64,7 @@ func TestValidateSuggestionQuality(t *testing.T) {
 }
 
 func TestResolveProposalBasisEvidenceOwnership(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/basis.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "basis.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	t.Cleanup(func() {

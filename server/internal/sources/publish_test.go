@@ -11,11 +11,12 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 func setup(t *testing.T) (*gorm.DB, store.UUID, store.UUID, store.UUID) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/sources.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "sources.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

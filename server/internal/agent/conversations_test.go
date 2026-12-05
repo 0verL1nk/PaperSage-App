@@ -19,6 +19,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
@@ -29,7 +30,7 @@ import (
 // 断言刻意落在「行还在」而非仅「接口读不到」：后者在退回物理删除时同样成立，
 // 那样的用例守不住这个决定。
 func TestDeleteConversationIsSoftDelete(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/conv.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "conv.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
@@ -147,7 +148,7 @@ func TestDeleteConversationIsSoftDelete(t *testing.T) {
 // 曾经这条路径是断的——Run 要求会话已存在，而没有任何接口能建会话，
 // 于是新项目的第一条消息在前端本地回显后无处可发（输入被清空，什么都没发生）。
 func TestCreateConversationThenRun(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/create-conv.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "create-conv.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

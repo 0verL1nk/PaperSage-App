@@ -18,11 +18,12 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/rag.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "rag.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&IndexedChunk{}, &RagIndexGeneration{}))

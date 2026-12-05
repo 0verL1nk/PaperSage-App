@@ -22,6 +22,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/config"
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 // 契约来源：backend/tests/test_settings_api.py 语义 + routes/settings.py
@@ -107,7 +108,7 @@ func TestConcurrentPatchesDoNotLoseSuccessfulChanges(t *testing.T) {
 
 func testConcurrentPatches(t *testing.T, existing bool) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/concurrent.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "concurrent.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -275,7 +276,7 @@ func TestProviderIDsAreUnique(t *testing.T) {
 }
 
 func TestModelSelectionInterleavesWithProviderPatch(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/selection.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "selection.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
