@@ -306,3 +306,62 @@ test('移动 320：批注分栏键盘可达，行内锚点浮层焦点循环且�
   expect(expandBox).not.toBeNull()
   expect(expandBox!.height).toBeGreaterThanOrEqual(44)
 })
+
+// HELE-69 验收打回 A：824×742 点锚点后浮层 bottom 887.5 > 742，
+// 「查看修改 / 采纳 / 忽略」在视口外且页面无法滚动。
+test('窄屏 824×742：锚点浮层按实际高度翻转，「采纳/忽略」在视口内可点', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 824, height: 742 })
+  let status = 'pending'
+  const posts: Array<Record<string, unknown>> = []
+  await mockBackend(page, {
+    posts,
+    proposals: () => [{ ...PROPOSAL, status }],
+    onApply: () => { status = 'applied' },
+  })
+
+  await page.goto(WRITING_URL)
+  await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 30_000 })
+
+  const box = await page.locator('.monaco-editor').first().boundingBox()
+  expect(box).not.toBeNull()
+  await page.mouse.click(box!.x + 120, box!.y + 36)
+
+  const dialog = page.getByRole('dialog', { name: '写作批注' })
+  await expect(dialog).toBeVisible()
+  const popoverBox = await dialog.boundingBox()
+  expect(popoverBox).not.toBeNull()
+  expect(popoverBox!.y).toBeGreaterThanOrEqual(0)
+  expect(popoverBox!.y + popoverBox!.height).toBeLessThanOrEqual(742)
+
+  for (const name of ['查看修改', '采纳', '忽略']) {
+    const target = dialog.getByRole('button', { name })
+    const targetBox = await target.boundingBox()
+    expect(targetBox, `${name} 应在视口内`).not.toBeNull()
+    expect(targetBox!.y + targetBox!.height, `${name} 底边不得超出视口`).toBeLessThanOrEqual(742)
+  }
+
+  await dialog.getByRole('button', { name: '采纳' }).click()
+  // 采纳后提案列表会重取，浮层短暂卸载再挂回；本机 web server 较慢，放宽等待。
+  await expect(dialog.getByText('已采纳')).toBeVisible({ timeout: 30_000 })
+})
+
+// HELE-69 验收打回 B：824×742 在「编辑 ↔ 批注」页签间切换后，
+// Monaco 重挂但装饰 effect 不重跑，.writing-anchor 变 0 且不恢复。
+test('窄屏 824×742：编辑 ↔ 批注 页签切换后行内锚点自动恢复', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 824, height: 742 })
+  await mockBackend(page, { posts: [], proposals: () => [PROPOSAL] })
+
+  await page.goto(WRITING_URL)
+  await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 30_000 })
+  await expect.poll(() => page.locator('.writing-anchor').count(), { timeout: 10_000 }).toBeGreaterThan(0)
+
+  await page.getByTestId('writing-pane-comments').click()
+  await expect(page.locator('.monaco-editor')).toHaveCount(0)
+  await expect(page.getByText('1 条待处理')).toBeVisible()
+
+  await page.getByTestId('writing-pane-editor').click()
+  await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 30_000 })
+  await expect.poll(() => page.locator('.writing-anchor').count(), { timeout: 5_000 }).toBeGreaterThan(0)
+})

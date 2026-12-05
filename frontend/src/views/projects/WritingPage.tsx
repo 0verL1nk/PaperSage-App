@@ -1,6 +1,7 @@
 import '@/lib/monaco-setup'
 import { cn } from '@/lib/utils'
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { placePopover } from '@/lib/popover-placement'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useParams, useSearch } from '@tanstack/react-router'
 import { useSaveWritingState, useWritingState } from '@/services/writing-state-api'
@@ -280,6 +281,10 @@ export function WritingPage() {
   })
   const [mobileView, setMobileView] = useState<WritingPane>('editor')
   const [popover, setPopover] = useState<{ proposalId: string; x: number; y: number } | null>(null)
+  // 浮层实际尺寸算出的落点；不能用「视口高 - 固定值」猜高度。
+  const [popoverLayout, setPopoverLayout] = useState<{ left: number; top: number; maxHeight: number } | null>(null)
+  // Monaco 在手机端切页签会卸载重挂；自增后让装饰 effect 重新落锚点。
+  const [editorMountVersion, setEditorMountVersion] = useState(0)
   const [commentsOpen, setCommentsOpen] = useState(false)
   const autoLayoutAppliedRef = useRef<string | null>(null)
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null)
@@ -524,6 +529,31 @@ export function WritingPage() {
     return () => window.cancelAnimationFrame(frame)
   }, [popover])
 
+  // 窄屏浮层定位：优先放锚点下方，放不下就按实际高度向上翻转；
+  // 两侧都不够时按可视空间限高、内部滚动，保证「采纳/忽略」始终可点。
+  // 不能再用「视口高 - 固定值」猜高度：824×742 会把按钮推出屏幕（HELE-69）。
+  useLayoutEffect(() => {
+    if (!popover || isWide) {
+      setPopoverLayout(null)
+      return
+    }
+    const element = popoverRef.current
+    if (!element) return
+    // 量自然高度，避免上一轮 maxHeight 把这次测量夹小。
+    const previousMaxHeight = element.style.maxHeight
+    element.style.maxHeight = 'none'
+    const rect = element.getBoundingClientRect()
+    element.style.maxHeight = previousMaxHeight
+    setPopoverLayout(placePopover({
+      anchorX: popover.x,
+      anchorY: popover.y,
+      width: rect.width,
+      height: rect.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    }))
+  }, [popover, isWide])
+
   // 窄屏批注浮层：点外 / Esc / 滚动关闭；切文件也关闭。
   useEffect(() => {
     if (!popover) return
@@ -535,7 +565,11 @@ export function WritingPage() {
       if (element && event.target instanceof Node && element.contains(event.target)) return
       closePopover()
     }
-    const onScroll = () => closePopover()
+    const onScroll = (event: Event) => {
+      // 限高后浮层内部会滚动，这不是「用户滚动了页面」。
+      if (event.target instanceof Node && popoverRef.current?.contains(event.target)) return
+      closePopover()
+    }
     window.addEventListener('keydown', onKey)
     window.addEventListener('mousedown', onPointer, true)
     document.addEventListener('scroll', onScroll, true)
@@ -624,7 +658,7 @@ export function WritingPage() {
       decorationsRef.current?.set(decorations)
     }, 120)
     return () => window.clearTimeout(timer)
-  }, [activeFilePath, activeProposalId, editorContent, flashProposalId, isEditable, writingSuggestion.visible])
+  }, [activeFilePath, activeProposalId, editorContent, editorMountVersion, flashProposalId, isEditable, writingSuggestion.visible])
 
   const commentsRail = (onClose?: () => void) => (
     <WritingCommentRail
@@ -1933,6 +1967,8 @@ export function WritingPage() {
                     onMount={(editor) => {
                       editorRef.current = editor
                       decorationsRef.current = editor.createDecorationsCollection([])
+                      // 手机端切页签会重挂编辑器；通知装饰 effect 重新落锚点。
+                      setEditorMountVersion((version) => version + 1)
                       const position = editor.getPosition()
                       if (position) cursorOffsetRef.current = editor.getModel()?.getOffsetAt(position) ?? 0
                       const subscription = editor.onDidChangeCursorPosition((event) => {
@@ -2377,10 +2413,12 @@ export function WritingPage() {
               event.preventDefault(); first.focus()
             }
           }}
-          className="fixed z-50 max-h-[60vh] w-[320px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-xl border border-border/60 bg-card shadow-xl"
+          className="fixed z-50 w-[320px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-xl border border-border/60 bg-card shadow-xl"
           style={{
-            left: Math.min(Math.max(8, popover.x), Math.max(8, window.innerWidth - 328)),
-            top: Math.min(Math.max(8, popover.y), Math.max(8, window.innerHeight - 160)),
+            left: popoverLayout?.left ?? popover.x,
+            top: popoverLayout?.top ?? popover.y,
+            maxHeight: popoverLayout?.maxHeight,
+            visibility: popoverLayout ? 'visible' : 'hidden',
           }}
         >
           <div className="flex items-center justify-between border-b border-border/40 px-3 py-2">
