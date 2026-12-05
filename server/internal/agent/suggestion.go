@@ -262,9 +262,9 @@ func (s *Service) createSuggestion(c *gin.Context) {
 		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
 		return
 	}
-	mode, instruction, err := parseRewriteRequest(req.Rewrite)
-	if err != nil {
-		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: http.StatusBadRequest, Info: err.Error()})
+	mode, instruction, userMsg := parseRewriteRequest(req.Rewrite)
+	if userMsg != "" {
+		httpapi.WriteError(c.Writer, &httpapi.APIError{Code: http.StatusBadRequest, Info: userMsg})
 		return
 	}
 	trigger := strings.TrimSpace(req.Trigger)
@@ -384,26 +384,27 @@ func (s *Service) createSuggestion(c *gin.Context) {
 }
 
 // parseRewriteRequest 校验改写模式与自定义要求；返回空 mode 表示这是一次普通检查。
-func parseRewriteRequest(in *rewriteRequest) (string, string, error) {
+// 第三返回值是给用户看的固定中文文案：输入校验不经过 error，避免把内部细节拼进响应。
+func parseRewriteRequest(in *rewriteRequest) (string, string, string) {
 	if in == nil {
-		return "", "", nil
+		return "", "", ""
 	}
 	mode := strings.TrimSpace(in.Mode)
 	instruction := strings.TrimSpace(in.Instruction)
 	switch mode {
 	case RewriteModePolish, RewriteModeExpand, RewriteModeCondense:
 		// 预置模式的语气由提示词固定，忽略自定义要求。
-		return mode, "", nil
+		return mode, "", ""
 	case RewriteModeCustom:
 		if instruction == "" {
-			return "", "", errors.New("自定义改写需要填写具体要求")
+			return "", "", "自定义改写需要填写具体要求"
 		}
 		if len([]rune(instruction)) > rewriteMaxInstructionRunes {
-			return "", "", fmt.Errorf("改写要求太长，请控制在 %d 字以内", rewriteMaxInstructionRunes)
+			return "", "", fmt.Sprintf("改写要求太长，请控制在 %d 字以内", rewriteMaxInstructionRunes)
 		}
-		return mode, instruction, nil
+		return mode, instruction, ""
 	default:
-		return "", "", errors.New("改写方式只能是学术润色、逻辑扩写、精简降冗或自定义改写")
+		return "", "", "改写方式只能是学术润色、逻辑扩写、精简降冗或自定义改写"
 	}
 }
 

@@ -153,8 +153,7 @@ test('写作批注：默认不自动、手动批注、依据展开、采纳/撤�
   // 依据可展开；修订对比折叠。
   await expect(page.getByText('原文')).toHaveCount(0)
   await page.getByRole('button', { name: /查看修改/ }).click()
-  await expect(page.getByText('原文')).toBeVisible()
-  await expect(page.getByText('改为')).toBeVisible()
+  await expect(page.getByTestId('revision-diff-inline')).toBeVisible()
   await page.getByRole('button', { name: '参考依据' }).click()
   await expect(page.getByText(/计划缺口：未交代研究问题来源/)).toBeVisible()
 

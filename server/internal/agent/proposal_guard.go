@@ -343,7 +343,61 @@ func latexIntegrityError(oldText, newText string) error {
 			return fmt.Errorf("新文改变了数学定界符 %s 的数量（原文 %d，新文 %d）；公式必须原样保留", name, oldCounts[name], newCounts[name])
 		}
 	}
+
+	// 定界符数量相等不代表公式没被动过：$x=1$ 改成 $x=2$ 也能骗过计数。
+	// 按出现次数比对全部公式片段与环境体，内容有任何变化都拒绝。
+	if !sameMultiset(mathSegments(oldText), mathSegments(newText)) {
+		return fmt.Errorf("新文改变了公式内容；公式必须原样保留，只能修改公式以外的文字")
+	}
 	return nil
+}
+
+var mathSegmentPattern = regexp.MustCompile(`\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$[^$]*\$`)
+
+// mathSegments 收集行内/定界公式片段与公式环境体，用于逐段比对。
+func mathSegments(s string) []string {
+	s = strings.ReplaceAll(s, `\$`, "")
+	segments := mathSegmentPattern.FindAllString(s, -1)
+	for _, m := range mathEnvironment.FindAllStringSubmatchIndex(s, -1) {
+		if s[m[2]:m[3]] != "begin" {
+			continue
+		}
+		env := s[m[4]:m[5]]
+		if !mathEnvNames[env] {
+			continue
+		}
+		end := `\end{` + env + `}`
+		bodyStart := m[1]
+		idx := strings.Index(s[bodyStart:], end)
+		if idx < 0 {
+			continue
+		}
+		segments = append(segments, env+"\x00"+s[bodyStart:bodyStart+idx])
+	}
+	return segments
+}
+
+var mathEnvNames = map[string]bool{
+	"align": true, "alignat": true, "alignat*": true, "align*": true, "displaymath": true,
+	"eqnarray": true, "eqnarray*": true, "equation": true, "equation*": true, "flalign": true,
+	"flalign*": true, "gather": true, "gather*": true, "math": true, "multline": true, "multline*": true,
+}
+
+func sameMultiset(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	counts := make(map[string]int, len(a))
+	for _, v := range a {
+		counts[v]++
+	}
+	for _, v := range b {
+		counts[v]--
+		if counts[v] < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func mathDelimiters(s string) map[string]int {
