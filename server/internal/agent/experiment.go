@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -540,7 +541,11 @@ func stripJSONFence(raw string) string {
 
 // 每个数字都必须能追溯到本段引用单元格：直接出现在单元格，或由引用值算出的
 // 差值/相对变化（允许按原文小数位四舍五入）。这是确定性核对，不做语义判断。
-var experimentNumberPattern = regexp.MustCompile(`\d+(?:\.\d+)?`)
+// 符号与指数都属于数字本身：1e999 必须整体核对，不能拆成 1 和 999 再当标识符跳过。
+var experimentNumberPattern = regexp.MustCompile(`[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?`)
+
+// 指数上限只为防止模型输出 1e99999999 这类数值把 big.Rat 撑爆；正常实验数据远低于此。
+const experimentMaxExponent = 1000
 
 type experimentNumberToken struct {
 	raw      string
@@ -555,10 +560,15 @@ func verifyExperimentNumbers(text string, citations []experimentRowCitation, par
 		if !ok {
 			continue
 		}
-		direct = append(direct, new(big.Rat).Abs(value))
+		direct = append(direct, value)
 	}
 	derived := experimentDerivedValues(direct)
 	for _, token := range experimentNumbers(text) {
+		if token.value == nil {
+			return experimentBadGateway(
+				"模型返回的第 %d 段出现指数超出可核对范围的数字「%s」；请只使用引用单元格里的数值，请重新生成",
+				paragraph, token.raw)
+		}
 		if experimentExactMatch(token.value, direct) {
 			continue
 		}
@@ -579,39 +589,82 @@ func experimentNumbers(text string) []experimentNumberToken {
 		if experimentInsideIdentifier(text, match[0], match[1]) {
 			continue
 		}
-		raw := text[match[0]:match[1]]
-		value, ok := new(big.Rat).SetString(raw)
-		if !ok {
-			continue
+		spelled := text[match[0]:match[1]]
+		raw := spelled
+		// 88.1-92.5 这类区间里的连字符不是负号：紧跟在数值后面的 +/- 只当分隔符。
+		if len(raw) > 1 && (raw[0] == '-' || raw[0] == '+') && experimentSignIsSeparator(text, match[0]) {
+			raw = raw[1:]
 		}
-		decimals := 0
-		if dot := strings.IndexByte(raw, '.'); dot >= 0 {
-			decimals = len(raw) - dot - 1
+		value, decimals, ok := experimentParseNumber(raw)
+		if !ok {
+			// 记下原文，交给调用方按 502 拒绝，而不是静默跳过。
+			out = append(out, experimentNumberToken{raw: spelled})
+			continue
 		}
 		out = append(out, experimentNumberToken{raw: raw, value: value, decimals: decimals})
 	}
 	return out
 }
 
+// experimentParseNumber 解析带正负号与科学计数法的数值，并给出用于四舍五入比对的
+// 小数位数（如 1.5e3 精确到个位，1.2e-3 精确到万分之一）。
+func experimentParseNumber(raw string) (*big.Rat, int, bool) {
+	mantissa, exponent := raw, 0
+	if i := strings.IndexAny(raw, "eE"); i >= 0 {
+		exp, err := strconv.Atoi(raw[i+1:])
+		if err != nil || exp < -experimentMaxExponent || exp > experimentMaxExponent {
+			return nil, 0, false
+		}
+		mantissa, exponent = raw[:i], exp
+	}
+	value, ok := new(big.Rat).SetString(raw)
+	if !ok {
+		return nil, 0, false
+	}
+	decimals := 0
+	if dot := strings.IndexByte(mantissa, '.'); dot >= 0 {
+		decimals = len(mantissa) - dot - 1
+	}
+	if decimals -= exponent; decimals < 0 {
+		decimals = 0
+	}
+	return value, decimals, true
+}
+
+func experimentSignIsSeparator(text string, start int) bool {
+	if start == 0 {
+		return false
+	}
+	prev := text[start-1]
+	if prev >= 0x80 { // 多字节字符不可能是数值的一部分，符号保留
+		return false
+	}
+	return prev == '.' || prev == '%' || prev == ')' ||
+		(prev >= '0' && prev <= '9') || (prev >= 'a' && prev <= 'z') || (prev >= 'A' && prev <= 'Z')
+}
+
 // experimentInsideIdentifier 跳过方法名/编号里的数字（如 GPT-4、ResNet-50、Top-5），
-// 这些是名称的一部分而不是实验数值。
+// 这些是名称的一部分而不是实验数值。只看匹配两侧紧邻的字符，匹配本身不参与判断，
+// 否则带指数的 1e999 会被当成含字母的标识符放过。
 func experimentInsideIdentifier(text string, start, end int) bool {
-	isPart := func(c byte) bool {
-		return c == '.' || c == '_' || c == '+' || c == '-' ||
-			(c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-	}
 	isLetter := func(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
-	left := start
-	for left > 0 && isPart(text[left-1]) {
-		left--
+	isPart := func(c byte) bool {
+		return c == '.' || c == '_' || c == '+' || c == '-' || (c >= '0' && c <= '9')
 	}
-	right := end
-	for right < len(text) && isPart(text[right]) {
-		right++
-	}
-	for i := left; i < right; i++ {
+	for i := start - 1; i >= 0; i-- {
 		if isLetter(text[i]) {
 			return true
+		}
+		if !isPart(text[i]) {
+			break
+		}
+	}
+	for i := end; i < len(text); i++ {
+		if isLetter(text[i]) {
+			return true
+		}
+		if !isPart(text[i]) {
+			break
 		}
 	}
 	return false
@@ -627,19 +680,22 @@ func experimentExactMatch(value *big.Rat, allowed []*big.Rat) bool {
 }
 
 // experimentDerivedValues 覆盖提示词允许的派生数值：差值与相对变化（百分比）。
+// 正反两个方向都收，幅度相同符号相反的说法（如「相差 5」与「差距为 -5」）都算有据。
 func experimentDerivedValues(values []*big.Rat) []*big.Rat {
-	out := make([]*big.Rat, 0, len(values)*(len(values)-1))
+	out := make([]*big.Rat, 0, len(values)*(len(values)-1)*2)
+	add := func(value *big.Rat) {
+		out = append(out, value, new(big.Rat).Neg(value))
+	}
 	for i := 0; i < len(values); i++ {
 		for j := i + 1; j < len(values); j++ {
-			diff := new(big.Rat).Sub(values[i], values[j])
-			out = append(out, new(big.Rat).Abs(diff))
+			add(new(big.Rat).Sub(values[i], values[j]))
 			for _, pair := range [][2]*big.Rat{{values[i], values[j]}, {values[j], values[i]}} {
 				if pair[1].Sign() == 0 {
 					continue
 				}
 				pct := new(big.Rat).Quo(new(big.Rat).Sub(pair[0], pair[1]), pair[1])
 				pct.Mul(pct, big.NewRat(100, 1))
-				out = append(out, new(big.Rat).Abs(pct))
+				add(pct)
 			}
 		}
 	}
