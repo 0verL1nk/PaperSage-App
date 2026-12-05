@@ -11,12 +11,13 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 )
 
 // 重启收敛或用户取消已经把任务写成终态后，本进程的 finishRun 不得覆盖：
 // 两个执行器互相覆盖会把仍在跑的单元写成「未在时限内完成」，任务状态也会来回跳。
 func TestFinishRunDoesNotOverwriteTerminalRun(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/review-guard.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "review-guard.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()

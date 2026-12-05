@@ -21,6 +21,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/storage"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 )
 
@@ -47,7 +48,7 @@ type documentReadResponse struct {
 
 func newDocumentReadFixture(t *testing.T, text string) documentReadFixture {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/read.db"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "read.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&store.User{}, &store.Project{}, &store.Document{}))
 	sqlDB, err := db.DB()

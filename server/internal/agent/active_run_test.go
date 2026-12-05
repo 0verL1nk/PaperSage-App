@@ -19,13 +19,14 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
 
 // 刷新后前端要能找回进行中的 Run；否则界面看起来像“没开始”，用户会重复发送。
 func TestActiveRunLookup(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/active.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "active.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

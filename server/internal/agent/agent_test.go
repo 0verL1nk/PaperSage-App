@@ -24,6 +24,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
@@ -73,7 +74,7 @@ func fakeOpenAI(t *testing.T) *httptest.Server {
 }
 
 func TestAgentReActLoop(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/agent.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "agent.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))
@@ -202,7 +203,7 @@ func TestAgentReActLoop(t *testing.T) {
 }
 
 func TestAgentNoModelConfigured(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/agent2.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "agent2.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(store.AllModels()...))

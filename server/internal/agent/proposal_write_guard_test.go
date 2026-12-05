@@ -25,6 +25,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/latex"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testdb"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil/ragfake"
 )
@@ -33,7 +34,7 @@ import (
 // 断言模型调用 propose_edit 后稿件不变，只有用户 apply 才写入；
 // 建议产出后稿件被改动，旧建议 apply 必须 409 且转 stale，不得覆盖新内容。
 func TestProposeEditNeverWritesBeforeUserApproval(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/write-guard.db"),
+	db, err := gorm.Open(sqlite.Open(testdb.Path(t.TempDir(), "write-guard.db")),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
