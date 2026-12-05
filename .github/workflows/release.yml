@@ -363,36 +363,46 @@ jobs:
           source_file="bundle/papersage_${RELEASE_TAG#v}_linux_amd64.tar.gz"
           destination="/var/lib/papersage-deploy/uploads/$RELEASE_TAG-$RELEASE_COMMIT.tar.gz"
 
+          # 单次尝试硬上限：传输若持续挂起（v0.13.1 曾挂到 20 分钟被取消），timeout 会
+          # 杀掉它并把失败交还重试循环；--partial 让下一次从断点续传而不是从零重来。
+          # 预算：job 20 分钟 = 4 次 × (225s + 15s 强杀兜底) + 退避 15/30/60s = 1065s，
+          # 余下约 135s 留给探测与 activate（v0.16.1 实测 probe+activate 约 15s）。
+          transfer_timeout=225
+
           transfer() {
-            if [ "$transfer_mode" = rsync ]; then
-              # --partial 保留已传分片，重试时从断点续传，不再从零开始。
+            timeout --signal=TERM --kill-after=15 "$transfer_timeout" \
               rsync -avz --partial --timeout=120 -e "$rsync_ssh" "$source_file" "$remote:$destination"
-            else
-              scp -C "${options[@]}" "$source_file" "$remote:$destination"
-            fi
           }
 
-          # 先探测远端能力：装了 rsync 走断点续传，没装退回 scp（只能整包重传）。
-          # 探测失败不单独判死：主机暂时不可达时交给 scp 暴露真实错误并进入重试。
-          probe_status=0
-          ssh "${options[@]}" "$remote" 'command -v rsync >/dev/null 2>&1' || probe_status=$?
-          if [ "$probe_status" -eq 0 ]; then
-            transfer_mode=rsync
-          else
-            transfer_mode=scp
-            echo "remote rsync probe failed (ssh exit $probe_status); using scp without resume"
-          fi
-
-          # 首次 + 最多 3 次指数退避重试（15s/30s/60s）。
+          # rsync 是硬前置：生产 7 次发布都因远端缺 rsync 探测返回 127 后静默回退 scp，
+          # --partial 与续传因此从未生效。缺失时直接失败并给出可执行提示，不再用无续传的
+          # scp 假装通过；其他探测失败（主机暂时不可达）按一次失败进入重试。
           max_retries=3
+          rsync_ready=0
           for ((attempt = 1; attempt <= max_retries + 1; attempt++)); do
             started=$SECONDS
-            if transfer; then
-              echo "transfer succeeded on attempt $attempt after $((SECONDS - started))s ($transfer_mode)"
+            skipped=0
+            if [ "$rsync_ready" -eq 0 ]; then
+              probe_status=0
+              ssh "${options[@]}" "$remote" 'command -v rsync >/dev/null 2>&1' || probe_status=$?
+              case "$probe_status" in
+                0) rsync_ready=1 ;;
+                1|127)
+                  echo "::error::release host has no rsync (ssh exit $probe_status); install rsync before tagging"
+                  exit 1
+                  ;;
+                *)
+                  echo "rsync probe failed (ssh exit $probe_status) on attempt $attempt"
+                  skipped=1
+                  ;;
+              esac
+            fi
+            if [ "$skipped" -eq 0 ] && transfer; then
+              echo "transfer succeeded on attempt $attempt after $((SECONDS - started))s (rsync)"
               break
             fi
             if [ "$attempt" -gt "$max_retries" ]; then
-              echo "::error::transfer failed after $((max_retries + 1)) attempts; check connectivity and remote disk space"
+              echo "::error::transfer failed after $((max_retries + 1)) attempts; check connectivity, rsync and remote disk space"
               exit 1
             fi
             backoff=$((15 * 2 ** (attempt - 1)))
