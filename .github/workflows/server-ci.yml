@@ -138,7 +138,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # 25 分钟兜底 Windows：cgo sqlite + race 让 agent 包贴着 Go 默认 10 分钟上限。
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: server
@@ -156,7 +157,10 @@ jobs:
         run: go test ./internal/... -race -shuffle=on -count=1 -coverprofile=cover.out -covermode=atomic
       - name: go test -race -shuffle
         if: matrix.os != 'ubuntu-latest'
-        run: go test ./internal/... -race -shuffle=on -count=1
+        # Windows 的 cgo sqlite + race 让 agent 包累计耗时贴着 Go 默认的 10 分钟
+        # 上限：超时转储里当次用例只跑了 3 秒，是累计耗时不是 hang。显式放宽到
+        # 20 分钟，真 hang 仍会在 job 的 25 分钟上限前失败。
+        run: go test ./internal/... -race -shuffle=on -count=1 -timeout=20m
       # Linux 覆盖率回归门槛：保持当前 48% 基线不下降；80% 是长期目标，
       # 等新增领域测试覆盖后逐步抬高，避免未覆盖的历史包阻塞所有 CI。
       - name: coverage gate (≥ 48%)
