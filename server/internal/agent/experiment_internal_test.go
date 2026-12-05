@@ -131,6 +131,95 @@ func TestVerifyExperimentOutputRejectsFabrication(t *testing.T) {
 	}
 }
 
+func experimentSignedTableFixture() experimentTableInput {
+	return experimentTableInput{
+		Headers: []string{"方法", "增量"},
+		Rows:    [][]string{{"Ours", "-2"}, {"Base", "3"}},
+		Caption: "增量对比",
+		Label:   "tab:diff",
+		Bold:    []string{"none", "none"},
+	}
+}
+
+func TestVerifyExperimentOutputRejectsScientificNotationBypass(t *testing.T) {
+	raw := `{"paragraphs":[{
+		"text": "准确率 92.5%，提升 1e999 倍。",
+		"citations": [{"row": 1, "column": 1, "value": "92.5"}]
+	}]}`
+	_, _, apiErr := verifyExperimentOutput(raw, experimentTableFixture())
+	require.NotNil(t, apiErr, "1e999 不能被拆成 1 和 999 当标识符绕过")
+	assert.Equal(t, 502, apiErr.Code)
+	assert.Contains(t, apiErr.Info, "1e999")
+}
+
+func TestVerifyExperimentOutputRejectsUnboundedExponent(t *testing.T) {
+	raw := `{"paragraphs":[{
+		"text": "准确率 92.5%，提升 1e99999999999999999999 倍。",
+		"citations": [{"row": 1, "column": 1, "value": "92.5"}]
+	}]}`
+	_, _, apiErr := verifyExperimentOutput(raw, experimentTableFixture())
+	require.NotNil(t, apiErr)
+	assert.Equal(t, 502, apiErr.Code)
+	assert.Contains(t, apiErr.Info, "1e99999999999999999999")
+}
+
+func TestVerifyExperimentOutputAcceptsScientificNotationFromCell(t *testing.T) {
+	table := experimentTableFixture()
+	table.Rows = [][]string{{"Baseline", "88.1", "0.842"}, {"Ours", "1.5e3", "0.881"}}
+	raw := `{"paragraphs":[{
+		"text": "Ours 的准确率为 1500。",
+		"citations": [{"row": 1, "column": 1, "value": "1.5e3"}]
+	}]}`
+	_, _, apiErr := verifyExperimentOutput(raw, table)
+	require.Nil(t, apiErr, "科学计数法单元格与等值十进制写法应互相匹配")
+}
+
+func TestVerifyExperimentOutputChecksSign(t *testing.T) {
+	table := experimentSignedTableFixture()
+
+	reject := `{"paragraphs":[{
+		"text": "Ours 的增量为 2。",
+		"citations": [{"row": 0, "column": 1, "value": "-2"}]
+	}]}`
+	_, _, apiErr := verifyExperimentOutput(reject, table)
+	require.NotNil(t, apiErr, "引用 -2 时正文写 2 应被拒绝")
+	assert.Equal(t, 502, apiErr.Code)
+
+	accept := `{"paragraphs":[{
+		"text": "Ours 的增量为 -2，Base 为 3。",
+		"citations": [{"row": 0, "column": 1, "value": "-2"}, {"row": 1, "column": 1, "value": "3"}]
+	}]}`
+	_, _, apiErr = verifyExperimentOutput(accept, table)
+	require.Nil(t, apiErr, "带负号的引用值应能匹配原文的负数")
+}
+
+func TestVerifyExperimentOutputTreatsRangeHyphenAsSeparator(t *testing.T) {
+	raw := `{"paragraphs":[{
+		"text": "准确率在 88.1-92.5 之间。",
+		"citations": [{"row": 0, "column": 1, "value": "88.1"}, {"row": 1, "column": 1, "value": "92.5"}]
+	}]}`
+	_, _, apiErr := verifyExperimentOutput(raw, experimentTableFixture())
+	require.Nil(t, apiErr, "区间里的连字符不是负号")
+}
+
+func TestVerifyExperimentOutputStillSkipsIdentifierDigits(t *testing.T) {
+	raw := `{"paragraphs":[{
+		"text": "GPT-4 与 ResNet-50 的准确率为 92.5%。",
+		"citations": [{"row": 1, "column": 1, "value": "92.5"}]
+	}]}`
+	_, _, apiErr := verifyExperimentOutput(raw, experimentTableFixture())
+	require.Nil(t, apiErr, "方法名里的数字不参与核对")
+}
+
+func TestVerifyExperimentOutputAcceptsDerivedMagnitudeFromNegatives(t *testing.T) {
+	raw := `{"paragraphs":[{
+		"text": "Ours 增量为 -2，Base 为 3，两者相差 5。",
+		"citations": [{"row": 0, "column": 1, "value": "-2"}, {"row": 1, "column": 1, "value": "3"}]
+	}]}`
+	_, _, apiErr := verifyExperimentOutput(raw, experimentSignedTableFixture())
+	require.Nil(t, apiErr, "负值之间的差值仍按幅度核对")
+}
+
 func TestValidateExperimentRequest(t *testing.T) {
 	valid := experimentRequest{Table: experimentTableFixture()}
 	require.Nil(t, validateExperimentRequest(&valid))
