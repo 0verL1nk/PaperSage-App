@@ -59,6 +59,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/check-pr-guard.sh
 
+  release-checks:
+    name: release-checks
+    # 发布 check-run 门禁（HELE-104）的自测：在 PR 阶段就验证同名归并逻辑，
+    # 避免等到打 tag 才发现门禁脚本回归。
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 只需要门禁脚本，不拉全仓。
+          sparse-checkout: scripts
+      - name: Self-test release check-run gate
+        run: bash scripts/test-check-release-checks.sh
+
   links:
     name: links
     runs-on: ubuntu-latest

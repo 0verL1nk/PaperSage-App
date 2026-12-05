@@ -38,6 +38,8 @@ jobs:
           git fetch origin main
           git merge-base --is-ancestor HEAD origin/main
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Self-test check-run gate
+        run: bash scripts/test-check-release-checks.sh
       - name: Require green CI for the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,27 +50,37 @@ jobs:
           # 排除当前 run 及其依赖 job，避免等待自身造成死锁。
           # 排除 Dependabot：它是依赖更新 bot 的运行（同一提交上可能同时存在成功与
           # 失败的重复 check-run，且动态运行不允许重跑），不校验该提交的代码。
+          #
+          # 同名多次运行（失败后重跑）交给 scripts/check-release-checks.sh 按 check-run id
+          # 取最新一次判定：历史失败只有被更晚的成功运行取代才放行（HELE-104）。
           deadline=$((SECONDS + 900))
           while :; do
-            gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?per_page=100&filter=all" |
-              jq -r --arg run "$GITHUB_RUN_ID" '.check_runs[]
-                | select(.app.slug == "github-actions")
-                | select((.details_url // "") | contains("/actions/runs/\($run)/") | not)
-                | select(.name | (IN("validate", "server-build", "desktop", "release", "deploy", "rollback", "Dependabot") or startswith("desktop /")) | not)
-                | [.name, (.conclusion // .status), .started_at] | @tsv' \
-              > checks.tsv
-            # 同名可能是不同 job；无法可靠归并旧运行时，保留全部结果并安全失败。
-            bad=$(awk -F'\t' '$2 != "success" && $2 != "skipped" && $2 != "neutral" && $2 != "queued" && $2 != "in_progress" && $2 != "waiting" && $2 != "requested" && $2 != "pending" {print $1" ("$2")"}' checks.tsv)
-            pending=$(awk -F'\t' '$2 == "queued" || $2 == "in_progress" || $2 == "waiting" || $2 == "requested" || $2 == "pending" {print $1}' checks.tsv)
-            success=$(awk -F'\t' '$2 == "success" {n++} END {print n+0}' checks.tsv)
-            if [ -n "$bad" ]; then
-              echo "::error::failing checks for $SHA: $bad"
+            # 查询与判定分开取退出码：查询失败不能被当成门禁结论，结果不完整就直接失败。
+            if ! checks="$(
+              gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?per_page=100&filter=all" |
+                jq -r --arg run "$GITHUB_RUN_ID" '.check_runs[]
+                  | select(.app.slug == "github-actions")
+                  | select((.details_url // "") | contains("/actions/runs/\($run)/") | not)
+                  | select(.name | (IN("validate", "server-build", "desktop", "release", "deploy", "rollback", "Dependabot") or startswith("desktop /")) | not)
+                  | [.name, (.conclusion // .status), .id] | @tsv'
+            )"; then
+              echo "::error::could not list check-runs for $SHA; an incomplete result never passes the gate. Re-run this Release workflow."
               exit 1
             fi
-            if [ -z "$pending" ] && [ "$success" -gt 0 ]; then
-              echo "all $success completed checks are green for $SHA"
-              exit 0
-            fi
+            rc=0
+            printf '%s\n' "$checks" | bash scripts/check-release-checks.sh || rc=$?
+            case "$rc" in
+              0) exit 0 ;;
+              1)
+                echo "::error::checks for $SHA are still failing on their latest run (listed above). Re-run those failed jobs on the commit, then re-run this Release workflow."
+                exit 1
+                ;;
+              2) ;; # 仍在进行或尚无成功检查，继续等待
+              *)
+                echo "::error::check-run gate exited with $rc for $SHA"
+                exit 1
+                ;;
+            esac
             if [ "$SECONDS" -ge "$deadline" ]; then
               echo "::error::timed out waiting for CI on $SHA; cut the tag after main CI completes"
               exit 1
