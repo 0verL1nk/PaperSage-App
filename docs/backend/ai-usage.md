@@ -16,13 +16,16 @@
 
 `feature_kind` 是**发起 Run 的产品入口**，由入口显式传值、服务端白名单校验（`server/internal/agent/runtime.go`）：
 
-| 值 | 入口 |
-|---|---|
-| `chat` | AI 助手对话（默认） |
-| `cross_chapter_review` | 跨章节检查（检查页固定提示词 / review-runs 引擎） |
+| 值 | 入口 | 客户端可指定 |
+|---|---|---|
+| `chat` | AI 助手对话（默认） | 是 |
+| `cross_chapter_review` | 跨章节检查（检查页固定提示词 / review-runs 引擎） | 是 |
+| `writing_suggestion` | 自动/手动写作建议与段落改写 | 否（服务端内部） |
+| `compile_diagnosis` | 编译报错 AI 诊断（一次性调用，无 Run） | 否（服务端内部） |
 
 - **禁止**按用户输入做关键词/正则分类——违反项目「严禁伪智能」红线。
 - 新增一键大纲/润色/报错诊断入口时，在同一个 PR 注册枚举值，否则看板不会出现对应分类。
+- 客户端只能在建 Run 时声明 `chat` / `cross_chapter_review`；内部入口由服务端代码显式赋值，`clientSelectableFeatureKind` 拒绝其余值。
 - 历史 Run 重试复制原 Run 的 `feature_kind`。
 
 ## 隐私边界

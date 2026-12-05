@@ -336,7 +336,7 @@ const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   authRoute,
   guestRoute,
-appLayoutRoute.addChildren([documentsRoute, projectsRoute, normsRoute, trashRoute, settingsRoute, profileRoute, adminLayoutRoute.addChildren([adminSettingsRoute, adminCompileDiagnosticsRoute, adminAiUsageRoute])]),
+appLayoutRoute.addChildren([projectsRoute, normsRoute, trashRoute, settingsRoute, profileRoute, adminLayoutRoute.addChildren([adminSettingsRoute, adminCompileDiagnosticsRoute, adminAiUsageRoute])]),
   projectLayoutRoute.addChildren([
     projectRootRoute,
     projectPrepareRoute,

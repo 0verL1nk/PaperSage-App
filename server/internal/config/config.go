@@ -213,7 +213,7 @@ func Load() (*Settings, error) {
 	if s.CompileDiagnosticRetentionDays > 365 {
 		s.CompileDiagnosticRetentionDays = 365
 	}
-// 版本留存下限保护：不能配置成 0（否则会把当前修订之外的历史全部清空）。
+	// 版本留存下限保护：不能配置成 0（否则会把当前修订之外的历史全部清空）。
 	if s.LatexVersionMaxRevisions < 1 {
 		s.LatexVersionMaxRevisions = 1
 	}

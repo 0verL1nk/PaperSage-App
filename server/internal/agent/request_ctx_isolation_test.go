@@ -25,7 +25,7 @@ func TestRunSurvivesRequestCancellation(t *testing.T) {
 	leaseCtx, release, accepted := svc.acceptRun(requestCtx)
 	require.True(t, accepted)
 	version := int64(0)
-	result, err := svc.createRootRun(leaseCtx, conv, conv.UserID, "request-cancel", "question", &version)
+	result, err := svc.createRootRun(leaseCtx, conv, conv.UserID, "request-cancel", "question", FeatureKindChat, &version)
 	require.NoError(t, err)
 	require.True(t, result.created)
 

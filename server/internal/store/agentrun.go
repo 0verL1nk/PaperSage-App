@@ -44,7 +44,7 @@ func (AgentMessagePart) TableName() string { return "agent_message_parts" }
 // AgentRun 一次执行。独立于 HTTP 连接存在；parent_run_id 形成 Run 树
 // （子 agent 挂子 Run，但用户始终只面对一个 Assistant）。
 type AgentRun struct {
-ID              UUID   `gorm:"column:id;primaryKey"`
+	ID              UUID   `gorm:"column:id;primaryKey"`
 	ConversationID  UUID   `gorm:"column:conversation_id;not null;index:ix_runs_conversation_started,priority:1"`
 	TurnID          *UUID  `gorm:"column:turn_id;index"`
 	ParentRunID     *UUID  `gorm:"column:parent_run_id;index"`

@@ -44,7 +44,7 @@ func (s *Service) createRunHandler(c *gin.Context) {
 		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
 		return
 	}
-	if req.FeatureKind != "" && !validFeatureKind(req.FeatureKind) {
+	if req.FeatureKind != "" && !clientSelectableFeatureKind(req.FeatureKind) {
 		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
 		return
 	}

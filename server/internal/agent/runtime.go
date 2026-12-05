@@ -42,14 +42,27 @@ const AgentKeyMain = "main"
 const (
 	FeatureKindChat               = "chat"
 	FeatureKindCrossChapterReview = "cross_chapter_review"
+	// 以下入口由服务端内部调用，不接受客户端指定。
+	FeatureKindWritingSuggestion = "writing_suggestion"
+	FeatureKindCompileDiagnosis  = "compile_diagnosis"
 )
 
 var validFeatureKinds = map[string]bool{
 	FeatureKindChat:               true,
 	FeatureKindCrossChapterReview: true,
+	FeatureKindWritingSuggestion:  true,
+	FeatureKindCompileDiagnosis:   true,
+}
+
+// clientFeatureKinds 是允许客户端在创建 Run 时声明的子集；内部入口不能由客户端冒名。
+var clientFeatureKinds = map[string]bool{
+	FeatureKindChat:               true,
+	FeatureKindCrossChapterReview: true,
 }
 
 func validFeatureKind(v string) bool { return validFeatureKinds[v] }
+
+func clientSelectableFeatureKind(v string) bool { return clientFeatureKinds[v] }
 
 // normalizeFeatureKind：缺省 chat；非法值由 HTTP 层拒绝，这里只做兜底。
 func normalizeFeatureKind(v string) string {

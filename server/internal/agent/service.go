@@ -72,7 +72,7 @@ type Service struct {
 	// Norms 提供项目已采用的学术规范；未注入时按「规范库不可用」显式呈现，
 	// 不允许假装「已接入但没有采用」。
 	Norms norms.Provider
-// diagnosisLimiter 限制编译报错 AI 诊断（一次性真模型调用，成本敏感）。
+	// diagnosisLimiter 限制编译报错 AI 诊断（一次性真模型调用，成本敏感）。
 	diagnosisLimiter *ratelimit.Limiter
 	// Usage 记录每次真实模型调用的耗时/Token/状态；未注入时不计量。
 	Usage aiusage.Recorder
@@ -126,7 +126,7 @@ func (s *Service) chat(c *gin.Context) {
 		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
 		return
 	}
-	if req.FeatureKind != "" && !validFeatureKind(req.FeatureKind) {
+	if req.FeatureKind != "" && !clientSelectableFeatureKind(req.FeatureKind) {
 		httpapi.WriteError(c.Writer, httpapi.ErrValidation)
 		return
 	}

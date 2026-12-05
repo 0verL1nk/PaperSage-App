@@ -157,7 +157,7 @@ func NewWithClsi(t testing.TB, clsiURL string) *TestServer {
 	latex.MountVersionSnapshots(v1, authSvc.AuthRequired(), latexFiles)
 	latex.MountCompile(v1, authSvc.AuthRequired(), compileSvc, compileQueue)
 	compilediag.Mount(v1, authSvc, compilediag.NewService(db, 30))
-// review 域：给测试注入可解析的模型兜底，避免每次检查都因为「未配置模型」400。
+	// review 域：给测试注入可解析的模型兜底，避免每次检查都因为「未配置模型」400。
 	reviewCfg := *cfg
 	reviewCfg.AgentAPIKey = "test-agent-key"
 	reviewCfg.AgentBaseURL = "http://127.0.0.1:9"
