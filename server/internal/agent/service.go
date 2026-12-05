@@ -74,6 +74,8 @@ type Service struct {
 	Norms norms.Provider
 	// diagnosisLimiter 限制编译报错 AI 诊断（一次性真模型调用，成本敏感）。
 	diagnosisLimiter *ratelimit.Limiter
+	// experimentLimiter 限制实验结果分析的单用户调用频率（一次真实模型调用）。
+	experimentLimiter *ratelimit.Limiter
 	// Usage 记录每次真实模型调用的耗时/Token/状态；未注入时不计量。
 	Usage aiusage.Recorder
 }
@@ -86,7 +88,8 @@ func NewService(db *gorm.DB, stg storage.Storage, files *latex.FilesService,
 		hub: newRunHub(), cancels: map[store.UUID]context.CancelFunc{},
 		retries: map[string]store.UUID{}, startedAt: time.Now().UTC(),
 		runCtx: runCtx, stopRuns: stopRuns,
-		diagnosisLimiter: ratelimit.New(),
+		diagnosisLimiter:  ratelimit.New(),
+		experimentLimiter: ratelimit.New(),
 	}
 	_ = s.ReconcileOrphanRuns(context.Background())
 	return s
