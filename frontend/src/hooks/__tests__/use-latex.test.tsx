@@ -1,7 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'
+import i18n from '@/i18n'
+import { FrontendApiError, UserFacingError } from '@/services/errors'
+import { latexKeys } from '@/lib/query-keys'
 
 // Mock the latex-api module
 vi.mock('@/services/latex-api', () => ({
@@ -51,12 +54,11 @@ const mockedDeleteLatexFile = vi.mocked(deleteLatexFile)
 const mockedCompileLatex = vi.mocked(compileLatex)
 const mockedGetPdfRangeSource = vi.mocked(getPdfRangeSource)
 
-function createWrapper() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
+function createWrapper(client = new QueryClient({
+  defaultOptions: { queries: { retry: false } },
+})) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return createElement(QueryClientProvider, { client: queryClient }, children)
+    return createElement(QueryClientProvider, { client }, children)
   }
 }
 
@@ -66,6 +68,10 @@ const mockFileList = [
 ]
 
 describe('use-latex hooks', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('zh-CN')
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -111,14 +117,69 @@ describe('use-latex hooks', () => {
 
   describe('useSaveLatexFile', () => {
     it('calls saveLatexFile and invalidates queries', async () => {
-      mockedSaveLatexFile.mockResolvedValue(undefined)
+      mockedSaveLatexFile.mockResolvedValue({
+        id: '1',
+        file_path: 'main.tex',
+        content_type: 'text/x-tex',
+        size_bytes: 10,
+        last_saved_at: '2026-01-01T00:00:00Z',
+        revision: 2,
+      })
 
       const { result } = renderHook(() => useSaveLatexFile('proj-1'), { wrapper: createWrapper() })
 
       result.current.mutate({ filePath: 'main.tex', content: 'new content' })
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true))
-      expect(mockedSaveLatexFile).toHaveBeenCalledWith('proj-1', 'main.tex', 'new content', { skipGlobalLoading: true })
+      expect(mockedSaveLatexFile).toHaveBeenCalledWith(
+        'proj-1', 'main.tex', 'new content', { skipGlobalLoading: true }, undefined,
+      )
+    })
+
+    it('sends the cached revision and writes the new one back', async () => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      queryClient.setQueryData(latexKeys.files('proj-1'), [
+        { id: '1', file_path: 'main.tex', content_type: 'text/x-tex', size_bytes: 10, last_saved_at: '', revision: 4 },
+      ])
+      mockedSaveLatexFile.mockResolvedValue({
+        id: '1',
+        file_path: 'main.tex',
+        content_type: 'text/x-tex',
+        size_bytes: 12,
+        last_saved_at: '2026-01-01T00:00:00Z',
+        revision: 5,
+      })
+
+      const { result } = renderHook(() => useSaveLatexFile('proj-1'), {
+        wrapper: createWrapper(queryClient),
+      })
+
+      result.current.mutate({ filePath: 'main.tex', content: 'new content' })
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+      expect(mockedSaveLatexFile).toHaveBeenCalledWith(
+        'proj-1', 'main.tex', 'new content', { skipGlobalLoading: true }, 4,
+      )
+      await waitFor(() => {
+        expect(queryClient.getQueryData<Array<{ revision?: number }>>(latexKeys.files('proj-1'))?.[0]?.revision)
+          .toBe(5)
+      })
+    })
+
+    it('turns a revision conflict into a Chinese prompt', async () => {
+      mockedSaveLatexFile.mockRejectedValue(new FrontendApiError('conflict', {
+        kind: 'backend',
+        status: 409,
+        details: { code: 409, data: { reason: 'revision_conflict' }, info: 'conflict' },
+      }))
+
+      const { result } = renderHook(() => useSaveLatexFile('proj-1'), { wrapper: createWrapper() })
+
+      result.current.mutate({ filePath: 'main.tex', content: 'new content' })
+      await waitFor(() => expect(result.current.isError).toBe(true))
+
+      expect(result.current.error).toBeInstanceOf(UserFacingError)
+      expect(result.current.error?.message).toBe('稿件已在其他位置更新，请重新加载后再保存')
     })
   })
 

@@ -548,6 +548,17 @@ func (s *Service) deleteProjectRows(ctx context.Context, projectID, ownerID stor
 		if err := tx.Unscoped().Where("project_id = ?", projectID).Delete(&store.LatexFile{}).Error; err != nil {
 			return err
 		}
+		// 版本历史（HELE-49）：快照文件对 project_sources / source_versions 是
+		// RESTRICT，必须在删除来源链之前清理；对象 key 已在上面随修订收集。
+		if err := tx.Where("project_id = ?", projectID).Delete(&store.ProjectSnapshotFile{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("project_id = ?", projectID).Delete(&store.ProjectSnapshot{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("project_id = ?", projectID).Delete(&store.LatexObjectCleanup{}).Error; err != nil {
+			return err
+		}
 		if len(sourceIDs) > 0 {
 			if err := tx.Where("source_id IN ?", sourceIDs).Delete(&store.SourceVersion{}).Error; err != nil {
 				return err

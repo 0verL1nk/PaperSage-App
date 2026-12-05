@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useAutoSave } from '../use-auto-save'
+import { UserFacingError } from '@/services/errors'
 
 function createMockMutation() {
   return {
@@ -433,5 +434,44 @@ describe('useAutoSave', () => {
     await act(async () => { await result.current.saveNow() })
 
     expect(mutation.mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('force-applies restored content and drops local drafts', () => {
+    const mutation = createMockMutation()
+    const { result } = renderHook(() => useAutoSave(mutation))
+    result.current.setActiveFile('main.tex')
+    result.current.onChange('local draft')
+
+    // 不带 force 时，有未保存改动就拒绝覆盖。
+    expect(result.current.applyServerContent('restored')).toBe(false)
+    expect(result.current.applyServerContent('restored', true)).toBe(true)
+    expect(result.current.getContent()).toBe('restored')
+
+    // 草稿已清空，随后的自动保存不会再写回旧内容。
+    act(() => { vi.advanceTimersByTime(1500) })
+    expect(mutation.mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('discardLocalEdits clears pending drafts before a refetch', () => {
+    const mutation = createMockMutation()
+    const { result } = renderHook(() => useAutoSave(mutation))
+    result.current.setActiveFile('main.tex')
+    result.current.onChange('local draft')
+
+    act(() => { result.current.discardLocalEdits() })
+    act(() => { vi.advanceTimersByTime(1500) })
+
+    expect(mutation.mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('surfaces a user-facing save error verbatim and keeps the draft', async () => {
+    const mutation = createMockMutation()
+    mutation.mutateAsync.mockRejectedValue(new UserFacingError('稿件已在其他位置更新，请重新加载后再保存'))
+    const { result } = renderHook(() => useAutoSave(mutation))
+    result.current.setActiveFile('main.tex')
+    result.current.onChange('draft')
+
+    await expect(result.current.saveNow()).rejects.toThrow('稿件已在其他位置更新，请重新加载后再保存')
+    expect(result.current.getContent()).toBe('draft')
   })
 })

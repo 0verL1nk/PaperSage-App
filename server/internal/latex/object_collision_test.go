@@ -25,7 +25,8 @@ func collisionDB(t *testing.T) (*gorm.DB, uuid.UUID, uuid.UUID) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&store.User{}, &store.Project{}, &store.LatexFile{}))
+	require.NoError(t, db.AutoMigrate(&store.User{}, &store.Project{}, &store.LatexFile{},
+		&store.ProjectSource{}, &store.SourceVersion{}, &store.LatexObjectCleanup{}))
 	user := store.User{Username: "test", PasswordHash: "test"}
 	require.NoError(t, db.Create(&user).Error)
 	project := store.Project{Name: "test", OwnerID: user.ID}
@@ -47,7 +48,7 @@ func TestRecreateRenamedFileKeepsBothObjects(t *testing.T) {
 
 	for _, tc := range []struct{ path, want string }{{"a.png", "replacement"}, {"b.png", "original"}} {
 		t.Run(tc.path, func(t *testing.T) {
-			content, _, err := svc.GetFileRaw(ctx, project, tc.path, user)
+			content, _, _, err := svc.GetFileRaw(ctx, project, tc.path, user)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, string(content))
 		})
@@ -128,7 +129,7 @@ func TestConcurrentCreateFailureKeepsWinnerObject(t *testing.T) {
 	require.NoError(t, <-firstResult)
 	close(storage.releaseSecond)
 	require.Error(t, <-secondResult)
-	content, _, err := svc.GetFileRaw(ctx, project, "same.png", user)
+	content, _, _, err := svc.GetFileRaw(ctx, project, "same.png", user)
 	require.NoError(t, err)
 	assert.Equal(t, "winner", string(content))
 }

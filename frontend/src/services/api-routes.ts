@@ -95,6 +95,23 @@ export const LATEX = {
     `${V1}/projects/${projectId}/latex/output/${buildId}/pdf`,
 } as const
 
+// --- Version history（项目版本）---
+export const VERSIONS = {
+  list: (projectId: string) => `${V1}/projects/${projectId}/version-snapshots`,
+  create: (projectId: string) => `${V1}/projects/${projectId}/version-snapshots`,
+  auto: (projectId: string) => `${V1}/projects/${projectId}/version-snapshots/auto`,
+  remove: (projectId: string, versionId: string) =>
+    `${V1}/projects/${projectId}/version-snapshots/${versionId}`,
+  restore: (projectId: string, versionId: string) =>
+    `${V1}/projects/${projectId}/version-snapshots/${versionId}/restore`,
+  files: (projectId: string, versionId: string) =>
+    `${V1}/projects/${projectId}/version-snapshots/${versionId}/files`,
+  diff: (projectId: string, versionId: string) =>
+    `${V1}/projects/${projectId}/version-snapshots/${versionId}/diff`,
+  raw: (projectId: string, versionId: string) =>
+    `${V1}/projects/${projectId}/version-snapshots/${versionId}/raw`,
+} as const
+
 // --- Compile diagnostics（浏览器 WASM 编译失败诊断）---
 export const DIAGNOSTICS = {
   report: `${V1}/compile-diagnostics`,
