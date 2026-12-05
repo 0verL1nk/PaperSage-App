@@ -47,10 +47,13 @@ test.describe('实验数据表格与分析', () => {
     await pasteAndParse(page)
 
     await expect(page.getByText('LaTeX 预览')).toBeVisible()
+    // 先给「准确率」列选择最大值为优，才能断言加粗；否则表格本身不会加粗。
+    await page.getByLabel('第 2 列加粗规则').click()
+    await page.getByRole('option', { name: '最大值为优' }).click()
     await page.getByRole('button', { name: '插入到编辑器' }).click()
 
     await expect.poll(() => saved(), { timeout: 8_000 }).toContain('\\toprule')
-    expect(saved()).toContain('Baseline & 88.1 \\\\')
+    expect(saved()).toContain('Baseline & 88.1 & 0.842 \\\\')
     expect(saved()).toContain('\\textbf{92.5}')
   })
 
