@@ -90,6 +90,16 @@ func Build(ctx context.Context, cfg *config.Settings) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("latex files init: %w", err)
 	}
+	// 版本历史留存参数（env 注入；默认 200 版 / 30 天 / 20 自动 / 100 手动）。
+	latexFiles.Retention = latex.VersionRetention{
+		MaxRevisions:    int64(cfg.LatexVersionMaxRevisions),
+		RetentionDays:   cfg.LatexVersionRetentionDays,
+		AutoSnapshotMax: int64(cfg.LatexVersionAutoSnapshotMax),
+		ManualMax:       int64(cfg.LatexVersionManualMax),
+		GCInterval:      time.Duration(cfg.LatexVersionGCIntervalHours) * time.Hour,
+	}
+	latexFiles.RequireExpectedRevision = cfg.LatexRequireExpectedRevision
+	latexFiles.StartGCRunner(ctx)
 	projSvc := projects.NewService(db, latex.CreateTemplate(latexFiles))
 
 	docSvc := documents.NewService(db, s3)
@@ -196,6 +206,7 @@ func Build(ctx context.Context, cfg *config.Settings) (*App, error) {
 	settings.Mount(v1, authSvc.AuthRequired(), setSvc)
 	syssettings.Mount(v1, adminMw, syssettings.NewService(db))
 	latex.MountFiles(v1, authSvc.AuthRequired(), latexFiles)
+	latex.MountVersionSnapshots(v1, authSvc.AuthRequired(), latexFiles)
 	latex.MountCompile(v1, authSvc.AuthRequired(), compileSvc, compileQueue)
 	research.Mount(v1, authSvc.AuthRequired(), researchSvc)
 	recheck.Mount(v1, authSvc.AuthRequired(), recheckSvc)

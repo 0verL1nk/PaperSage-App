@@ -232,9 +232,16 @@ func TestCompileDiagnosisHappyPathAndApply(t *testing.T) {
 	f.api.ServeHTTP(applyRec, applyReq)
 	require.Equal(t, http.StatusOK, applyRec.Code, applyRec.Body.String())
 
-	saved, err = f.stg.Get(t.Context(), f.s3Key)
+	// 版本化写入：当前内容落到新修订对象；旧对象保持不变（历史可回看）。
+	var applied store.LatexFile
+	require.NoError(t, f.db.Where("project_id = ? AND file_path = ?", f.projectID, "main.tex").First(&applied).Error)
+	require.NotNil(t, applied.S3Key)
+	saved, err = f.stg.Get(t.Context(), *applied.S3Key)
 	require.NoError(t, err)
 	assert.Contains(t, string(saved), "\\textbf{badcommand}")
+	oldSaved, err := f.stg.Get(t.Context(), f.s3Key)
+	require.NoError(t, err)
+	assert.Equal(t, content, string(oldSaved), "旧修订对象不得被覆盖")
 	require.NoError(t, f.db.Where("id = ?", proposalID).First(&proposal).Error)
 	assert.Equal(t, "applied", proposal.Status)
 }

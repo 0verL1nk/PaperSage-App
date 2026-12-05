@@ -22,11 +22,14 @@ export interface LatexFileItem {
   content_type: string
   size_bytes: number
   last_saved_at: string
+  /** 每次保存递增；版本历史用它确认两个版本是否是同一内容。 */
+  revision?: number
 }
 
 export interface LatexFileContent {
   path: string
   content: string
+  revision?: number
 }
 
 export interface CompileResponse {
@@ -99,9 +102,9 @@ export function fetchLatexFileContent(projectId: string, filePath: string, confi
   return getJson<LatexFileContent>(LATEX.fileContent(projectId, filePath), config)
 }
 
-export function saveLatexFile(projectId: string, filePath: string, content: string, config?: ApiRequestConfig<{ content: string }>) {
+export function saveLatexFile(projectId: string, filePath: string, content: string, config?: ApiRequestConfig<{ content: string }>): Promise<LatexFileItem> {
   if (useSessionStore.getState().isGuest) return saveGuestLatexFile(projectId, filePath, content)
-  return putJson<void, { content: string }>(
+  return putJson<LatexFileItem, { content: string }>(
     LATEX.fileContent(projectId, filePath),
     { content },
     config,

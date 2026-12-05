@@ -67,7 +67,7 @@ export class GuestStorageError extends Error {
 }
 
 export class GuestCapabilityError extends Error {
-  constructor(capability: 'AI 助手' | 'LaTeX 在线编译' | '云端 PDF' | '项目分组' | '资料整理' | '学术规范库' | '待复查提醒' | '提交前检查') {
+  constructor(capability: 'AI 助手' | 'LaTeX 在线编译' | '云端 PDF' | '项目分组' | '资料整理' | '学术规范库' | '待复查提醒' | '提交前检查' | '版本历史') {
     super(capability === '项目分组'
       ? '游客模式暂不支持项目分组；项目和文件仍会保存在此浏览器。'
       : `${capability}需要登录后连接云端服务。游客模式下，项目和文件仅保存在此浏览器。`)
@@ -475,12 +475,14 @@ export async function getGuestLatexFile(projectId: string, path: string): Promis
   })
 }
 
-export async function saveGuestLatexFile(projectId: string, path: string, content: string): Promise<void> {
+export async function saveGuestLatexFile(projectId: string, path: string, content: string): Promise<LatexFileItem> {
   return withStore('latexFiles', 'readwrite', async (tx) => {
     const store = tx.objectStore('latexFiles')
     const existing = await requestResult(store.index('projectPath').get([projectId, path])) as StoredLatexFile | undefined
     const timestamp = now()
-    store.put({ id: existing?.id ?? newId(), projectId, file_path: path, content_type: 'text/plain', size_bytes: new Blob([content]).size, last_saved_at: timestamp, content } satisfies StoredLatexFile)
+    const file: StoredLatexFile = { id: existing?.id ?? newId(), projectId, file_path: path, content_type: 'text/plain', size_bytes: new Blob([content]).size, last_saved_at: timestamp, content }
+    store.put(file)
+    return latexMetadata(file)
   })
 }
 

@@ -328,6 +328,18 @@ func seedProjectSourceChain(t *testing.T, db *gorm.DB, ownerID store.UUID, name 
 	require.NoError(t, db.Create(&store.AgentArtifact{
 		ProjectID: p.ID, Kind: "text", S3Key: "artifacts/report.txt", Mime: "text/plain",
 	}).Error)
+
+	// 版本历史链路：版本 → 文件指针（对 source_versions / project_sources 均 RESTRICT），
+	// 永久删除必须先清它，否则存过稿的项目删不掉。
+	snap := store.ProjectSnapshot{ProjectID: p.ID, Kind: "auto", Reason: "sync_import"}
+	require.NoError(t, db.Create(&snap).Error)
+	require.NoError(t, db.Create(&store.ProjectSnapshotFile{
+		SnapshotID: snap.ID, ProjectID: p.ID, SourceID: src.ID, SourceVersionID: v2.ID,
+		FilePath: "main.tex", SizeBytes: 10,
+	}).Error)
+	require.NoError(t, db.Create(&store.LatexObjectCleanup{
+		ProjectID: p.ID, ObjectKey: "latex-file-objects/" + p.ID.String() + "/orphan",
+	}).Error)
 	return p, src
 }
 
@@ -363,6 +375,9 @@ func TestPurgeProjectWithMaterialsRemovesWholeSourceChain(t *testing.T) {
 	assert.Zero(t, countRows[store.SourceSegment](t, ts.DB, "extraction_id IN (?)",
 		ts.DB.Model(&store.SourceExtraction{}).Select("id").Where("source_version_id IN (?)",
 			ts.DB.Model(&store.SourceVersion{}).Select("id").Where("source_id = ?", src.ID))))
+	assert.Zero(t, countRows[store.ProjectSnapshotFile](t, ts.DB, "project_id = ?", p.ID))
+	assert.Zero(t, countRows[store.ProjectSnapshot](t, ts.DB, "project_id = ?", p.ID))
+	assert.Zero(t, countRows[store.LatexObjectCleanup](t, ts.DB, "project_id = ?", p.ID))
 	assert.Zero(t, countRows[store.Project](t, ts.DB, "id = ?", p.ID))
 
 	// 已彻底删除的项目再次删除 → 404（只有零行才是「不在回收站」）。

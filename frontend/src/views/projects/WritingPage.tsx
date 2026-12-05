@@ -107,6 +107,8 @@ function toPdfFile(source: PdfRangeSource | { data: Uint8Array }) {
 }
 import { WritingFileTree, type FileTreeHandle } from './writing-file-tree'
 import { WritingPaneBar, type WritingPane } from './writing-pane-bar'
+import { VersionHistoryPanel } from './version-history-panel'
+import { useTranslation } from 'react-i18next'
 import { useIsMobile, useIsWide } from '@/hooks/use-compact-layout'
 import { WorkspaceTopBarAction, WorkspaceTopBarMenu } from '@/views/layout/workspace-chrome'
 import { useWorkspaceChrome } from '@/views/layout/workspace-chrome-context'
@@ -235,6 +237,7 @@ export function WritingPage() {
   // 检查页的「定位到该行」通过 ?file=&line= 把人和光标一起带过来。
   const search = useSearch({ strict: false }) as { file?: string; line?: number }
   const isGuest = useSessionStore((session) => session.isGuest)
+  const { t } = useTranslation()
   const { data: writingState } = useWritingState(projectId)
   const saveWritingState = useSaveWritingState(projectId)
   const phaseSyncStarted = useRef(false)
@@ -296,6 +299,8 @@ export function WritingPage() {
   const [editorContent, setEditorContent] = useState('')
   const [isLatexSetupOpen, setIsLatexSetupOpen] = useState(false)
   const [isFolderSyncOpen, setIsFolderSyncOpen] = useState(false)
+  const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
+  const [versionSaveFailed, setVersionSaveFailed] = useState(false)
   const handleCompileRef = useRef<((rootFile?: string) => void) | null>(null)
 
   // Refs
@@ -661,6 +666,18 @@ export function WritingPage() {
   const saveMutation = useSaveLatexFile(projectId)
   const autoSave = useAutoSave(saveMutation)
   useEffect(() => { beforeApplyRef.current = () => autoSave.saveNow() }, [autoSave])
+
+  // 打开版本历史前先落盘；保存失败也打开，由面板顶部如实提示。
+  const openVersionHistory = useCallback(async () => {
+    try {
+      await autoSave.saveNow()
+      setVersionSaveFailed(false)
+    } catch {
+      setVersionSaveFailed(true)
+    }
+    setIsVersionHistoryOpen(true)
+  }, [autoSave])
+
   const { saveNow: saveBeforeUpdate } = autoSave
   useEffect(() => {
     const prepare = (event: WindowEventMap[typeof PREPARE_UPDATE_EVENT]) => {
@@ -1569,6 +1586,34 @@ export function WritingPage() {
           <FolderSync size={14} />
         </Button>
       )}
+      {!isGuest && (isWide ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => void openVersionHistory()}
+        >
+          <History size={13} />
+          <span>{t('versions.title')}</span>
+        </Button>
+      ) : (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t('versions.title')}
+                className="rounded-md text-muted-foreground hover:text-foreground"
+                onClick={() => void openVersionHistory()}
+              >
+                <History size={14} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t('versions.title')}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      ))}
       <Button
         variant="default"
         size="sm"
@@ -1918,7 +1963,7 @@ export function WritingPage() {
 
               <div className={cn(
                 'flex flex-none items-center border-t border-border/40 bg-muted/10',
-                isMobile ? 'h-[40px] gap-1.5 px-2' : 'min-h-[44px] flex-wrap gap-x-2 gap-y-1 px-2 py-1',
+                isMobile ? 'min-h-11 gap-1.5 px-2' : 'min-h-[44px] flex-wrap gap-x-2 gap-y-1 px-2 py-1',
               )}>
                 <Button
                   variant="ghost"
@@ -1933,6 +1978,17 @@ export function WritingPage() {
                   {writingSuggestion.checking ? <Loader2 size={14} className="animate-spin" /> : <MessageSquare size={14} />}
                   {writingSuggestion.checking ? '正在批注…' : '批注本段'}
                 </Button>
+                {isMobile && !isGuest && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-11 min-h-11 gap-1 px-2 text-[11px]"
+                    onClick={() => void openVersionHistory()}
+                  >
+                    <History size={14} />
+                    {t('versions.title')}
+                  </Button>
+                )}
                 {isMobile && (
                   <Button
                     variant="ghost"
@@ -2344,6 +2400,18 @@ export function WritingPage() {
           onApplied={() => {
             void refetchFiles()
             void refetchFileContent()
+          }}
+        />
+      )}
+      {!isGuest && isVersionHistoryOpen && (
+        <VersionHistoryPanel
+          projectId={projectId}
+          open={isVersionHistoryOpen}
+          saveFailed={versionSaveFailed}
+          onOpenChange={(next) => {
+            setIsVersionHistoryOpen(next)
+            // 关闭后把焦点还给编辑器；面板本身不持有编辑器实例。
+            if (!next) window.requestAnimationFrame(() => editorRef.current?.focus())
           }}
         />
       )}

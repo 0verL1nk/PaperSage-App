@@ -111,7 +111,14 @@ describe('use-latex hooks', () => {
 
   describe('useSaveLatexFile', () => {
     it('calls saveLatexFile and invalidates queries', async () => {
-      mockedSaveLatexFile.mockResolvedValue(undefined)
+      mockedSaveLatexFile.mockResolvedValue({
+        id: '1',
+        file_path: 'main.tex',
+        content_type: 'text/x-tex',
+        size_bytes: 10,
+        last_saved_at: '2026-01-01T00:00:00Z',
+        revision: 2,
+      })
 
       const { result } = renderHook(() => useSaveLatexFile('proj-1'), { wrapper: createWrapper() })
 

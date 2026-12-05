@@ -91,7 +91,7 @@ func TestProposalApplyReject(t *testing.T) {
 		return p
 	}
 	content := func() string {
-		c, _, e := files.GetFileRaw(context.Background(), pid.UUID, "main.tex", uid.UUID)
+		c, _, _, e := files.GetFileRaw(context.Background(), pid.UUID, "main.tex", uid.UUID)
 		require.NoError(t, e)
 		return string(c)
 	}

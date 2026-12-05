@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -78,11 +79,23 @@ func validatePath(p string) (string, error) {
 	return normalized, nil
 }
 
+// VersionRetention 版本历史留存参数（bootstrap 从 env 注入；零值用默认）。
+type VersionRetention struct {
+	MaxRevisions    int64
+	RetentionDays   int
+	AutoSnapshotMax int64
+	ManualMax       int64
+	GCInterval      time.Duration
+}
+
 // FilesService LaTeX 文件管理（LRU 内容缓存 + S3 存储，全部注入）。
 type FilesService struct {
-	DB      *gorm.DB
-	Storage storage.Storage
-	cache   *lru.Cache[string, string] // s3_key → text content
+	DB        *gorm.DB
+	Storage   storage.Storage
+	Retention VersionRetention
+	// RequireExpectedRevision 为 true 时保存必须带 expected_revision（切换窗口）。
+	RequireExpectedRevision bool
+	cache                   *lru.Cache[string, string] // s3_key → text content
 }
 
 // NewFilesService wires the latex files domain（LRU 512 项，对齐 _MAX_CACHE_SIZE）。
@@ -91,7 +104,13 @@ func NewFilesService(db *gorm.DB, stg storage.Storage) (*FilesService, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &FilesService{DB: db, Storage: stg, cache: cache}, nil
+	return &FilesService{
+		DB: db, Storage: stg, cache: cache,
+		Retention: VersionRetention{
+			MaxRevisions: 200, RetentionDays: 30,
+			AutoSnapshotMax: 20, ManualMax: 100, GCInterval: 6 * time.Hour,
+		},
+	}, nil
 }
 
 func (s *FilesService) verifyProjectAccess(ctx context.Context, projectID, userID uuid.UUID) error {
@@ -128,14 +147,14 @@ func (s *FilesService) ListFiles(ctx context.Context, projectID, userID uuid.UUI
 	return files, nil
 }
 
-// GetFileRaw 返回原始字节与 content-type（文本走缓存）。
-func (s *FilesService) GetFileRaw(ctx context.Context, projectID uuid.UUID, filePath string, userID uuid.UUID) ([]byte, string, error) {
+// GetFileRaw 返回原始字节、content-type 与当前修订号（文本走缓存）。
+func (s *FilesService) GetFileRaw(ctx context.Context, projectID uuid.UUID, filePath string, userID uuid.UUID) ([]byte, string, int64, error) {
 	if err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
 	f, err := s.findByPath(ctx, projectID, filePath)
 	if err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
 	s3Key := ""
 	if f.S3Key != nil {
@@ -145,19 +164,20 @@ func (s *FilesService) GetFileRaw(ctx context.Context, projectID uuid.UUID, file
 	if f.ContentType != nil {
 		contentType = *f.ContentType
 	}
+	revision := s.fileRevision(ctx, f)
 	if hasExt(filePath, allowedExtensions) {
 		if cached, ok := s.cache.Get(s3Key); ok {
-			return []byte(cached), contentType, nil
+			return []byte(cached), contentType, revision, nil
 		}
 	}
 	content, err := s.Storage.Get(ctx, s3Key)
 	if err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
 	if hasExt(filePath, allowedExtensions) {
 		s.cache.Add(s3Key, string(content))
 	}
-	return content, contentType, nil
+	return content, contentType, revision, nil
 }
 
 // CreateFileBinary 创建文本或二进制文件。
@@ -175,8 +195,8 @@ func (s *FilesService) CreateFileBinary(ctx context.Context, projectID uuid.UUID
 
 	sum := md5.Sum(content)
 	hash := hex.EncodeToString(sum[:])
-	// 每次创建独立对象键：路径键在重命名后会被新建同路径文件复用并覆盖原对象。
-	s3Key := "latex-file-objects/" + projectID.String() + "/" + uuid.NewString()
+	// 内容寻址：同一内容在项目内只存一份；对象不可变，永不复用旧 key 覆盖写。
+	s3Key := objectKey(projectID, contentSHA256(content))
 	if err := s.Storage.Put(ctx, s3Key, content); err != nil {
 		return nil, err
 	}
@@ -187,6 +207,7 @@ func (s *FilesService) CreateFileBinary(ctx context.Context, projectID uuid.UUID
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
+	createdBy := store.UUID{UUID: userID}
 	f := store.LatexFile{
 		ProjectID:   store.UUID{UUID: projectID},
 		FilePath:    validated,
@@ -196,11 +217,31 @@ func (s *FilesService) CreateFileBinary(ctx context.Context, projectID uuid.UUID
 		S3Key:       &s3Key,
 		LastSavedAt: nowUTC(),
 	}
-	if err := s.DB.WithContext(ctx).Create(&f).Error; err != nil {
-		if deleteErr := s.Storage.Delete(ctx, s3Key); deleteErr != nil {
-			return nil, fmt.Errorf("save LaTeX file metadata: %w (clean up object: %v)", err, deleteErr)
+	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&f).Error; err != nil {
+			return err
 		}
-		s.cache.Remove(s3Key)
+		src := store.ProjectSource{ProjectID: store.UUID{UUID: projectID}, Kind: "latex", CurrentRevision: 1}
+		if err := tx.Create(&src).Error; err != nil {
+			return err
+		}
+		ver := store.SourceVersion{
+			SourceID: src.ID, Revision: 1, S3Key: s3Key,
+			ContentSHA256: contentSHA256(content), SizeBytes: int64(len(content)), CreatedBy: &createdBy,
+		}
+		if err := tx.Create(&ver).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&store.LatexFile{}).Where("id = ?", f.ID).
+			Update("source_id", src.ID).Error; err != nil {
+			return err
+		}
+		f.SourceID = &src.ID
+		return nil
+	})
+	if err != nil {
+		// 内容寻址对象可能被同内容文件共用，不能直接删；无引用时入队回收。
+		s.enqueueObjectCleanupIfUnreferenced(ctx, store.UUID{UUID: projectID}, s3Key)
 		return nil, err
 	}
 	return &f, nil
@@ -234,7 +275,8 @@ func (s *FilesService) CreateFileBinaryWithImport(ctx context.Context, projectID
 	}
 	md5Digest := md5.Sum(content)
 	contentHash := hex.EncodeToString(md5Digest[:])
-	s3Key := storage.BuildKey(projectID.String(), "_imports/"+key.BundleID.String()+"/"+key.LocalID.String())
+	s3Key := objectKey(projectID, contentSHA256(content))
+	createdBy := store.UUID{UUID: userID}
 	file := store.LatexFile{
 		ProjectID: store.UUID{UUID: projectID}, FilePath: validated,
 		ContentType: &contentType, SizeBytes: int64(len(content)), ContentHash: &contentHash,
@@ -262,11 +304,31 @@ func (s *FilesService) CreateFileBinaryWithImport(ctx context.Context, projectID
 			return err
 		}
 		objectWritten = true
-		return tx.Create(&file).Error
+		if err := tx.Create(&file).Error; err != nil {
+			return err
+		}
+		src := store.ProjectSource{ProjectID: store.UUID{UUID: projectID}, Kind: "latex", CurrentRevision: 1}
+		if err := tx.Create(&src).Error; err != nil {
+			return err
+		}
+		ver := store.SourceVersion{
+			SourceID: src.ID, Revision: 1, S3Key: s3Key,
+			ContentSHA256: contentSHA256(content), SizeBytes: int64(len(content)), CreatedBy: &createdBy,
+		}
+		if err := tx.Create(&ver).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&store.LatexFile{}).Where("id = ?", file.ID).
+			Update("source_id", src.ID).Error; err != nil {
+			return err
+		}
+		file.SourceID = &src.ID
+		return nil
 	})
 	if err != nil {
 		if objectWritten {
-			_ = s.Storage.Delete(ctx, s3Key)
+			// 对象按内容共享，不能直接删；无引用时入队回收。
+			s.enqueueObjectCleanupIfUnreferenced(ctx, store.UUID{UUID: projectID}, s3Key)
 		}
 		return nil, err
 	}
@@ -285,14 +347,36 @@ func (s *FilesService) CreateFileWithImport(ctx context.Context, projectID uuid.
 	return s.CreateFileBinaryWithImport(ctx, projectID, p, []byte(content), "text/plain", userID, key)
 }
 
-// UpdateFile 更新内容（md5 相同则跳过上传）。
+// UpdateFile 保存内容：每次保存 = 新建一条不可变修订并推进指针，
+// 绝不原地覆盖对象（旧稿永远可读）。内容与当前修订相同则直接返回。
 func (s *FilesService) UpdateFile(ctx context.Context, projectID uuid.UUID, filePath, content string, userID uuid.UUID) (*store.LatexFile, error) {
+	return s.updateFile(ctx, projectID, filePath, content, userID, nil)
+}
+
+// UpdateFileExpecting 在保存时校验客户端看到的修订号：
+// 不匹配返回 409，由前端保留输入并提示重新加载，绝不静默覆盖。
+func (s *FilesService) UpdateFileExpecting(ctx context.Context, projectID uuid.UUID, filePath, content string,
+	userID uuid.UUID, expected *int64) (*store.LatexFile, error) {
+	return s.updateFile(ctx, projectID, filePath, content, userID, expected)
+}
+
+func (s *FilesService) updateFile(ctx context.Context, projectID uuid.UUID, filePath, content string,
+	userID uuid.UUID, expected *int64) (*store.LatexFile, error) {
 	if err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
 		return nil, err
 	}
 	f, err := s.findByPath(ctx, projectID, filePath)
 	if err != nil {
 		return nil, err
+	}
+	if expected != nil {
+		rev := int64(0)
+		if f.SourceID != nil {
+			rev = s.fileRevision(ctx, f)
+		}
+		if rev != *expected {
+			return nil, ErrRevisionConflict
+		}
 	}
 	contentBytes := []byte(content)
 	sum := md5.Sum(contentBytes)
@@ -301,26 +385,101 @@ func (s *FilesService) UpdateFile(ctx context.Context, projectID uuid.UUID, file
 	if f.ContentHash != nil && strings.TrimSpace(*f.ContentHash) == newHash {
 		return f, nil // 内容未变，跳过
 	}
-	s3Key := ""
-	if f.S3Key != nil {
-		s3Key = *f.S3Key
+	// 存量文件先惰性回填 revision 1（独立事务；并发回填由唯一约束仲裁）。
+	if f.SourceID == nil {
+		if err := s.backfillFileSource(ctx, f.ID, userID); err != nil {
+			return nil, err
+		}
+		if f, err = s.findByPath(ctx, projectID, filePath); err != nil {
+			return nil, err
+		}
 	}
+
+	sha := contentSHA256(contentBytes)
+	s3Key := objectKey(projectID, sha)
 	if err := s.Storage.Put(ctx, s3Key, contentBytes); err != nil {
 		return nil, err
 	}
 	s.cache.Add(s3Key, content)
 	now := nowUTC()
-	_ = s.DB.WithContext(ctx).Model(&store.LatexFile{}).Where("id = ?", f.ID).
-		Updates(map[string]any{
-			"content_hash": newHash, "size_bytes": len(contentBytes), "last_saved_at": now,
-		}).Error
-	f.ContentHash = &newHash
-	f.SizeBytes = int64(len(contentBytes))
-	f.LastSavedAt = now
-	return f, nil
+	createdBy := store.UUID{UUID: userID}
+
+	var saved *store.LatexFile
+	for attempt := 0; attempt < 5; attempt++ {
+		err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var locked store.LatexFile
+			if err := tx.Where("project_id = ? AND file_path = ?",
+				store.UUID{UUID: projectID}, filePath).First(&locked).Error; err != nil {
+				return fmt.Errorf("File not found") //nolint:staticcheck // ST1005: python 契约文案
+			}
+			if locked.SourceID == nil {
+				return errRevisionRace // 回填发生在事务外，重试即可看到
+			}
+			var src store.ProjectSource
+			if err := tx.Where("id = ?", *locked.SourceID).First(&src).Error; err != nil {
+				return err
+			}
+			if expected != nil && src.CurrentRevision != *expected {
+				return ErrRevisionConflict // 校验与写入之间被并发推进
+			}
+			var cur store.SourceVersion
+			if err := tx.Where("source_id = ? AND revision = ?", *locked.SourceID, src.CurrentRevision).
+				First(&cur).Error; err != nil {
+				return err
+			}
+			if strings.TrimSpace(cur.ContentSHA256) == sha ||
+				(locked.ContentHash != nil && strings.TrimSpace(*locked.ContentHash) == newHash) {
+				saved = &locked // 内容未变：不新增修订
+				return nil
+			}
+			if _, err := publishRevision(ctx, tx, *locked.SourceID, s3Key, sha,
+				int64(len(contentBytes)), &createdBy, nil); err != nil {
+				return err
+			}
+			if err := tx.Model(&store.LatexFile{}).Where("id = ?", locked.ID).
+				Updates(map[string]any{
+					"content_hash": newHash, "size_bytes": int64(len(contentBytes)),
+					"s3_key": s3Key, "last_saved_at": now,
+				}).Error; err != nil {
+				return err
+			}
+			locked.ContentHash = &newHash
+			locked.SizeBytes = int64(len(contentBytes))
+			locked.S3Key = &s3Key
+			locked.LastSavedAt = now
+			saved = &locked
+			return nil
+		})
+		if !errors.Is(err, errRevisionRace) {
+			break
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
 }
 
-// DeleteFile 删除文件（S3 对象 + 缓存 + 记录）。
+// backfillFileSource 独立事务惰性回填 revision 1；并发抢输时整事务回滚后重试。
+func (s *FilesService) backfillFileSource(ctx context.Context, fileID store.UUID, userID uuid.UUID) error {
+	createdBy := store.UUID{UUID: userID}
+	for attempt := 0; attempt < 5; attempt++ {
+		err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var f store.LatexFile
+			if err := tx.Where("id = ?", fileID).First(&f).Error; err != nil {
+				return err
+			}
+			return s.ensureFileSource(ctx, tx, &f, &createdBy)
+		})
+		if !errors.Is(err, errRevisionRace) {
+			return err
+		}
+	}
+	return errRevisionRace
+}
+
+// DeleteFile 软删文件记录；对象与历史修订保留，供版本对比与恢复读取。
+// 对象只由 GC 在确认无任何修订引用后回收。
 func (s *FilesService) DeleteFile(ctx context.Context, projectID uuid.UUID, filePath string, userID uuid.UUID) error {
 	if err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
 		return err
@@ -329,9 +488,11 @@ func (s *FilesService) DeleteFile(ctx context.Context, projectID uuid.UUID, file
 	if err != nil {
 		return err
 	}
-	if f.S3Key != nil {
-		_ = s.Storage.Delete(ctx, *f.S3Key)
-		s.cache.Remove(*f.S3Key)
+	if f.SourceID == nil {
+		// 删除前先登记 revision 1，否则文件历史从此不可考。
+		if err := s.backfillFileSource(ctx, f.ID, userID); err != nil {
+			return err
+		}
 	}
 	return s.DB.WithContext(ctx).Delete(f).Error
 }
@@ -411,9 +572,10 @@ func (s *FilesService) DeleteFolder(ctx context.Context, projectID uuid.UUID, fo
 	files := filesWithPrefix(ctx, s.DB, projectID, prefix)
 	for i := range files {
 		f := &files[i]
-		if f.S3Key != nil {
-			_ = s.Storage.Delete(ctx, *f.S3Key)
-			s.cache.Remove(*f.S3Key)
+		if f.SourceID == nil {
+			if err := s.backfillFileSource(ctx, f.ID, userID); err != nil {
+				return 0, err
+			}
 		}
 		_ = s.DB.WithContext(ctx).Delete(f).Error
 	}
@@ -509,15 +671,16 @@ type fileResponse struct {
 	FilePath    string        `json:"file_path"`
 	ContentType *string       `json:"content_type"`
 	SizeBytes   int64         `json:"size_bytes"`
+	Revision    int64         `json:"revision"`
 	LastSavedAt *dto.JSONTime `json:"last_saved_at"`
 	CreatedAt   dto.JSONTime  `json:"created_at"`
 	UpdatedAt   dto.JSONTime  `json:"updated_at"`
 }
 
-func toFileResponse(f *store.LatexFile) fileResponse {
+func toFileResponse(f *store.LatexFile, revision int64) fileResponse {
 	r := fileResponse{
 		ID: f.ID.UUID, FilePath: f.FilePath, ContentType: f.ContentType,
-		SizeBytes: f.SizeBytes,
+		SizeBytes: f.SizeBytes, Revision: revision,
 		CreatedAt: dto.JSONTime{Time: f.CreatedAt},
 		UpdatedAt: dto.JSONTime{Time: f.UpdatedAt},
 	}
@@ -526,6 +689,30 @@ func toFileResponse(f *store.LatexFile) fileResponse {
 	}
 	return r
 }
+
+// fileRevision 返回文件当前修订号（未版本化返回 0）。
+func (s *FilesService) fileRevision(ctx context.Context, f *store.LatexFile) int64 {
+	if f.SourceID == nil {
+		return 0
+	}
+	var src store.ProjectSource
+	if err := s.DB.WithContext(ctx).Where("id = ?", *f.SourceID).First(&src).Error; err != nil {
+		return 0
+	}
+	return src.CurrentRevision
+}
+
+func revisionOf(f *store.LatexFile, revs map[store.UUID]int64) int64 {
+	if f.SourceID == nil {
+		return 0
+	}
+	return revs[*f.SourceID]
+}
+
+var (
+	ErrRevisionConflict = &SnapshotError{Code: http.StatusConflict, Info: "稿件已在其他位置更新，请重新加载后再保存", Reason: "revision_conflict"}
+	ErrRevisionRequired = &SnapshotError{Code: http.StatusPreconditionRequired, Info: "保存请求缺少版本信息，请刷新页面后重试", Reason: "revision_required"}
+)
 
 // ContractError 承载与 Python 响应逐字节一致的错误文案。
 // 已知错误类型化（而非裸 fmt.Errorf）是 Go 惯用法；文案属于边界层
@@ -564,7 +751,7 @@ func MountFiles(rg *gin.RouterGroup, authMw gin.HandlerFunc, s *FilesService) {
 			s.listHandler(projectID, uid)(c)
 			return
 		}
-		content, ctype, err := s.GetFileRaw(c.Request.Context(), projectID(c), fp, uid(c))
+		content, ctype, revision, err := s.GetFileRaw(c.Request.Context(), projectID(c), fp, uid(c))
 		if err != nil {
 			httpapi.WriteError(c.Writer, errText(404, err.Error()))
 			return
@@ -582,24 +769,37 @@ func MountFiles(rg *gin.RouterGroup, authMw gin.HandlerFunc, s *FilesService) {
 			_, _ = c.Writer.Write(content)
 			return
 		}
-		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(gin.H{"path": fp, "content": string(content)}, ""))
+		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(gin.H{
+			"path": fp, "content": string(content), "revision": revision,
+		}, ""))
 	})
 
 	g.PUT("/*fp", func(c *gin.Context) {
 		fp := strings.TrimPrefix(c.Param("fp"), "/")
 		var req struct {
-			Content string `json:"content"`
+			Content          string `json:"content"`
+			ExpectedRevision *int64 `json:"expected_revision"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			httpapi.WriteError(c.Writer, httpapi.ErrValidation)
 			return
 		}
-		f, err := s.UpdateFile(c.Request.Context(), projectID(c), fp, req.Content, uid(c))
+		if req.ExpectedRevision == nil && s.RequireExpectedRevision {
+			writeSnapshotError(c, ErrRevisionRequired)
+			return
+		}
+		f, err := s.UpdateFileExpecting(c.Request.Context(), projectID(c), fp, req.Content, uid(c), req.ExpectedRevision)
 		if err != nil {
+			var se *SnapshotError
+			if errors.As(err, &se) {
+				writeSnapshotError(c, se)
+				return
+			}
 			httpapi.WriteError(c.Writer, errText(404, err.Error()))
 			return
 		}
-		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(toFileResponse(f), ""))
+		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(
+			toFileResponse(f, s.fileRevision(c.Request.Context(), f)), ""))
 	})
 
 	// POST 内部分发：/folder/rename、{path}/rename、{path}/move（对齐 FastAPI 注册顺序）
@@ -643,7 +843,8 @@ func MountFiles(rg *gin.RouterGroup, authMw gin.HandlerFunc, s *FilesService) {
 				httpapi.WriteError(c.Writer, errText(400, err.Error()))
 				return
 			}
-			_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(toFileResponse(f), ""))
+			_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(
+				toFileResponse(f, s.fileRevision(c.Request.Context(), f)), ""))
 		case strings.HasSuffix(fp, "/move"):
 			oldPath := strings.TrimSuffix(fp, "/move")
 			var req struct {
@@ -658,7 +859,8 @@ func MountFiles(rg *gin.RouterGroup, authMw gin.HandlerFunc, s *FilesService) {
 				httpapi.WriteError(c.Writer, errText(400, err.Error()))
 				return
 			}
-			_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(toFileResponse(f), ""))
+			_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(
+				toFileResponse(f, s.fileRevision(c.Request.Context(), f)), ""))
 		default:
 			httpapi.WriteError(c.Writer, errText(404, "Not Found"))
 		}
@@ -704,9 +906,10 @@ func (s *FilesService) listHandler(projectID, uid func(*gin.Context) uuid.UUID) 
 			httpapi.WriteError(c.Writer, errText(404, err.Error()))
 			return
 		}
+		revs := s.currentRevisions(c.Request.Context(), files)
 		out := make([]fileResponse, 0, len(files))
 		for i := range files {
-			out = append(out, toFileResponse(&files[i]))
+			out = append(out, toFileResponse(&files[i], revisionOf(&files[i], revs)))
 		}
 		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(gin.H{"files": out}, ""))
 	}
@@ -749,7 +952,8 @@ func (s *FilesService) createHandler(projectID, uid func(*gin.Context) uuid.UUID
 				writeLatexCreateError(c, err)
 				return
 			}
-			_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(toFileResponse(f), ""))
+			_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(
+				toFileResponse(f, s.fileRevision(c.Request.Context(), f)), ""))
 			return
 		}
 		var req struct {
@@ -765,6 +969,7 @@ func (s *FilesService) createHandler(projectID, uid func(*gin.Context) uuid.UUID
 			writeLatexCreateError(c, err)
 			return
 		}
-		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(toFileResponse(f), ""))
+		_ = httpapi.WriteEnvelope(c.Writer, 200, httpapi.Success(
+			toFileResponse(f, s.fileRevision(c.Request.Context(), f)), ""))
 	}
 }
