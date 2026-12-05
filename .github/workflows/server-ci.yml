@@ -157,6 +157,12 @@ jobs:
       - name: go test -race -shuffle
         if: matrix.os != 'ubuntu-latest'
         run: go test ./internal/... -race -shuffle=on -count=1
+      # HELE-105：该用例曾在 Windows 上偶发撞 go test 10 分钟默认超时（根因是
+      # SQLite fsync，已由 testdb WAL 修复）。全量只跑一次不足以证明重复稳定，
+      # 这里固定重复 20 次作为回归证据，失败即拦。
+      - name: "windows stress: legacy chat run reuse (HELE-105)"
+        if: matrix.os == 'windows-latest'
+        run: go test -count=20 -race ./internal/agent -run '^TestLegacyChatReusesCommittedRun$' -v
       # Linux 覆盖率回归门槛：保持当前 48% 基线不下降；80% 是长期目标，
       # 等新增领域测试覆盖后逐步抬高，避免未覆盖的历史包阻塞所有 CI。
       - name: coverage gate (≥ 48%)
