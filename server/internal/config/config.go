@@ -19,7 +19,7 @@ type Settings struct {
 	DatabaseMigrationURL     string `env:"DATABASE_MIGRATION_URL"`
 	RunDBMigrations          bool   `env:"RUN_DB_MIGRATIONS" envDefault:"true"`
 	DBMaxOpenConns           int    `env:"DB_MAX_OPEN_CONNS" envDefault:"10"`
-	DBMaxIdleConns           int    `env:"DB_MAX_IDLE_CONNS" envDefault:"2"`
+	DBMaxIdleConns           int    `env:"DB_MAX_IDLE_CONNS" envDefault:"10"`
 	DBConnMaxLifetimeSeconds int    `env:"DB_CONN_MAX_LIFETIME_SECONDS" envDefault:"1800"`
 	RedisURL                 string `env:"REDIS_URL"`
 

@@ -122,6 +122,28 @@ func TestCORSHeaders(t *testing.T) {
 	assert.Contains(t, exposed, "fileid")
 	assert.Contains(t, exposed, "fontid")
 	assert.Contains(t, exposed, "x-papersage-resource-revision")
+	assert.Contains(t, exposed, "server-timing")
+}
+
+// 预检缓存与 Server-Timing 是热路径的降延迟手段：前者去掉重复 OPTIONS 往返，
+// 后者让端到端耗时里的服务端与 SQL 往返可被直接读出。
+func TestPreflightCacheAndServerTiming(t *testing.T) {
+	srv := httptest.NewServer(New(testLogger()))
+	t.Cleanup(srv.Close)
+
+	resp := get(t, srv.URL+"/health")
+	timing := resp.Header.Get("Server-Timing")
+	assert.Contains(t, timing, "app;dur=")
+	assert.Contains(t, timing, `db;desc="0 queries"`)
+
+	req, err := http.NewRequest(http.MethodOptions, srv.URL+"/api/v1/projects/", nil)
+	require.NoError(t, err)
+	req.Header.Set("Origin", "http://localhost:5173")
+	req.Header.Set("Access-Control-Request-Method", http.MethodPut)
+	pre, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pre.Body.Close() })
+	assert.Equal(t, "600", pre.Header.Get("Access-Control-Max-Age"))
 }
 
 func TestCORSAllowsLocalImportIdempotencyHeaders(t *testing.T) {

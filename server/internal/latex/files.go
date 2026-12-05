@@ -135,6 +135,28 @@ func (s *FilesService) findByPath(ctx context.Context, projectID uuid.UUID, file
 	return &f, nil
 }
 
+// findOwnedFile 一次 JOIN 完成归属校验与取文件，热路径少一次串行查询。
+// 未命中时补一次归属查询，保证 "Project not found" / "File not found" 两条
+// 404 文案仍可区分（错误路径多一条查询无所谓）。
+func (s *FilesService) findOwnedFile(ctx context.Context, projectID, userID uuid.UUID,
+	filePath string) (*store.LatexFile, error) {
+	var f store.LatexFile
+	err := s.DB.WithContext(ctx).
+		Model(&store.LatexFile{}).
+		Select("latex_files.*").
+		Joins("JOIN projects ON projects.id = latex_files.project_id").
+		Where("latex_files.project_id = ? AND latex_files.file_path = ? AND projects.owner_id = ? AND projects.deleted_at IS NULL",
+			store.UUID{UUID: projectID}, filePath, store.UUID{UUID: userID}).
+		First(&f).Error
+	if err == nil {
+		return &f, nil
+	}
+	if verr := s.verifyProjectAccess(ctx, projectID, userID); verr != nil {
+		return nil, verr
+	}
+	return nil, fmt.Errorf("File not found") //nolint:staticcheck // ST1005: python 契约文案
+}
+
 // ListFiles 列出项目全部文件（按 file_path 排序）。
 func (s *FilesService) ListFiles(ctx context.Context, projectID, userID uuid.UUID) ([]store.LatexFile, error) {
 	if err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
@@ -149,10 +171,7 @@ func (s *FilesService) ListFiles(ctx context.Context, projectID, userID uuid.UUI
 
 // GetFileRaw 返回原始字节、content-type 与当前修订号（文本走缓存）。
 func (s *FilesService) GetFileRaw(ctx context.Context, projectID uuid.UUID, filePath string, userID uuid.UUID) ([]byte, string, int64, error) {
-	if err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
-		return nil, "", 0, err
-	}
-	f, err := s.findByPath(ctx, projectID, filePath)
+	f, err := s.findOwnedFile(ctx, projectID, userID, filePath)
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -360,15 +379,26 @@ func (s *FilesService) UpdateFileExpecting(ctx context.Context, projectID uuid.U
 	return s.updateFile(ctx, projectID, filePath, content, userID, expected)
 }
 
+// UpdateFileRecord 复用调用方已读出的文件记录（归属已校验），跳过 verify + find
+// 两次串行查询；写入语义与 UpdateFile 完全一致（新修订、不原地覆盖）。
+// 记录里的 content_hash 读到时即写入基准：若读-改-写之间被别人推进过修订，
+// 事务内比对失败返回 ErrRevisionConflict，绝不拿旧基准覆盖新稿。
+func (s *FilesService) UpdateFileRecord(ctx context.Context, f *store.LatexFile, content string,
+	userID uuid.UUID) (*store.LatexFile, error) {
+	return s.updateFileWith(ctx, f.ProjectID.UUID, f.FilePath, content, userID, nil, f)
+}
+
 func (s *FilesService) updateFile(ctx context.Context, projectID uuid.UUID, filePath, content string,
 	userID uuid.UUID, expected *int64) (*store.LatexFile, error) {
-	if err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
-		return nil, err
-	}
-	f, err := s.findByPath(ctx, projectID, filePath)
+	f, err := s.findOwnedFile(ctx, projectID, userID, filePath)
 	if err != nil {
 		return nil, err
 	}
+	return s.updateFileWith(ctx, projectID, filePath, content, userID, expected, f)
+}
+
+func (s *FilesService) updateFileWith(ctx context.Context, projectID uuid.UUID, filePath, content string,
+	userID uuid.UUID, expected *int64, f *store.LatexFile) (*store.LatexFile, error) {
 	if expected != nil {
 		rev := int64(0)
 		if f.SourceID != nil {
@@ -409,6 +439,7 @@ func (s *FilesService) updateFile(ctx context.Context, projectID uuid.UUID, file
 	createdBy := store.UUID{UUID: userID}
 
 	var saved *store.LatexFile
+	var err error
 	for attempt := 0; attempt < 5; attempt++ {
 		err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var locked store.LatexFile
@@ -418,6 +449,12 @@ func (s *FilesService) updateFile(ctx context.Context, projectID uuid.UUID, file
 			}
 			if locked.SourceID == nil {
 				return errRevisionRace // 回填发生在事务外，重试即可看到
+			}
+			// f 是本请求读到的记录：哈希已变说明读-改-写之间被别人覆盖，
+			// 拿旧基准写回就是数据丢失（零额外查询的乐观锁）。
+			if f.ContentHash != nil && (locked.ContentHash == nil ||
+				strings.TrimSpace(*locked.ContentHash) != strings.TrimSpace(*f.ContentHash)) {
+				return ErrRevisionConflict
 			}
 			var src store.ProjectSource
 			if err := tx.Where("id = ?", *locked.SourceID).First(&src).Error; err != nil {

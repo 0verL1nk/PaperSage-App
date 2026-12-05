@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'
 import i18n from '@/i18n'
 import { FrontendApiError, UserFacingError } from '@/services/errors'
-import { latexKeys } from '@/lib/query-keys'
 
 // Mock the latex-api module
 vi.mock('@/services/latex-api', () => ({
@@ -28,6 +27,7 @@ vi.mock('react-pdf', () => ({
 }))
 
 import {
+  latexKeys,
   useLatexFiles,
   useLatexFileContent,
   useSaveLatexFile,
@@ -180,6 +180,29 @@ describe('use-latex hooks', () => {
 
       expect(result.current.error).toBeInstanceOf(UserFacingError)
       expect(result.current.error?.message).toBe('稿件已在其他位置更新，请重新加载后再保存')
+    })
+
+    // 保存后不应再拉一次整份正文：内容就是客户端刚提交的，直接写缓存。
+    it('primes the content cache instead of refetching it', async () => {
+      mockedSaveLatexFile.mockResolvedValue({
+        id: '1',
+        file_path: 'main.tex',
+        content_type: 'text/x-tex',
+        size_bytes: 10,
+        last_saved_at: '2026-01-01T00:00:00Z',
+        revision: 2,
+      })
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children)
+
+      const { result } = renderHook(() => useSaveLatexFile('proj-1'), { wrapper })
+      result.current.mutate({ filePath: 'main.tex', content: 'saved body' })
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(queryClient.getQueryData(latexKeys.content('proj-1', 'main.tex')))
+        .toEqual({ path: 'main.tex', content: 'saved body' })
+      expect(queryClient.getQueryState(latexKeys.content('proj-1', 'main.tex'))?.isInvalidated).toBe(false)
     })
   })
 

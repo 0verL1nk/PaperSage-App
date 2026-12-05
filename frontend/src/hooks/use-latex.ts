@@ -48,7 +48,7 @@ export function useLatexFileContent(projectId: string, filePath: string | null) 
 export function useSaveLatexFile(projectId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ filePath, content }: { filePath: string; content: string }) => {
+mutationFn: async ({ filePath, content }: { filePath: string; content: string }) => {
       // 用文件列表缓存里的 revision 作为写入基准：别处已更新时后端会拒绝，
       // 避免静默覆盖。缓存里没有或为 0（存量文件尚未登记修订）就不带，
       // 交给后端判断——带 0 会让首次保存被判成冲突。
@@ -72,9 +72,12 @@ export function useSaveLatexFile(projectId: string) {
       }
     },
     onSuccess: async (saved, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: latexKeys.content(projectId, variables.filePath),
-      })
+      // 服务端原样保存刚提交的正文：直接写缓存，避免保存后立刻回拉整份文件
+      // （24 KB 正文 = 一次下行 + 一次跨域预检）。
+      queryClient.setQueryData(
+        latexKeys.content(projectId, variables.filePath),
+        { path: variables.filePath, content: variables.content },
+      )
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
       // 把新 revision 写回文件列表缓存，下一次保存以它为准；否则连续保存会
       // 一直用打开文件时的旧值而被拒绝。
