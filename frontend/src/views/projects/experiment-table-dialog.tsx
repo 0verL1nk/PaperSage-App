@@ -2,12 +2,15 @@ import { useMemo, useRef, useState } from 'react'
 import { Copy, FileUp, Table2 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { EmptyState } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { FileInput } from '@/components/ui/file-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { buildBooktabs, displayRows } from '@/lib/experiment-table/booktabs'
@@ -122,7 +125,7 @@ export function ExperimentTableDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Table2 size={16} /> 实验数据 → 表格与分析</DialogTitle>
           <DialogDescription>
-            表格由浏览器内的确定性解析生成，数值不会被模型改写；分析草稿由真实模型基于这张表、项目规范与章节计划生成。
+            表格由浏览器按固定规则解析生成，数值不会被模型改写；分析草稿由真实模型基于这张表、项目规范与章节计划生成。
           </DialogDescription>
         </DialogHeader>
 
@@ -136,11 +139,9 @@ export function ExperimentTableDialog({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Label className="text-xs">粘贴 CSV / TSV（Excel 直接复制即可）</Label>
-                <input
+                <FileInput
                   ref={fileInputRef}
-                  type="file"
                   accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
-                  className="hidden"
                   onChange={(event) => void handleFile(event)}
                 />
                 <Button type="button" size="sm" variant="outline" className="min-h-11 md:min-h-8" onClick={() => fileInputRef.current?.click()}>
@@ -172,15 +173,17 @@ export function ExperimentTableDialog({
               </p>
             )}
             {warnings.length > 0 && (
-              <ul className="list-disc rounded-md border border-amber-500/40 bg-amber-500/5 p-2 pl-6 text-xs text-amber-700 dark:text-amber-400">
+              <ul className="list-disc rounded-md border border-warning/40 bg-warning/5 p-2 pl-6 text-xs text-warning-strong">
                 {warnings.map((warning) => <li key={warning}>{warning}</li>)}
               </ul>
             )}
 
             {!table && !error && (
-              <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                粘贴或上传实验数据后点「解析数据」，这里会出现表格预览。
-              </p>
+              <EmptyState
+                compact
+                title="还没有可预览的表格"
+                description="粘贴或上传实验数据后点「解析数据」，这里会出现表格预览。"
+              />
             )}
 
             {table && (
@@ -207,11 +210,11 @@ export function ExperimentTableDialog({
                 </div>
 
                 <div className="max-h-72 overflow-auto rounded-md border">
-                  <table className="w-full min-w-max text-sm">
-                    <thead className="sticky top-0 z-10 bg-muted">
-                      <tr>
+                  <Table className="min-w-max">
+                    <TableHeader className="sticky top-0 z-10 bg-muted">
+                      <TableRow>
                         {table.headers.map((header, index) => (
-                          <th key={index} className="min-w-36 border-b p-1.5 text-left align-top">
+                          <TableHead key={index} className="min-w-36 p-1.5 align-top">
                             <Input
                               aria-label={`第 ${index + 1} 列表头`}
                               value={header}
@@ -226,20 +229,20 @@ export function ExperimentTableDialog({
                                 {BOLD_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
                               </SelectContent>
                             </Select>
-                          </th>
+                          </TableHead>
                         ))}
-                      </tr>
-                    </thead>
-                    <tbody>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {displayTable?.rows.map((row, rowIndex) => (
-                        <tr key={rowIndex} className="border-b last:border-0">
+                        <TableRow key={rowIndex}>
                           {row.map((cell, columnIndex) => (
-                            <td key={columnIndex} className="px-2 py-1.5 whitespace-nowrap">{cell}</td>
+                            <TableCell key={columnIndex} className="px-2 py-1.5 whitespace-nowrap">{cell}</TableCell>
                           ))}
-                        </tr>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
 
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -285,6 +288,7 @@ export function ExperimentTableDialog({
             {table && displayTable ? (
               <ExperimentAnalysisPanel
                 projectId={projectId}
+                activeFilePath={activeFilePath}
                 table={displayTable}
                 bold={bold}
                 caption={caption}
@@ -293,9 +297,11 @@ export function ExperimentTableDialog({
                 onBeforeGenerate={onBeforeGenerate}
               />
             ) : (
-              <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                先在「表格生成」里解析实验数据，再来生成有据分析草稿。
-              </p>
+              <EmptyState
+                compact
+                title="先解析实验数据"
+                description="在「表格生成」里解析实验数据后，再来生成有据分析草稿。"
+              />
             )}
             {activeFilePath && table && (
               <p className="mt-2 text-[11px] text-muted-foreground">插入目标：{activeFilePath}</p>

@@ -1,6 +1,6 @@
 import '@/lib/monaco-setup'
 import { cn } from '@/lib/utils'
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import { useParams, useSearch } from '@tanstack/react-router'
 import { useSaveWritingState, useWritingState } from '@/services/writing-state-api'
@@ -77,7 +77,10 @@ import { LatexEnvironmentSetup } from '@/components/domain/latex-environment-set
 import { FolderSyncDialog } from '@/components/domain/folder-sync-dialog'
 import { classifyCompileFailure, compileFailureMessage, isLatexAuxiliaryFile } from '@/lib/latex/compile-error'
 import { createLatexFile, deleteLatexFile, fetchLatexFileBytes, fetchLatexFileContent, saveLatexFile, uploadLatexFile } from '@/services/latex-api'
-import { ExperimentTableDialog } from './experiment-table-dialog'
+// 实验表格对话框依赖 CSV 解析与十进制运算库，只在用户打开时才加载，避免撑大首屏入口包。
+const ExperimentTableDialog = lazy(() =>
+  import('./experiment-table-dialog').then((module) => ({ default: module.ExperimentTableDialog })),
+)
 import { cancelProjectCompile, retryBrowserUpload, startCompile } from '@/lib/compile-manager'
 import { isCompileActive, useCompileStore, type ProjectCompileState } from '@/store/compile-store'
 import {
@@ -2472,15 +2475,19 @@ onMount={(editor) => {
         document.body,
       )}
       <LatexEnvironmentSetup open={isLatexSetupOpen} onOpenChange={setIsLatexSetupOpen} disabled={isCompiling} />
-      <ExperimentTableDialog
-        open={isExperimentOpen}
-        onOpenChange={setIsExperimentOpen}
-        projectId={projectId}
-        activeFilePath={activeFilePath}
-        canInsert={Boolean(activeFilePath && isEditable)}
-        onInsert={handleInsertExperiment}
-        onBeforeGenerate={() => autoSave.saveNow()}
-      />
+      {isExperimentOpen && (
+        <Suspense fallback={null}>
+          <ExperimentTableDialog
+            open
+            onOpenChange={setIsExperimentOpen}
+            projectId={projectId}
+            activeFilePath={activeFilePath}
+            canInsert={Boolean(activeFilePath && isEditable)}
+            onInsert={handleInsertExperiment}
+            onBeforeGenerate={() => autoSave.saveNow()}
+          />
+        </Suspense>
+      )}
       {isFolderSyncOpen && (
         <FolderSyncDialog
           open

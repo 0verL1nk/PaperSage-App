@@ -238,6 +238,7 @@ const MAIN_TEMPLATES: Record<ProjectScenario, string> = {
 \\documentclass[UTF8,a4paper,12pt]{ctexart}
 \\usepackage{geometry}
 \\geometry{margin=2.5cm}
+\\usepackage{booktabs}
 \\title{论文标题}
 \\author{作者姓名}
 \\date{\\today}

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 
 const generateExperimentAnalysis = vi.fn()
 vi.mock('@/services/experiment-api', () => ({ generateExperimentAnalysis: (...args: unknown[]) => generateExperimentAnalysis(...args) }))
+vi.mock('@/services/research-api', () => ({ useResearchArtifacts: () => ({ data: [] }) }))
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -138,7 +139,7 @@ describe('ExperimentTableDialog', () => {
     await parseFixture(user)
 
     await user.click(screen.getByRole('tab', { name: '结果分析' }))
-    expect(screen.getByText(/实验分析需要登录后连接云端模型/)).toBeInTheDocument()
+    expect(screen.getByText(/实验分析需要登录/)).toBeInTheDocument()
     expect(generateExperimentAnalysis).not.toHaveBeenCalled()
   })
 })
