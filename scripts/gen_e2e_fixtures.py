@@ -12,7 +12,7 @@ import struct
 import zipfile
 from pathlib import Path
 
-OUT = Path("/home/ling/GraduateProject/frontend/tests/e2e/fixtures")
+OUT = Path(__file__).resolve().parent.parent / "frontend/tests/e2e/fixtures"
 OUT.mkdir(parents=True, exist_ok=True)
 
 

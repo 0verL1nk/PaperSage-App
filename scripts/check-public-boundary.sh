@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# 公开仓边界门禁（HELE-86 / HELE-57 / HELE-81）：
+#   1. 被 git 跟踪的本地工具缓存、环境文件、数据库文件（git add -f 绕过 .gitignore 也拦得住）；
+#   2. 被跟踪文本里的本机绝对路径（/Users/、/home/<user>/、C:\Users\）；
+#   3. PRIVATE_DENYLIST（GitHub Secret 注入，逗号分隔）里的机构标识与生产域名。
+# 由 .github/workflows/quality.yml 的 boundary job 调用；规则自测见 scripts/test-check-public-boundary.sh。
+#
+# 敏感词表绝不写进本脚本：脚本本身在公开仓，硬编码学校名/域名等于二次泄露。
+# 命中敏感词时只输出「文件:行」，不回显词或整行内容——公开仓的 Actions 日志是公开的。
+set -euo pipefail
+
+require_denylist=0
+for arg in "$@"; do
+	case "$arg" in
+		--require-denylist) require_denylist=1 ;;
+		-h | --help)
+			sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+			exit 0
+			;;
+		*)
+			printf '未知参数：%s（支持 --require-denylist）\n' "$arg" >&2
+			exit 2
+			;;
+	esac
+done
+
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+	printf '::error::当前目录不是 git 仓库；本脚本只应在仓库内运行。\n' >&2
+	exit 1
+fi
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+failed=0
+hit() {
+	printf '  %s\n' "$1"
+	failed=1
+}
+
+# ── 1. 被跟踪的禁止路径 ──────────────────────────────────────────
+# 按任意层级路径段匹配（sub/.playwright-mcp/ 也要拦），不只看仓库根。
+# .env.example / .env.sample / .env.template 是文档模板，不算泄露。
+forbidden_path_re='(^|/)(\.firecrawl|\.playwright-mcp|\.claude|\.serena|node_modules)/|(^|/)\.env($|\.)|\.(db|sqlite)$'
+env_template_re='(^|/)\.env\.(example|sample|template)$'
+while IFS= read -r -d '' path; do
+	[[ "$path" =~ $forbidden_path_re ]] || continue
+	[[ "$path" =~ $env_template_re ]] && continue
+	hit "$path（禁止跟踪的路径）"
+done < <(git ls-files -z)
+
+# ── 2. 被跟踪文本里的本机绝对路径 ────────────────────────────────
+# 显式文件白名单：只收「内容不是本机真实路径」的文件，不按目录名批量放行；
+# 新增条目必须在 PR 里说明为什么它不是泄露。
+abs_path_allowlist=(
+	'scripts/check-public-boundary.sh'                                       # 门禁自身的规则文本（正则与注释里的示例路径）
+	'scripts/test-check-public-boundary.sh'                                  # 自测里的合成违例样例
+	'frontend/src/lib/project-import.test.ts'                                # 路径归一化测试的合成输入（/home/u、C:\Users\u）
+	'frontend/public/latex-engines/wasmtex-dvipdfmx-2026/wasmtex-dvipdfm.js' # Emscripten 虚拟 FS 固定使用 /home/web_user
+	'frontend/public/latex-engines/wasmtex-bibtex-2026-9147f5703951082b/wasmtex-bibtex.js'
+	'frontend/public/latex-engines/swiftlatexxetex.js'
+	'frontend/public/latex-engines/swiftlatexpdftex.js'
+)
+exclude_args=()
+for path in "${abs_path_allowlist[@]}"; do
+	exclude_args+=(":(exclude)${path}")
+done
+
+# git grep -I 跳过二进制；输出原始 文件:行:内容，命中的就是待修的本机路径。
+abs_path_re='/Users/|/home/[^/[:space:]]+/|C:[\\]+Users'
+while IFS= read -r line; do
+	hit "$line（本机绝对路径）"
+done < <(git -c core.quotePath=false grep -nIE "$abs_path_re" -- . "${exclude_args[@]}" || true)
+
+# ── 3. PRIVATE_DENYLIST 敏感词 ───────────────────────────────────
+terms=()
+if [[ -n "${PRIVATE_DENYLIST:-}" ]]; then
+	while IFS= read -r term; do
+		[[ -n "$term" ]] && terms+=("$term")
+	done < <(printf '%s' "$PRIVATE_DENYLIST" | tr ',，' '\n' |
+		sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$' || true)
+fi
+
+if ((${#terms[@]} == 0)); then
+	if ((require_denylist)); then
+		printf '%s\n' \
+			'::error::PRIVATE_DENYLIST 未配置或为空：请在公开仓 Settings → Secrets and variables → Actions 配置该 secret（逗号分隔的学校标识、生产域名、私有仓路径等）后重跑 boundary。未配置时不允许放行。' >&2
+		exit 1
+	fi
+	printf '提示：未设置 PRIVATE_DENYLIST，跳过敏感词检查（CI 会用 --require-denylist 强制要求）。\n'
+else
+	# 最小校验：防止过短的泛词把正常正文判红。纯 ASCII 词要求像域名/仓库路径那样带分隔符。
+	valid_terms=()
+	term_index=0
+	for term in "${terms[@]}"; do
+		term_index=$((term_index + 1))
+		if printf '%s' "$term" | LC_ALL=C grep -q '[^ -~]'; then
+			if ((${#term} < 2)); then
+				printf '::error::PRIVATE_DENYLIST 第 %d 项不满足最小校验：非 ASCII 词至少 2 个字。\n' "$term_index" >&2
+				exit 1
+			fi
+		elif ((${#term} < 4)) || [[ ! "$term" =~ [./@] ]]; then
+			printf '::error::PRIVATE_DENYLIST 第 %d 项不满足最小校验：纯 ASCII 词至少 4 个字符且包含 . / @ 之一（例如域名或仓库路径），避免短词误伤英文正文。\n' "$term_index" >&2
+			exit 1
+		fi
+		valid_terms+=("$term")
+	done
+	printf 'PRIVATE_DENYLIST 已加载 %d 个词。\n' "${#valid_terms[@]}"
+
+	for term in "${valid_terms[@]}"; do
+		# 只保留 文件:行，丢掉 grep 的匹配内容，避免日志二次泄露。
+		while IFS= read -r location; do
+			hit "$location（命中敏感词）"
+		done < <(git -c core.quotePath=false grep -InF -i -e "$term" -- . | cut -d: -f1,2 || true)
+		while IFS= read -r path; do
+			hit "$path（文件名命中敏感词）"
+		done < <(git ls-files -z | tr '\0' '\n' | grep -iF -e "$term" || true)
+	done
+fi
+
+if ((failed)); then
+	printf '%s\n' '::error::公开仓边界检查未通过：上方每条都是需要修复、或按显式白名单说明原因后才能放行的命中项。' >&2
+	exit 1
+fi
+printf '公开仓边界检查通过（跟踪路径 / 本机绝对路径 / 敏感词）。\n'
