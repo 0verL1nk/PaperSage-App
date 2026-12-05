@@ -26,7 +26,8 @@
 - [x] 2.9 文件级对比 API（版本 ↔ 当前、版本 ↔ 版本；按文件身份对齐、改名不拆成新增+删除；2 MB/UTF-8/二进制标记）与 Monaco 双栏/单栏对比面板。
 - [x] 2.10 安全恢复：单文件 / 整项目；同事务写 `pre_restore` 保护版本；缺对象预检零修改；路径占用 409；已一致幂等；owner-only 与跨项目 404；后端单测覆盖。
 - [x] 2.11 永久删除项目按序清理版本、指针与回收队列；`project_sources` RESTRICT 不再让有历史的项目删不掉。
-- [ ] 2.12 E2E（真实前端 + 后端 + Monaco）、`docs/PROJECT.md` 完成度说明与 CI 全绿。
+- [x] 2.12 E2E（真实前端 + 后端 + Monaco）、`docs/PROJECT.md` 完成度说明与 CI 全绿。
+  - 实现：`frontend/tests/e2e/writing/version-history.spec.ts` 真实链路走查（保存版本 → 改稿自动保存 → 文件级对比 → 单文件恢复 → 编辑器回到版本内容，结束删版本不污染种子）；PR #201 全部检查通过（含 Playwright E2E、PG 迁移集成、windows-latest 单测）。走查中修掉存量文件首次保存被误判 409 的真实缺陷（回填后 revision 0 → 1 的基准未换算）。
 
 ## 3. 完整正文与定位
 
