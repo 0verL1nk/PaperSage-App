@@ -42,15 +42,41 @@ describe('WritingCommentCard', () => {
     expect(container.textContent).not.toMatch(banned)
   })
 
-  it('opens the revision diff on demand', () => {
+  it('opens the inline revision diff on demand', () => {
     render(
       <WritingCommentCard proposal={proposal} active={false} locatable
         onActivate={vi.fn()} onApply={vi.fn()} onReject={vi.fn()} />,
     )
-    expect(screen.queryByText('原文')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('revision-diff-inline')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /查看修改/ }))
-    expect(screen.getByText('原文')).toBeInTheDocument()
-    expect(screen.getByText('改为')).toBeInTheDocument()
+    expect(screen.getByTestId('revision-diff-inline')).toBeInTheDocument()
+  })
+
+  it('opens the rewrite diff by default and offers regeneration', () => {
+    const onRegenerate = vi.fn()
+    render(
+      <WritingCommentCard
+        proposal={{ ...proposal, suggestionKind: 'rewrite', origin: 'rewrite' }}
+        active={false} locatable
+        onActivate={vi.fn()} onApply={vi.fn()} onReject={vi.fn()} onRegenerate={onRegenerate} />,
+    )
+    expect(screen.getByTestId('revision-diff-inline')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重新生成' }))
+    expect(onRegenerate).toHaveBeenCalled()
+  })
+
+  it('surfaces citation changes before the user accepts', () => {
+    render(
+      <WritingCommentCard
+        proposal={{
+          ...proposal,
+          oldText: String.raw`见 \cite{a}。`,
+          newText: String.raw`见 \cite{a,b}。`,
+        }}
+        active={false} locatable
+        onActivate={vi.fn()} onApply={vi.fn()} onReject={vi.fn()} />,
+    )
+    expect(screen.getByTestId('revision-warnings')).toHaveTextContent('新增了引用 b')
   })
 
   it('sends the optional ignore reason', async () => {

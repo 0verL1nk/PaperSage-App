@@ -8,7 +8,7 @@ import {
   Play, Download, Sparkles, Loader2, Square, History, RefreshCw,
   Plus, Upload, Files, Monitor, ZoomIn, ZoomOut, Maximize, AlertCircle,
   Check, Cloud, CloudUpload, FolderPlus, FolderSync, AlertTriangle,
-  HardDrive, X, MessageSquare, ChevronLeft, ChevronRight, Crosshair,
+  HardDrive, X, MessageSquare, ChevronLeft, ChevronRight, Crosshair, Wand2,
 } from 'lucide-react'
 import { getSynctexNavigation, type PdfLocation } from '@/lib/synctex/synctex-index'
 import {
@@ -27,12 +27,13 @@ import type { editor as MonacoEditor } from 'monaco-editor'
 import { paragraphAt } from '@/lib/latex/paragraph'
 import { locateProposal } from '@/lib/latex/proposal-anchor'
 import { paragraphRangeAt } from '@/lib/latex/paragraph'
-import type { AgentChangeProposal } from '@/services/agent-api'
+import type { AgentChangeProposal, RewriteMode } from '@/services/agent-api'
 import { useWritingSuggestion } from '@/hooks/use-writing-suggestion'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { WritingCommentRail } from './writing-comment-rail'
 import { WritingCommentCard } from './writing-comment-card'
+import { SelectionRewriteToolbar } from './selection-rewrite-toolbar'
 import { Document, Page } from 'react-pdf'
 import { pdfDocumentOptions } from '@/lib/pdf/pdf-js'
 import * as Resizable from 'react-resizable-panels'
@@ -358,13 +359,85 @@ export function WritingPage() {
     const focus = paragraphAt(model.getValue(), offset)
     return focus ? { filePath: path, focus } : null
   }, [])
+  // 采纳后把结果写回 Monaco 缓冲：有本地编辑时受控 value 不会自动刷新，
+  // 直接覆盖 value 又会清空撤销栈；executeEdits 才能让 Ctrl+Z 正常回退。
+  const applyProposalToEditor = useCallback((proposal: AgentChangeProposal) => {
+    const editor = editorRef.current
+    const model = editor?.getModel()
+    if (!editor || !model || proposal.filePath !== activeFilePathRef.current) return
+    const anchor = locateProposal(model.getValue(), proposal)
+    if (!anchor.locatable) return
+    const start = model.getPositionAt(anchor.start)
+    const end = model.getPositionAt(anchor.end)
+    editor.pushUndoStop()
+    editor.executeEdits('writing-suggestion', [{
+      range: {
+        startLineNumber: start.lineNumber, startColumn: start.column,
+        endLineNumber: end.lineNumber, endColumn: end.column,
+      },
+      text: proposal.newText,
+      forceMoveMarkers: true,
+    }])
+    editor.pushUndoStop()
+  }, [])
+
   const beforeApplyRef = useRef<(() => Promise<void>) | null>(null)
   const writingSuggestion = useWritingSuggestion(
     projectId,
     getSuggestionFocus,
     !isGuest && isEditable && !!activeFilePath,
     () => beforeApplyRef.current?.() ?? Promise.resolve(),
+    applyProposalToEditor,
   )
+
+  // 选区改写：桌面端把工具条贴在选区上方，手机端用底部面板（触屏选区不可靠）。
+  const [selectionAnchor, setSelectionAnchor] = useState<{ top: number; left: number; text: string } | null>(null)
+  const [rewriteSheetOpen, setRewriteSheetOpen] = useState(false)
+  const updateSelectionAnchor = useCallback((editor: MonacoEditor.IStandaloneCodeEditor) => {
+    const model = editor.getModel()
+    const selection = editor.getSelection()
+    if (!model || !selection || selection.isEmpty()) {
+      setSelectionAnchor(null)
+      return
+    }
+    const text = model.getValueInRange(selection)
+    if (!text.trim()) {
+      setSelectionAnchor(null)
+      return
+    }
+    const position = editor.getScrolledVisiblePosition({
+      lineNumber: selection.startLineNumber, column: selection.startColumn,
+    })
+    if (!position) {
+      setSelectionAnchor(null)
+      return
+    }
+    const width = editor.getLayoutInfo().width
+    const next = {
+      top: Math.max(4, position.top - 48),
+      left: Math.min(Math.max(8, position.left), Math.max(8, width - 268)),
+      text,
+    }
+    // 滚动会高频触发：位置没变就复用旧对象，避免整页重渲染。
+    setSelectionAnchor((prev) => (
+      prev && prev.top === next.top && prev.left === next.left && prev.text === next.text ? prev : next
+    ))
+  }, [])
+  const updateSelectionAnchorRef = useRef(updateSelectionAnchor)
+  updateSelectionAnchorRef.current = updateSelectionAnchor
+
+  /** 触发改写后立刻把批注栏打开：工具条一收起，用户要能看到进度与结果。 */
+  const handleRewriteSelection = useCallback((mode: RewriteMode, instruction?: string) => {
+    const path = activeFilePathRef.current
+    const target = selectionAnchor && path
+      ? { filePath: path, focus: { paragraphText: selectionAnchor.text, sectionPath: getSuggestionFocus()?.focus.sectionPath ?? '' } }
+      : undefined
+    setSelectionAnchor(null)
+    setRewriteSheetOpen(false)
+    // 手机端没有选区：交给 hook 用「光标所在段落」。
+    void writingSuggestion.rewriteSelection({ mode, instruction }, target)
+    openCommentsRef.current()
+  }, [getSuggestionFocus, selectionAnchor, writingSuggestion])
   // Monaco onMount 只跑一次；用 ref 拿最新回调，否则自动检查开关打开后
   // 光标回调仍捕获首次渲染时 autoCheck=false 的闭包。
   const notifyCursorMoveRef = useRef(writingSuggestion.notifyCursorMove)
@@ -467,6 +540,8 @@ export function WritingPage() {
     }
   }, [closePopover, popover])
   useEffect(() => { setPopover(null) }, [activeFilePath])
+  // 换文件时收起改写入口：选区与模式都属于上一个文件。
+  useEffect(() => { setSelectionAnchor(null); setRewriteSheetOpen(false) }, [activeFilePath])
 
   // 编辑器点击命中锚点：聚焦批注卡并展开批注栏（不改变光标选区）。
   const proposalHitAtOffset = useCallback((offset: number): string | null => {
@@ -560,6 +635,7 @@ export function WritingPage() {
       onReject={writingSuggestion.rejectComment}
       onUndo={writingSuggestion.undoComment}
       onRecheck={() => void writingSuggestion.checkNow()}
+      onRegenerate={(proposal) => writingSuggestion.regenerate(proposal.id)}
       onClose={onClose}
     />
   )
@@ -1805,10 +1881,20 @@ export function WritingPage() {
                         if (window.innerWidth >= 1280) openCommentsRef.current()
                         else openPopoverRef.current(hit, { x: event.event.posx, y: event.event.posy + 12 })
                       })
+                      // 选中文字即浮出改写工具条；滚动时跟着选区走。
+                      const selectionSubscription = editor.onDidChangeCursorSelection(() => {
+                        updateSelectionAnchorRef.current(editor)
+                      })
+                      const scrollSubscription = editor.onDidScrollChange(() => {
+                        updateSelectionAnchorRef.current(editor)
+                      })
                       editor.onDidDispose(() => {
                         subscription.dispose()
                         mouseSubscription.dispose()
+                        selectionSubscription.dispose()
+                        scrollSubscription.dispose()
                         decorationsRef.current = null
+                        setSelectionAnchor(null)
                         if (editorRef.current === editor) editorRef.current = null
                       })
                       // 编译报错行内标记与跳行复用同一 Monaco 实例，不另建 editor ref。
@@ -1818,6 +1904,15 @@ export function WritingPage() {
                   />
                 ) : (
                   <BinaryFilePlaceholder path={activeFilePath} projectId={projectId} />
+                )}
+                {isEditable && !isMobile && selectionAnchor && (
+                  <SelectionRewriteToolbar
+                    variant="floating"
+                    position={selectionAnchor}
+                    busy={writingSuggestion.checking}
+                    onClose={() => setSelectionAnchor(null)}
+                    onRewrite={handleRewriteSelection}
+                  />
                 )}
               </div>
 
@@ -1838,6 +1933,18 @@ export function WritingPage() {
                   {writingSuggestion.checking ? <Loader2 size={14} className="animate-spin" /> : <MessageSquare size={14} />}
                   {writingSuggestion.checking ? '正在批注…' : '批注本段'}
                 </Button>
+                {isMobile && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 gap-1 px-2 text-[11px]"
+                    disabled={!isEditable || isGuest || writingSuggestion.checking}
+                    onClick={() => setRewriteSheetOpen(true)}
+                  >
+                    <Wand2 size={13} />
+                    改写这段
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -1884,6 +1991,15 @@ export function WritingPage() {
           )}
 
           {/* Preview Panel */}
+          {isMobile && rewriteSheetOpen && (
+            <SelectionRewriteToolbar
+              variant="sheet"
+              busy={writingSuggestion.checking}
+              onClose={() => setRewriteSheetOpen(false)}
+              onRewrite={handleRewriteSelection}
+            />
+          )}
+
           {isMobile && mobileView === 'comments' && (
             <Resizable.Panel id="comments" defaultSize={100} minSize={20}>
               <aside className="h-full border-border/40">{commentsRail()}</aside>

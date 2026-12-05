@@ -27,6 +27,14 @@ export interface SuggestionFocusTarget {
 
 export type SuggestionNotice = { kind: 'ok' | 'skip' | 'error'; text: string }
 
+export interface RewriteRequest {
+  mode: agentApi.RewriteMode
+  instruction?: string
+}
+
+/** 会话内记住每次改写用的选区与模式，「重新生成」才不用重选。刷新即失效。 */
+const rewriteMemory = new Map<string, { target: SuggestionFocusTarget; request: RewriteRequest }>()
+
 const SKIP_TEXT: Record<agentApi.SuggestionSkipReason, string> = {
   pending: '本段已有待处理批注，先处理完再试。',
   duplicate: '本段刚批注过，修改或处理完已有批注后再试。',
@@ -40,6 +48,7 @@ export function useWritingSuggestion(
   getFocus: () => SuggestionFocusTarget | null,
   enabled: boolean,
   beforeApply?: () => Promise<void>,
+  afterApply?: (proposal: agentApi.AgentChangeProposal) => void,
 ) {
   const queryClient = useQueryClient()
   const proposalsQuery = useQuery({
@@ -101,8 +110,11 @@ export function useWritingSuggestion(
     // 采纳前先落盘本地草稿：否则旧缓冲会在采纳后覆盖服务端的新正文
     if (beforeApply) await beforeApply()
     await agentApi.applyProposal(proposal.id)
+    // 服务端已写入，但编辑器缓冲有本地修改时不会自动刷新；
+    // 交给页面用 executeEdits 同步，才能保留 Monaco 原生撤销栈（Ctrl+Z）。
+    afterApply?.(proposal)
     await refreshAfterDecision(proposal)
-  }, [beforeApply, refreshAfterDecision])
+  }, [afterApply, beforeApply, refreshAfterDecision])
 
   const rejectComment = useCallback(async (
     proposal: agentApi.AgentChangeProposal, reasonCode?: string, note?: string,
@@ -117,16 +129,20 @@ export function useWritingSuggestion(
   }, [refreshAfterDecision])
 
   const runCheck = useCallback(
-    async (trigger: agentApi.SuggestionTrigger, override?: SuggestionFocusTarget) => {
+    async (
+      trigger: agentApi.SuggestionTrigger,
+      override?: SuggestionFocusTarget,
+      rewrite?: RewriteRequest,
+    ) => {
       if (!enabled || checkingRef.current) return
       const target = override ?? getFocus()
       if (!target) {
-        setNotice({ kind: 'skip', text: '把光标放在正文段落里再批注。' })
+        setNotice({ kind: 'skip', text: rewrite ? '先选中要改写的文字。' : '把光标放在正文段落里再批注。' })
         return
       }
       const text = target.focus.paragraphText
-      if ([...text.trim()].length < 20) {
-        setNotice({ kind: 'skip', text: '这一段还太短，写完一两句再试。' })
+      if (rewrite ? !text.trim() : [...text.trim()].length < 20) {
+        setNotice({ kind: 'skip', text: rewrite ? '先选中要改写的文字。' : '这一段还太短，写完一两句再试。' })
         return
       }
       // 同一段文本只自动检查一次；手动检查也登记，避免随后自动重复。
@@ -135,7 +151,7 @@ export function useWritingSuggestion(
       setChecking(true)
       setNotice(null)
       const toolsSeen = new Set<string>()
-      let sawProposal = false
+      let proposalID = ''
       try {
         const result = await agentApi.createSuggestion(projectId, {
           filePath: target.filePath,
@@ -143,6 +159,7 @@ export function useWritingSuggestion(
           sectionPath: target.focus.sectionPath,
           trigger,
           clientRequestId: crypto.randomUUID(),
+          ...(rewrite ? { rewrite: { mode: rewrite.mode, instruction: rewrite.instruction } } : {}),
         })
         if ('skipped' in result) {
           setNotice({ kind: 'skip', text: SKIP_TEXT[result.skipped] ?? '本次没有检查：稍后再试。' })
@@ -157,17 +174,32 @@ export function useWritingSuggestion(
               const name = typeof event.toolName === 'string' ? event.toolName : ''
               if (name) toolsSeen.add(name)
             }
-            if (event.type === 'data-proposal') sawProposal = true
+            if (event.type === 'data-proposal') {
+              const data = (event.data ?? {}) as { id?: string }
+              if (data.id) proposalID = data.id
+            }
           },
         })
         setLastCheckedText(text)
         await invalidate()
-        if (sawProposal) {
-          setNotice({ kind: 'ok', text: '已生成批注，请在右侧查看。' })
+        if (proposalID && rewrite) {
+          // 记住这次用的选区与模式，卡片上的「重新生成」直接复用。
+          rewriteMemory.set(proposalID, { target, request: rewrite })
+        }
+        if (proposalID) {
+          setNotice({
+            kind: 'ok',
+            text: rewrite ? '已生成改写建议，确认后才会替换原文。' : '已生成批注，请在右侧查看。',
+          })
         } else if (toolsSeen.has('skip_suggestion')) {
           setNotice({ kind: 'ok', text: '本段暂未发现需要修改的问题。' })
         } else {
-          setNotice({ kind: 'error', text: '本次未生成可采纳的批注，可稍后再试。' })
+          setNotice({
+            kind: 'error',
+            text: rewrite
+              ? '这段暂时没有可用的改写，请调整要求或稍后再试。'
+              : '本次未生成可采纳的批注，可稍后再试。',
+          })
         }
       } catch (error) {
         setNotice({ kind: 'error', text: describeAgentError(error) })
@@ -181,6 +213,21 @@ export function useWritingSuggestion(
   )
 
   const checkNow = useCallback(() => runCheck('manual'), [runCheck])
+
+  const rewriteSelection = useCallback(
+    (request: RewriteRequest, target?: SuggestionFocusTarget) => runCheck('manual', target, request),
+    [runCheck],
+  )
+
+  /** 用同一选区与模式再跑一次；会话里没记录（刷新过）就请用户重新选中。 */
+  const regenerate = useCallback((proposalID: string) => {
+    const remembered = rewriteMemory.get(proposalID)
+    if (!remembered) {
+      setNotice({ kind: 'skip', text: '请重新选中这段文字再改写。' })
+      return
+    }
+    void runCheck('manual', remembered.target, remembered.request)
+  }, [runCheck])
 
   const autoCheckParagraph = useCallback(
     (target: SuggestionFocusTarget) => {
@@ -256,6 +303,8 @@ export function useWritingSuggestion(
     autoCheck,
     setAutoCheck,
     checkNow,
+    rewriteSelection,
+    regenerate,
     notifyActivity,
     notifyCursorMove,
     applyComment,

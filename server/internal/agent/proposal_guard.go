@@ -49,6 +49,8 @@ var suggestionKinds = map[string]bool{
 	"citation":     true,
 	"language":     true,
 	"structure":    true,
+	// rewrite 由服务端为「用户要求的改写」固定写入，模型不能自选。
+	RewriteSuggestionKind: true,
 }
 
 // proposalBasisInput 是模型提交的依据声明。除 note/stance 外，其余字段都只是
@@ -459,12 +461,19 @@ func createProposal(ctx context.Context, db *gorm.DB, stg storage.Storage, provi
 	paragraphHash := ""
 	anchorHash := sha256Hex(in.OldText)
 	sectionPath := ""
+	kind := in.SuggestionKind
 	if strict != nil {
-		if err := validateSuggestionQuality(in, basis); err != nil {
-			return "", err
-		}
-		if in.SuggestionKind == "evidence_gap" && !strict.EvidenceGapSupported() {
-			return "", fmt.Errorf("声称缺少材料依据前必须先调用 search_evidence 并得到 0 条命中；本次运行没有这样的检索记录")
+		// 改写是用户明确要求的动作：依据不是推送的门槛，类型也由服务端固定，
+		// 不采信模型自选；其余结构门禁（锚点、LaTeX 完整性、依据可回查）照旧。
+		if strict.IsRewrite() {
+			kind = RewriteSuggestionKind
+		} else {
+			if err := validateSuggestionQuality(in, basis); err != nil {
+				return "", err
+			}
+			if in.SuggestionKind == "evidence_gap" && !strict.EvidenceGapSupported() {
+				return "", fmt.Errorf("声称缺少材料依据前必须先调用 search_evidence 并得到 0 条命中；本次运行没有这样的检索记录")
+			}
 		}
 		origin = strict.Trigger
 		paragraphHash = strict.ParagraphHash
@@ -477,7 +486,7 @@ func createProposal(ctx context.Context, db *gorm.DB, stg storage.Storage, provi
 		FilePath: in.Path, BaseContentHash: md5HexOf(content),
 		OldText: in.OldText, NewText: in.NewText, Reason: &reason,
 		NormRefs: datatypes.JSON([]byte("[]")), Basis: datatypes.JSON(basisJSON),
-		SuggestionKind: in.SuggestionKind, Confidence: in.Confidence,
+		SuggestionKind: kind, Confidence: in.Confidence,
 		AnchorHash: anchorHash, ParagraphHash: paragraphHash, SectionPath: sectionPath,
 		Origin: origin, Status: ProposalPending,
 	}
@@ -493,8 +502,15 @@ func createProposal(ctx context.Context, db *gorm.DB, stg storage.Storage, provi
 	}
 
 	if strict != nil {
-		if drop := duplicateDropReason(ctx, db, projectID, in.Path, paragraphHash,
-			in.SuggestionKind, anchorHash, strict.Trigger == SuggestionTriggerManual); drop != "" {
+		if strict.IsRewrite() {
+			// 重新生成是用户明确要求的：不做去重，先把同一选区的旧待处理建议作废，
+			// 批注栏里只留最新一条。
+			_ = db.WithContext(ctx).Model(&store.AgentChangeProposal{}).
+				Where("project_id = ? AND file_path = ? AND paragraph_hash = ? AND status = ?",
+					projectID, in.Path, paragraphHash, ProposalPending).
+				Updates(map[string]any{"status": ProposalDropped, "drop_reason": "superseded"}).Error
+		} else if drop := duplicateDropReason(ctx, db, projectID, in.Path, paragraphHash,
+			kind, anchorHash, strict.Trigger == SuggestionTriggerManual); drop != "" {
 			recordDroppedProposal(ctx, db, p, drop)
 			return "", fmt.Errorf("该建议未通过去重门禁（%s），已记录但不会推送给用户；不要重复提交同类建议", drop)
 		}
