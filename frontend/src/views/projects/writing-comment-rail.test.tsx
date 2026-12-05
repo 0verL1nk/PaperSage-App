@@ -27,6 +27,7 @@ function railProps(proposals: AgentChangeProposal[]) {
     onReject: vi.fn().mockResolvedValue(undefined),
     onUndo: vi.fn().mockResolvedValue(undefined),
     onRecheck: vi.fn(),
+    onRegenerate: vi.fn(),
     onClose: vi.fn(),
   }
 }

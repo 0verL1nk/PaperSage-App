@@ -9,6 +9,7 @@ const KIND_LABEL: Record<AgentSuggestionKind, string> = {
   citation: '引用',
   language: '表达',
   structure: '结构',
+  rewrite: '改写',
 }
 
 export function suggestionKindLabel(kind?: string): string {

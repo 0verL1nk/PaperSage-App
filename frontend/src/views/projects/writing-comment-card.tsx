@@ -10,6 +10,7 @@ import {
   BasisSummary,
   ConfidenceNote,
   RevisionDiff,
+  RevisionWarnings,
   SuggestionTypeLabel,
 } from './revision-review'
 import { proposalBasis } from './suggestion-display'
@@ -30,15 +31,17 @@ export interface WritingCommentCardProps {
   onReject: (reasonCode?: string, note?: string) => Promise<void>
   onUndo?: () => Promise<void>
   onRecheck?: () => void
+  onRegenerate?: () => void
 }
 
 /** 写作批注卡：首屏只留「类型 + 评语 + 查看修改 + 依据摘要 + 采纳/忽略」。 */
 export function WritingCommentCard({
-  proposal, active, locatable, onActivate, onApply, onReject, onUndo, onRecheck,
+  proposal, active, locatable, onActivate, onApply, onReject, onUndo, onRecheck, onRegenerate,
 }: WritingCommentCardProps) {
   const [busy, setBusy] = useState(false)
   const [reasonExpanded, setReasonExpanded] = useState(false)
-  const [showDiff, setShowDiff] = useState(false)
+  // 改写是用户主动要求的动作，默认展开红绿对照，省一次点击。
+  const [showDiff, setShowDiff] = useState(proposal.suggestionKind === 'rewrite')
   const [rejecting, setRejecting] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
   const [rejectNote, setRejectNote] = useState('')
@@ -105,6 +108,7 @@ export function WritingCommentCard({
 
         <BasisSummary basis={basis} />
         <ConfidenceNote confidence={proposal.confidence} reason={proposal.confidenceReason} />
+        <RevisionWarnings oldText={proposal.oldText} newText={proposal.newText} />
 
         <button
           type="button"
@@ -139,6 +143,17 @@ export function WritingCommentCard({
           >
             忽略
           </Button>
+          {proposal.suggestionKind === 'rewrite' && onRegenerate && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-[44px] rounded-lg px-3 text-[11px] sm:min-h-8"
+              disabled={busy}
+              onClick={onRegenerate}
+            >
+              重新生成
+            </Button>
+          )}
         </div>
       )}
 

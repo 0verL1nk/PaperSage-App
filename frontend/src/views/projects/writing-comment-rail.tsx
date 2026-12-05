@@ -22,6 +22,7 @@ export interface WritingCommentRailProps {
   onReject: (proposal: AgentChangeProposal, reasonCode?: string, note?: string) => Promise<void>
   onUndo: (proposal: AgentChangeProposal) => Promise<void>
   onRecheck: () => void
+  onRegenerate: (proposal: AgentChangeProposal) => void
   onClose?: () => void
   className?: string
 }
@@ -29,7 +30,7 @@ export interface WritingCommentRailProps {
 /** 写作批注栏：桌面右栏 / 窄屏抽屉 / 移动 Sheet 共用同一份内容。 */
 export function WritingCommentRail({
   proposals, activeId, anchorOf, notice, checking, isLoading, isError, onRetry,
-  onActivate, onApply, onReject, onUndo, onRecheck, onClose, className,
+  onActivate, onApply, onReject, onUndo, onRecheck, onRegenerate, onClose, className,
 }: WritingCommentRailProps) {
   const pending = proposals
     .filter((proposal) => proposal.status === 'pending')
@@ -126,6 +127,7 @@ export function WritingCommentRail({
                 onReject={(reason, note) => onReject(proposal, reason, note)}
                 onUndo={() => onUndo(proposal)}
                 onRecheck={onRecheck}
+                onRegenerate={() => onRegenerate(proposal)}
               />
             ))}
           </section>
@@ -145,6 +147,7 @@ export function WritingCommentRail({
                 onReject={(reason, note) => onReject(proposal, reason, note)}
                 onUndo={() => onUndo(proposal)}
                 onRecheck={onRecheck}
+                onRegenerate={() => onRegenerate(proposal)}
               />
             ))}
           </section>

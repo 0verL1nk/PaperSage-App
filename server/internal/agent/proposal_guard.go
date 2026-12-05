@@ -49,6 +49,8 @@ var suggestionKinds = map[string]bool{
 	"citation":     true,
 	"language":     true,
 	"structure":    true,
+	// rewrite 由服务端为「用户要求的改写」固定写入，模型不能自选。
+	RewriteSuggestionKind: true,
 }
 
 // proposalBasisInput 是模型提交的依据声明。除 note/stance 外，其余字段都只是
@@ -341,7 +343,61 @@ func latexIntegrityError(oldText, newText string) error {
 			return fmt.Errorf("新文改变了数学定界符 %s 的数量（原文 %d，新文 %d）；公式必须原样保留", name, oldCounts[name], newCounts[name])
 		}
 	}
+
+	// 定界符数量相等不代表公式没被动过：$x=1$ 改成 $x=2$ 也能骗过计数。
+	// 按出现次数比对全部公式片段与环境体，内容有任何变化都拒绝。
+	if !sameMultiset(mathSegments(oldText), mathSegments(newText)) {
+		return fmt.Errorf("新文改变了公式内容；公式必须原样保留，只能修改公式以外的文字")
+	}
 	return nil
+}
+
+var mathSegmentPattern = regexp.MustCompile(`\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$[^$]*\$`)
+
+// mathSegments 收集行内/定界公式片段与公式环境体，用于逐段比对。
+func mathSegments(s string) []string {
+	s = strings.ReplaceAll(s, `\$`, "")
+	segments := mathSegmentPattern.FindAllString(s, -1)
+	for _, m := range mathEnvironment.FindAllStringSubmatchIndex(s, -1) {
+		if s[m[2]:m[3]] != "begin" {
+			continue
+		}
+		env := s[m[4]:m[5]]
+		if !mathEnvNames[env] {
+			continue
+		}
+		end := `\end{` + env + `}`
+		bodyStart := m[1]
+		idx := strings.Index(s[bodyStart:], end)
+		if idx < 0 {
+			continue
+		}
+		segments = append(segments, env+"\x00"+s[bodyStart:bodyStart+idx])
+	}
+	return segments
+}
+
+var mathEnvNames = map[string]bool{
+	"align": true, "alignat": true, "alignat*": true, "align*": true, "displaymath": true,
+	"eqnarray": true, "eqnarray*": true, "equation": true, "equation*": true, "flalign": true,
+	"flalign*": true, "gather": true, "gather*": true, "math": true, "multline": true, "multline*": true,
+}
+
+func sameMultiset(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	counts := make(map[string]int, len(a))
+	for _, v := range a {
+		counts[v]++
+	}
+	for _, v := range b {
+		counts[v]--
+		if counts[v] < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func mathDelimiters(s string) map[string]int {
@@ -459,12 +515,19 @@ func createProposal(ctx context.Context, db *gorm.DB, stg storage.Storage, provi
 	paragraphHash := ""
 	anchorHash := sha256Hex(in.OldText)
 	sectionPath := ""
+	kind := in.SuggestionKind
 	if strict != nil {
-		if err := validateSuggestionQuality(in, basis); err != nil {
-			return "", err
-		}
-		if in.SuggestionKind == "evidence_gap" && !strict.EvidenceGapSupported() {
-			return "", fmt.Errorf("声称缺少材料依据前必须先调用 search_evidence 并得到 0 条命中；本次运行没有这样的检索记录")
+		// 改写是用户明确要求的动作：依据不是推送的门槛，类型也由服务端固定，
+		// 不采信模型自选；其余结构门禁（锚点、LaTeX 完整性、依据可回查）照旧。
+		if strict.IsRewrite() {
+			kind = RewriteSuggestionKind
+		} else {
+			if err := validateSuggestionQuality(in, basis); err != nil {
+				return "", err
+			}
+			if in.SuggestionKind == "evidence_gap" && !strict.EvidenceGapSupported() {
+				return "", fmt.Errorf("声称缺少材料依据前必须先调用 search_evidence 并得到 0 条命中；本次运行没有这样的检索记录")
+			}
 		}
 		origin = strict.Trigger
 		paragraphHash = strict.ParagraphHash
@@ -477,7 +540,7 @@ func createProposal(ctx context.Context, db *gorm.DB, stg storage.Storage, provi
 		FilePath: in.Path, BaseContentHash: md5HexOf(content),
 		OldText: in.OldText, NewText: in.NewText, Reason: &reason,
 		NormRefs: datatypes.JSON([]byte("[]")), Basis: datatypes.JSON(basisJSON),
-		SuggestionKind: in.SuggestionKind, Confidence: in.Confidence,
+		SuggestionKind: kind, Confidence: in.Confidence,
 		AnchorHash: anchorHash, ParagraphHash: paragraphHash, SectionPath: sectionPath,
 		Origin: origin, Status: ProposalPending,
 	}
@@ -493,8 +556,15 @@ func createProposal(ctx context.Context, db *gorm.DB, stg storage.Storage, provi
 	}
 
 	if strict != nil {
-		if drop := duplicateDropReason(ctx, db, projectID, in.Path, paragraphHash,
-			in.SuggestionKind, anchorHash, strict.Trigger == SuggestionTriggerManual); drop != "" {
+		if strict.IsRewrite() {
+			// 重新生成是用户明确要求的：不做去重，先把同一选区的旧待处理建议作废，
+			// 批注栏里只留最新一条。
+			_ = db.WithContext(ctx).Model(&store.AgentChangeProposal{}).
+				Where("project_id = ? AND file_path = ? AND paragraph_hash = ? AND status = ?",
+					projectID, in.Path, paragraphHash, ProposalPending).
+				Updates(map[string]any{"status": ProposalDropped, "drop_reason": "superseded"}).Error
+		} else if drop := duplicateDropReason(ctx, db, projectID, in.Path, paragraphHash,
+			kind, anchorHash, strict.Trigger == SuggestionTriggerManual); drop != "" {
 			recordDroppedProposal(ctx, db, p, drop)
 			return "", fmt.Errorf("该建议未通过去重门禁（%s），已记录但不会推送给用户；不要重复提交同类建议", drop)
 		}

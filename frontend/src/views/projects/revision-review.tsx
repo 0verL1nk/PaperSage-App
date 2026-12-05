@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react'
 
+import { inlineDiff } from '@/lib/latex/inline-diff'
+import { proposalWarnings } from '@/lib/latex/proposal-warnings'
 import { cn } from '@/lib/utils'
 import type { ProposalBasis } from '@/services/agent-api'
 import { formatBasisSummary, suggestionKindLabel } from './suggestion-display'
@@ -21,23 +23,62 @@ export function SuggestionTypeLabel({ kind, className }: { kind?: string; classN
   )
 }
 
-/** 修订对比：原文 / 改为。浅色底 + 左线，不用红绿代码块。 */
+/** 修订对比：行内红绿 diff；超长文本退回「原文 / 改为」两段式。 */
 export function RevisionDiff({ oldText, newText }: { oldText: string; newText: string }) {
+  const segments = inlineDiff(oldText, newText)
+  if (!segments) {
+    return (
+      <div className="space-y-1.5 text-[12px] leading-5" data-testid="revision-diff-stacked">
+        <div>
+          <p className="mb-0.5 text-[10px] text-muted-foreground">原文</p>
+          <p className="whitespace-pre-wrap break-words rounded-md border-l-2 border-border bg-muted/30 px-2 py-1.5 font-mono">
+            {oldText}
+          </p>
+        </div>
+        <div>
+          <p className="mb-0.5 text-[10px] text-muted-foreground">改为</p>
+          <p className="whitespace-pre-wrap break-words rounded-md border-l-2 border-primary/40 bg-primary/5 px-2 py-1.5 font-mono">
+            {newText}
+          </p>
+        </div>
+      </div>
+    )
+  }
   return (
-    <div className="space-y-1.5 text-[12px] leading-5">
-      <div>
-        <p className="mb-0.5 text-[10px] text-muted-foreground">原文</p>
-        <p className="whitespace-pre-wrap break-words rounded-md border-l-2 border-border bg-muted/30 px-2 py-1.5 font-mono">
-          {oldText}
-        </p>
-      </div>
-      <div>
-        <p className="mb-0.5 text-[10px] text-muted-foreground">改为</p>
-        <p className="whitespace-pre-wrap break-words rounded-md border-l-2 border-primary/40 bg-primary/5 px-2 py-1.5 font-mono">
-          {newText}
-        </p>
-      </div>
-    </div>
+    <p
+      className="whitespace-pre-wrap break-words rounded-md border border-border/40 bg-muted/20 px-2 py-1.5 font-mono text-[12px] leading-5"
+      data-testid="revision-diff-inline"
+    >
+      {segments.map((segment, index) =>
+        segment.kind === 'equal' ? (
+          <span key={index}>{segment.text}</span>
+        ) : segment.kind === 'removed' ? (
+          <del key={index} className="rounded-sm bg-destructive/15 text-destructive decoration-destructive/60">
+            {segment.text}
+          </del>
+        ) : (
+          <ins key={index} className="rounded-sm bg-success/20 text-foreground no-underline">
+            {segment.text}
+          </ins>
+        ),
+      )}
+    </p>
+  )
+}
+
+/** 引用/公式变化的确定性警示：只做结构对比，不提语义判断。 */
+export function RevisionWarnings({ oldText, newText }: { oldText: string; newText: string }) {
+  const warnings = proposalWarnings(oldText, newText)
+  if (!warnings.length) return null
+  return (
+    <ul className="space-y-1" data-testid="revision-warnings">
+      {warnings.map((warning) => (
+        <li key={warning} className="flex items-start gap-1 text-[11px] leading-4 text-warning-strong">
+          <AlertTriangle size={12} className="mt-0.5 flex-none" aria-hidden />
+          <span>{warning}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 

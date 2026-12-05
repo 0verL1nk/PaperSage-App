@@ -91,6 +91,7 @@ export type AgentSuggestionKind =
   | 'citation'
   | 'language'
   | 'structure'
+  | 'rewrite'
 
 export type AgentProposalStatus = 'pending' | 'applied' | 'rejected' | 'stale' | 'reverted' | 'dropped'
 
@@ -104,7 +105,7 @@ export interface AgentChangeProposal {
   basis?: ProposalBasis[]
   suggestionKind?: AgentSuggestionKind
   sectionPath?: string
-  origin?: 'chat' | 'auto' | 'manual'
+  origin?: 'chat' | 'auto' | 'manual' | 'rewrite'
   confidence?: 'high' | 'medium' | 'low' | ''
   confidenceReason?: string
   rejectReason?: string
@@ -313,7 +314,7 @@ export function undoProposal(id: string, config?: ApiRequestConfig) {
 
 // --- 动态写作建议 ---
 
-export type SuggestionTrigger = 'auto' | 'manual'
+export type SuggestionTrigger = 'auto' | 'manual' | 'rewrite'
 export type SuggestionSkipReason = 'pending' | 'duplicate' | 'running' | 'rate_limited' | 'too_short'
 
 export interface SuggestionRunHandle {
@@ -323,12 +324,16 @@ export interface SuggestionRunHandle {
   trigger: SuggestionTrigger
 }
 
+export type RewriteMode = 'polish' | 'expand' | 'condense' | 'custom'
+
 export interface CreateSuggestionInput {
   filePath: string
   paragraphText: string
   sectionPath: string
   trigger: SuggestionTrigger
   clientRequestId: string
+  /** 缺省是「检查本段」；给出时是用户明确要求的选区改写。 */
+  rewrite?: { mode: RewriteMode; instruction?: string }
 }
 
 export function createSuggestion(
