@@ -155,7 +155,8 @@ jobs:
       - uses: pnpm/action-setup@v4
         with:
           version: 10
-      - name: Audit (high/critical)
+      - name: Audit (high/critical, incl. dev)
         working-directory: frontend
-        # 仅审计生产依赖的高危/致命漏洞；dev 依赖噪音大（构建期不进产物）
-        run: pnpm audit --prod --audit-level high
+        # 全量审计（含 dev 依赖）只在 high/critical 时失败：dev 依赖不进产物，
+        # 但高危漏洞不应长期留在 lockfile（如 cross-spawn GHSA-w3gc-668g-rf8f）。
+        run: pnpm audit --audit-level high
