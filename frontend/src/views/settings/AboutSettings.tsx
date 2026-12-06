@@ -54,7 +54,8 @@ export function AboutSettings() {
             value={desktop ? t('settings.aboutClientDesktop') : t('settings.aboutClientWeb')}
           />
           <InfoRow label={t('settings.aboutVersion')} value={version} />
-          <InfoRow label={t('settings.aboutPlatform')} value={platform} />
+          {/* 平台是桌面端概念；网页版显示 navigator.platform 只会冒出 Win32 这类误导信息。 */}
+          {desktop && <InfoRow label={t('settings.aboutPlatform')} value={platform} />}
           <InfoRow label={t('settings.aboutApiBaseUrl')} value={apiBaseUrl} mono />
         </CardContent>
       </Card>

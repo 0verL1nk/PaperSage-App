@@ -582,7 +582,8 @@ export function CitationLibraryDialog({
                     ) : null}
                     {writeError ? <p role="alert" className="break-words text-caption text-destructive">{writeError}</p> : null}
 
-                    <div className="flex flex-col gap-2 sm:flex-row">
+                    {/* sticky：预览内容较长时主按钮固定在滚动区底部，不必先手动内滚才点得到。 */}
+                    <div className="sticky bottom-0 z-10 -mx-3 flex flex-col gap-2 border-t border-border/60 bg-background/95 px-3 py-2 backdrop-blur sm:flex-row">
                       <Button type="button" onClick={() => void handleWrite()} disabled={writing} className="min-h-11 flex-1">
                         {writing ? '正在写入…' : '写入文献库'}
                       </Button>
@@ -646,9 +647,21 @@ export function CitationLibraryDialog({
                   </p>
                 ) : null}
                 {entries.length === 0 ? (
-                  <p className="text-caption text-muted-foreground">
-                    {isGuest ? '登录后可以导入文献；现在还没有可显示的文献。' : '还没有文献。导入第一篇后，这里会显示它。'}
-                  </p>
+                  isGuest ? (
+                    <p className="text-caption text-muted-foreground">登录后可以导入文献；现在还没有可显示的文献。</p>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="text-caption text-muted-foreground">还没有文献。导入第一篇后，这里会显示它。</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-9"
+                        onClick={() => document.getElementById('citation-identifier')?.focus()}
+                      >
+                        导入第一篇文献
+                      </Button>
+                    </div>
+                  )
                 ) : filtered.length === 0 ? (
                   <p className="text-caption text-muted-foreground">没有找到匹配的文献。</p>
                 ) : (
