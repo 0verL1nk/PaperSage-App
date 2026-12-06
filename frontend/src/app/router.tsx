@@ -1,6 +1,3 @@
-import { VerifyEmailPage } from '@/views/auth/verify-email-page'
-import { ForgotPasswordPage } from '@/views/auth/forgot-password-page'
-import { ResetPasswordPage } from '@/views/auth/reset-password-page'
 import { AdminLayout } from '@/views/admin/AdminLayout'
 import { AdminPage } from '@/views/admin/AdminPage'
 import { CompileDiagnosticsPage } from '@/views/admin/CompileDiagnosticsPage'
@@ -17,11 +14,13 @@ import {
   redirect,
   useNavigate,
   useRouterState,
+  type ErrorComponentProps,
 } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { FileQuestion } from 'lucide-react'
 import { saveLastRoute } from '@/lib/last-route'
 import { getDesktopService, onDesktopDeepLink } from '@/lib/desktop'
+import { ErrorState } from '@/components/shared/state-block'
 import { AuthPage } from '@/views/auth/auth-page'
 import { GuestWorkspacePage } from '@/views/auth/guest-workspace-page'
 import { GuestImportGate } from '@/components/domain/GuestImportGate'
@@ -36,6 +35,10 @@ const WritingPage = lazyRouteComponent(() => import('@/views/projects/WritingPag
 const PreparePage = lazyRouteComponent(() => import('@/views/projects/PreparePage'), 'PreparePage')
 const ReviewPage = lazyRouteComponent(() => import('@/views/projects/ReviewPage'), 'ReviewPage')
 const UploadingPage = lazyRouteComponent(() => import('@/views/uploading/UploadingPage'), 'UploadingPage')
+// 找回 / 重置 / 验证邮箱三页只在特定入口用到，同样按路由拆包（HELE-112）。
+const VerifyEmailPage = lazyRouteComponent(() => import('@/views/auth/verify-email-page'), 'VerifyEmailPage')
+const ForgotPasswordPage = lazyRouteComponent(() => import('@/views/auth/forgot-password-page'), 'ForgotPasswordPage')
+const ResetPasswordPage = lazyRouteComponent(() => import('@/views/auth/reset-password-page'), 'ResetPasswordPage')
 import { TrashPage } from '@/views/trash/TrashPage'
 import { SettingsPage } from '@/views/settings/SettingsPage'
 
@@ -57,6 +60,24 @@ function RoutePending() {
       />
       正在加载页面…
     </div>
+  )
+}
+
+// 懒加载 chunk 拉取失败（弱网、发版后旧 chunk 已删除）时 TanStack 的内置兜底是
+// 英文 "Something went wrong!"，用户既看不懂也没有重试入口；用全局兜底替换它。
+function RouteError({ error }: ErrorComponentProps) {
+  // 原始错误只进控制台，界面上不暴露英文技术细节。
+  useEffect(() => {
+    console.error('[router] 页面资源加载失败', error)
+  }, [error])
+  return (
+    <ErrorState
+      title="页面加载失败"
+      description="网络中断或版本已更新，导致页面资源没有加载成功。请检查网络后重新加载。"
+      retryLabel="重新加载"
+      onRetry={() => window.location.reload()}
+      className="m-8"
+    />
   )
 }
 
@@ -379,6 +400,9 @@ export const router = createRouter({
   },
   defaultPreload: 'intent',
   defaultPendingComponent: RoutePending,
+  // 快网下 chunk 几乎瞬到，占位不该闪一下；超过 200ms 才显示。
+  defaultPendingMs: 200,
+  defaultErrorComponent: RouteError,
   // Global not found handler
   notFoundMode: 'root',
 })
