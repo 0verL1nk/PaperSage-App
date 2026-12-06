@@ -60,6 +60,7 @@ vi.mock('@/components/ui/select', () => {
     const items = flattenItems(children)
     return (
       <div data-testid="mock-select" data-value={value}>
+        {children}
         {items.map((item) => (
           <button
             key={item.value}
@@ -75,7 +76,9 @@ vi.mock('@/components/ui/select', () => {
   }
   Select.displayName = 'Select'
 
-  const SelectTrigger = ({ children }: { children?: ReactNode }) => <div>{children}</div>
+  const SelectTrigger = ({ children, className, id }: { children?: ReactNode; className?: string; id?: string }) => (
+    <div id={id} className={className}>{children}</div>
+  )
   SelectTrigger.displayName = 'SelectTrigger'
 
   const SelectValue = ({ children }: { children?: ReactNode }) => <span>{children}</span>
@@ -173,6 +176,14 @@ describe('GeneralSettings', () => {
     })
     const { container } = render(<GeneralSettings />)
     expect(container.firstChild).toBeNull()
+  })
+
+  it('主题与语言下拉框使用同一宽度，左缘才不会错位', () => {
+    installMockStore()
+    render(<GeneralSettings />)
+    // jsdom 不做布局，只能锁住等宽类名；真实几何由 Playwright settings-responsive 覆盖。
+    expect(document.querySelector('#theme')).toHaveClass('w-44')
+    expect(document.querySelector('#language')).toHaveClass('w-44')
   })
 
   it('shows the current theme value', () => {

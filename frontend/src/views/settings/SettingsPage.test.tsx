@@ -84,6 +84,23 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('tab', { name: 'AI 助手' })).toBeInTheDocument()
   })
 
+  it('窄屏 6 个页签保持单行横滑且触控高度 ≥44px', () => {
+    installMockStore({ settings: fixtureSettings, loading: false })
+    render(<SettingsPage />)
+
+    const tablist = screen.getByRole('tablist')
+    expect(tablist).toHaveClass('flex-nowrap', 'overflow-x-auto')
+
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      '常规', '编辑器', 'AI 助手', 'AI 用量', '账号与安全', '关于',
+    ])
+    for (const tab of tabs) {
+      // 真实尺寸由 Playwright settings-responsive 断言；这里锁住防挤压/防缩小的类名。
+      expect(tab).toHaveClass('flex-none', 'min-h-[44px]')
+    }
+  })
+
   it('shows loading state when no settings and loading=true', () => {
     installMockStore({ settings: null, loading: true })
     render(<SettingsPage />)

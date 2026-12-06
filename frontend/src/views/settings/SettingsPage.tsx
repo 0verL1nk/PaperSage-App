@@ -37,13 +37,14 @@ export function SettingsPage() {
     <PageContainer size="narrow" className="space-y-6">
       <PageHeader title={t('settings.pageTitle')} />
       <Tabs defaultValue={initialTab} className="w-full">
-        <TabsList className="mb-4 h-auto w-full flex-wrap justify-start">
-          <TabsTrigger value="ui">{t('settings.tabGeneral')}</TabsTrigger>
-          <TabsTrigger value="editor">{t('settings.tabEditor')}</TabsTrigger>
-          <TabsTrigger value="agent">{t('settings.tabAgent')}</TabsTrigger>
-          <TabsTrigger value="aiUsage">{t('settings.tabAiUsage')}</TabsTrigger>
-          <TabsTrigger value="account">{t('settings.tabAccount')}</TabsTrigger>
-          <TabsTrigger value="about">{t('settings.tabAbout')}</TabsTrigger>
+        {/* 窄屏 6 个页签改为单行横滑，触控高度 ≥44px；min-h 覆盖 TabsList 基础 h-8。 */}
+        <TabsList className="mb-4 min-h-[50px] w-full flex-nowrap justify-start overflow-x-auto sm:min-h-8">
+          <TabsTrigger value="ui" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabGeneral')}</TabsTrigger>
+          <TabsTrigger value="editor" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabEditor')}</TabsTrigger>
+          <TabsTrigger value="agent" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAgent')}</TabsTrigger>
+          <TabsTrigger value="aiUsage" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAiUsage')}</TabsTrigger>
+          <TabsTrigger value="account" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAccount')}</TabsTrigger>
+          <TabsTrigger value="about" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAbout')}</TabsTrigger>
         </TabsList>
         <TabsContent value="ui">
           <GeneralSettings />
