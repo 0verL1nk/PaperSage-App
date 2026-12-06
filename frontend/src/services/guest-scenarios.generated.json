@@ -1,0 +1,241 @@
+[
+  {
+    "key": "undergraduate_thesis",
+    "version": "undergraduate-system-v1",
+    "label": "本科毕业论文",
+    "summary": "将创建 10 个文件：摘要、6 章正文、参考文献、致谢",
+    "placeholders": [
+      "论文标题",
+      "作者姓名",
+      "请在此撰写",
+      "关键词一"
+    ],
+    "sections": [
+      {
+        "id": "abstract",
+        "title": "摘要与关键词",
+        "responsibility": "研究目的、方法、主要结果与结论；关键词 3–5 个。",
+        "filePath": "front/abstract.tex",
+        "required": true,
+        "order": 1
+      },
+      {
+        "id": "introduction",
+        "title": "第 1 章 绪论",
+        "responsibility": "背景与意义、国内外研究现状、研究内容与论文结构。",
+        "filePath": "sections/01-introduction.tex",
+        "required": true,
+        "order": 2
+      },
+      {
+        "id": "related_work",
+        "title": "第 2 章 相关技术与理论基础",
+        "responsibility": "支撑本课题的理论、技术与工具。",
+        "filePath": "sections/02-related-work.tex",
+        "required": true,
+        "order": 3
+      },
+      {
+        "id": "design",
+        "title": "第 3 章 系统需求与总体设计",
+        "responsibility": "需求分析、总体架构、模块与数据设计。",
+        "filePath": "sections/03-design.tex",
+        "required": true,
+        "order": 4
+      },
+      {
+        "id": "implementation",
+        "title": "第 4 章 系统实现",
+        "responsibility": "关键模块实现与关键技术问题。",
+        "filePath": "sections/04-implementation.tex",
+        "required": true,
+        "order": 5
+      },
+      {
+        "id": "evaluation",
+        "title": "第 5 章 系统测试与结果分析",
+        "responsibility": "测试环境、用例、结果与对比。",
+        "filePath": "sections/05-evaluation.tex",
+        "required": true,
+        "order": 6
+      },
+      {
+        "id": "conclusion",
+        "title": "第 6 章 结论与展望",
+        "responsibility": "回答研究问题、总结不足与后续工作。",
+        "filePath": "sections/06-conclusion.tex",
+        "required": true,
+        "order": 7
+      },
+      {
+        "id": "references",
+        "title": "参考文献",
+        "responsibility": "BibTeX 文献库。",
+        "filePath": "back/references.bib",
+        "required": true,
+        "order": 8
+      },
+      {
+        "id": "acknowledgements",
+        "title": "致谢",
+        "responsibility": "致谢。",
+        "filePath": "back/acknowledgements.tex",
+        "required": true,
+        "order": 9
+      }
+    ],
+    "checks": {
+      "deliveryChain": [
+        "sections/03-design.tex",
+        "sections/04-implementation.tex",
+        "sections/05-evaluation.tex"
+      ],
+      "maxTopLevelSections": 0,
+      "requireAbstract": true,
+      "requireKeywords": true,
+      "requireBibliography": true
+    },
+    "recommendedNormPackKey": "cn-undergrad-thesis-general-2026",
+    "files": [
+      {
+        "path": "main.tex",
+        "content": "% !TEX program = xelatex\n\\documentclass[UTF8,a4paper,12pt]{ctexart}\n\\usepackage{geometry}\n\\geometry{margin=2.5cm}\n\\usepackage{graphicx}\n\\usepackage{booktabs}\n\\title{论文标题}\n\\author{作者姓名}\n\\date{\\today}\n\n\\begin{document}\n\n\\maketitle\n\n\\input{front/abstract}\n\n\\tableofcontents\n\\newpage\n\n\\input{sections/01-introduction}\n\\input{sections/02-related-work}\n\\input{sections/03-design}\n\\input{sections/04-implementation}\n\\input{sections/05-evaluation}\n\\input{sections/06-conclusion}\n\n\\bibliographystyle{plain}\n\\bibliography{back/references}\n\n\\input{back/acknowledgements}\n\n\\end{document}\n"
+      },
+      {
+        "path": "front/abstract.tex",
+        "content": "\\begin{abstract}\n请在此撰写摘要：研究目的、方法、主要结果与结论。\n\\end{abstract}\n\n\\noindent\\textbf{关键词：}关键词一；关键词二；关键词三\n"
+      },
+      {
+        "path": "sections/01-introduction.tex",
+        "content": "\\section{绪论}\n请在此撰写「绪论」的内容，完成后删除本提示。\n\n本节示例引用：\\cite{example2026}（请替换为真实文献）。\n\n\\subsection{研究背景与意义}\n\n\\subsection{国内外研究现状}\n\n\\subsection{研究内容与论文结构}\n"
+      },
+      {
+        "path": "sections/02-related-work.tex",
+        "content": "\\section{相关技术与理论基础}\n请在此撰写「相关技术与理论基础」的内容，完成后删除本提示。\n"
+      },
+      {
+        "path": "sections/03-design.tex",
+        "content": "\\section{系统需求与总体设计}\n请在此撰写「系统需求与总体设计」的内容，完成后删除本提示。\n"
+      },
+      {
+        "path": "sections/04-implementation.tex",
+        "content": "\\section{系统实现}\n请在此撰写「系统实现」的内容，完成后删除本提示。\n"
+      },
+      {
+        "path": "sections/05-evaluation.tex",
+        "content": "\\section{系统测试与结果分析}\n请在此撰写「系统测试与结果分析」的内容，完成后删除本提示。\n"
+      },
+      {
+        "path": "sections/06-conclusion.tex",
+        "content": "\\section{结论与展望}\n请在此撰写「结论与展望」的内容，完成后删除本提示。\n"
+      },
+      {
+        "path": "back/references.bib",
+        "content": "@misc{example2026,\n  author = {示例作者},\n  title  = {示例文献，请替换为真实文献},\n  year   = {2026}\n}\n"
+      },
+      {
+        "path": "back/acknowledgements.tex",
+        "content": "\\section*{致谢}\n请在此撰写致谢内容，完成后删除本提示。\n"
+      }
+    ]
+  },
+  {
+    "key": "intro_paper",
+    "version": "intro-paper-v1",
+    "label": "入门级学术小论文",
+    "summary": "将创建 7 个文件：摘要、4 章正文、参考文献",
+    "placeholders": [
+      "论文标题",
+      "作者姓名",
+      "请在此撰写",
+      "关键词一"
+    ],
+    "sections": [
+      {
+        "id": "abstract",
+        "title": "摘要与关键词",
+        "responsibility": "目的、方法、主要结果与结论；关键词 3–5 个。",
+        "filePath": "front/abstract.tex",
+        "required": true,
+        "order": 1
+      },
+      {
+        "id": "introduction",
+        "title": "1 引言",
+        "responsibility": "研究背景、问题缺口与本文贡献。",
+        "filePath": "sections/01-introduction.tex",
+        "required": true,
+        "order": 2
+      },
+      {
+        "id": "method",
+        "title": "2 方法",
+        "responsibility": "方法、模型或系统设计。",
+        "filePath": "sections/02-method.tex",
+        "required": true,
+        "order": 3
+      },
+      {
+        "id": "results_discussion",
+        "title": "3 结果与讨论",
+        "responsibility": "实验设置、结果、分析与局限。",
+        "filePath": "sections/03-results-discussion.tex",
+        "required": true,
+        "order": 4
+      },
+      {
+        "id": "conclusion",
+        "title": "4 结论",
+        "responsibility": "回答引言问题、总结发现与后续工作。",
+        "filePath": "sections/04-conclusion.tex",
+        "required": true,
+        "order": 5
+      },
+      {
+        "id": "references",
+        "title": "参考文献",
+        "responsibility": "BibTeX 文献库。",
+        "filePath": "back/references.bib",
+        "required": true,
+        "order": 6
+      }
+    ],
+    "checks": {
+      "maxTopLevelSections": 6,
+      "requireAbstract": true,
+      "requireKeywords": true,
+      "requireBibliography": true
+    },
+    "recommendedNormPackKey": "cn-intro-paper-general-2026",
+    "files": [
+      {
+        "path": "main.tex",
+        "content": "% !TEX program = xelatex\n\\documentclass[UTF8,a4paper,12pt]{ctexart}\n\\usepackage{geometry}\n\\geometry{margin=2.5cm}\n\\usepackage{graphicx}\n\\usepackage{booktabs}\n\\title{论文标题}\n\\author{作者姓名}\n\\date{\\today}\n\n\\begin{document}\n\n\\maketitle\n\n\\input{front/abstract}\n\n\\input{sections/01-introduction}\n\\input{sections/02-method}\n\\input{sections/03-results-discussion}\n\\input{sections/04-conclusion}\n\n\\bibliographystyle{plain}\n\\bibliography{back/references}\n\n\\end{document}\n"
+      },
+      {
+        "path": "front/abstract.tex",
+        "content": "\\begin{abstract}\n请在此撰写摘要：研究目的、方法、主要结果与结论。\n\\end{abstract}\n\n\\noindent\\textbf{关键词：}关键词一；关键词二；关键词三\n"
+      },
+      {
+        "path": "sections/01-introduction.tex",
+        "content": "\\section{引言}\n请在此撰写「引言」的内容，完成后删除本提示。\n\n本节示例引用：\\cite{example2026}（请替换为真实文献）。\n"
+      },
+      {
+        "path": "sections/02-method.tex",
+        "content": "\\section{方法}\n请在此撰写「方法」的内容，完成后删除本提示。\n"
+      },
+      {
+        "path": "sections/03-results-discussion.tex",
+        "content": "\\section{结果与讨论}\n请在此撰写「结果与讨论」的内容，完成后删除本提示。\n"
+      },
+      {
+        "path": "sections/04-conclusion.tex",
+        "content": "\\section{结论}\n请在此撰写「结论」的内容，完成后删除本提示。\n"
+      },
+      {
+        "path": "back/references.bib",
+        "content": "@misc{example2026,\n  author = {示例作者},\n  title  = {示例文献，请替换为真实文献},\n  year   = {2026}\n}\n"
+      }
+    ]
+  }
+]

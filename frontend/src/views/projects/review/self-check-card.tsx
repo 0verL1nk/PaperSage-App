@@ -21,6 +21,7 @@ const CHECK_STATUS_LABEL: Record<PreflightCheck['status'], string> = {
   pass: '通过',
   issue: '需处理',
   skipped: '不适用',
+  unchecked: '未检查',
 }
 
 function IssueRow({ issue, projectId }: { issue: PreflightIssue; projectId: string }) {
@@ -66,6 +67,7 @@ export function SelfCheckCard({
   const issues = result?.issues ?? []
   const count = (severity: PreflightIssue['severity']) => issues.filter((issue) => issue.severity === severity).length
   const preview = issues.slice(0, 5)
+  const hasUnchecked = result?.checks?.some((check) => check.status === 'unchecked') ?? false
 
   return (
     <SectionCard
@@ -78,38 +80,49 @@ export function SelfCheckCard({
         <LoadingState title="正在读取项目文件…" compact variant="spinner" />
       ) : error ? (
         <ErrorState title="文件没能读取" description={error} onRetry={onRetry} compact />
-      ) : !result ? null : issues.length === 0 ? (
-        <p className="rounded-md bg-success/10 px-3 py-3 text-body-sm text-success">
-          结构上没发现问题。内容层面的判断要靠下面的检查。
-        </p>
-      ) : (
+      ) : !result ? null : (
         <>
-          <div className="flex flex-wrap items-center gap-2 text-caption">
-            <StatusBadge tone="danger">{count('blocking')} 个阻断</StatusBadge>
-            <StatusBadge tone="warning">{count('serious')} 个严重</StatusBadge>
-            <StatusBadge tone="neutral">{count('suggestion')} 个建议</StatusBadge>
-            <span className="text-muted-foreground">已核对 {result.checkedFiles} 个文件</span>
-          </div>
+          {issues.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 text-caption">
+              <StatusBadge tone="danger">{count('blocking')} 个阻断</StatusBadge>
+              <StatusBadge tone="warning">{count('serious')} 个严重</StatusBadge>
+              <StatusBadge tone="neutral">{count('suggestion')} 个建议</StatusBadge>
+              <span className="text-muted-foreground">已核对 {result.checkedFiles} 个文件</span>
+            </div>
+          ) : null}
           {result.checks?.length ? (
-            <p className="text-caption text-muted-foreground">
-              已核对：{result.checks.map((check) => `${check.label}（${CHECK_STATUS_LABEL[check.status]}）`).join('、')}
+            <p className={hasUnchecked ? 'rounded-md bg-muted/50 px-3 py-2 text-caption text-muted-foreground' : 'text-caption text-muted-foreground'}>
+              {hasUnchecked ? '场景规则' : '已核对'}：{result.checks.map((check) => `${check.label}（${CHECK_STATUS_LABEL[check.status]}）`).join('、')}
             </p>
           ) : null}
-          <ul className="divide-y divide-border/60">
-            {preview.map((issue) => <IssueRow key={issue.id} issue={issue} projectId={projectId} />)}
-          </ul>
-          {issues.length > preview.length ? (
-            <details className="text-caption">
-              <summary className="flex min-h-11 cursor-pointer items-center font-medium text-primary">
-                还有 {issues.length - preview.length} 条，展开查看
-              </summary>
-              <ul className="mt-1 divide-y divide-border/60">
-                {issues.slice(preview.length).map((issue) => (
-                  <IssueRow key={issue.id} issue={issue} projectId={projectId} />
-                ))}
+          {issues.length === 0 ? (
+            <p className={hasUnchecked
+              ? 'rounded-md bg-muted/50 px-3 py-3 text-body-sm text-muted-foreground'
+              : 'rounded-md bg-success/10 px-3 py-3 text-body-sm text-success'}
+            >
+              {hasUnchecked
+                ? '通用结构规则没有发现问题；场景结构未检查，这不代表场景结构已通过。'
+                : '结构上没发现问题。内容层面的判断要靠下面的检查。'}
+            </p>
+          ) : (
+            <>
+              <ul className="divide-y divide-border/60">
+                {preview.map((issue) => <IssueRow key={issue.id} issue={issue} projectId={projectId} />)}
               </ul>
-            </details>
-          ) : null}
+              {issues.length > preview.length ? (
+                <details className="text-caption">
+                  <summary className="flex min-h-11 cursor-pointer items-center font-medium text-primary">
+                    还有 {issues.length - preview.length} 条，展开查看
+                  </summary>
+                  <ul className="mt-1 divide-y divide-border/60">
+                    {issues.slice(preview.length).map((issue) => (
+                      <IssueRow key={issue.id} issue={issue} projectId={projectId} />
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </>
+          )}
         </>
       )}
     </SectionCard>

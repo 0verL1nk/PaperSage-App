@@ -61,8 +61,11 @@ export type PreflightInput = {
 export type PreflightCheck = {
   id: string
   label: string
-  /** skipped：当前项目结构不适用（如旧单文件项目），不是通过也不是问题。 */
-  status: 'pass' | 'issue' | 'skipped'
+  /**
+   * skipped：当前项目结构不适用（如旧单文件项目），不是通过也不是问题。
+   * unchecked：没拿到场景档案（读取失败/未知场景），这一项没有执行，不能算通过。
+   */
+  status: 'pass' | 'issue' | 'skipped' | 'unchecked'
 }
 
 export type PreflightResult = {
@@ -72,7 +75,7 @@ export type PreflightResult = {
   warnings: string[]
   /** 正文声明的 .bib 文件（已按声明文件目录解析、去重）。 */
   bibFiles: string[]
-  /** 场景专属结构检查的核对结论；没有场景配置时为空。 */
+  /** 场景专属结构检查的核对结论；没有场景配置时含一条 unchecked，明确「没检查」而不是「通过」。 */
   checks: PreflightCheck[]
 }
 
@@ -659,6 +662,9 @@ export function runPreflight(input: PreflightInput): PreflightResult {
     const result = scenarioRules(files, byPath, knownPaths, input.profile, input.plan, multiFile)
     issues.push(...result.issues)
     checks.push(...result.checks)
+  } else {
+    // 没有场景档案时通用规则照跑，但必须明说场景结构没检查，避免「0 阻断」被读成通过。
+    checks.push({ id: 'scenario-profile', label: '场景结构', status: 'unchecked' })
   }
 
   issues.sort((a, b) => (a.filePath ?? '').localeCompare(b.filePath ?? '') || (a.line ?? 0) - (b.line ?? 0))

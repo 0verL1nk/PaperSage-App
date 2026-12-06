@@ -47,4 +47,11 @@ describe('SelectionRewriteToolbar', () => {
     expect(screen.getByRole('status')).toHaveTextContent('正在生成改写建议')
     expect(screen.getByRole('button', { name: '学术润色' })).toBeDisabled()
   })
+
+  it('locks the modes and offers a sign-in entry for guests instead of doing nothing', () => {
+    setup({ guest: true })
+    expect(screen.getByRole('button', { name: '学术润色' })).toBeDisabled()
+    expect(screen.getByText(/改写需要登录账号/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '去登录' })).toHaveAttribute('href', '/auth')
+  })
 })
