@@ -196,7 +196,7 @@ func validResourceFormat(value string) bool {
 
 func (s *resourceService) get(c *gin.Context) {
 	c.Header("Access-Control-Allow-Origin", "*")
-	c.Header("Access-Control-Expose-Headers", "fileid, fontid, X-PaperSage-Package, X-PaperSage-Resource-Revision, ETag, Content-Length")
+	c.Header("Access-Control-Expose-Headers", "fileid, fontid, X-PaperSage-Package, X-PaperSage-Resource-Revision, X-PaperSage-Cache, ETag, Content-Length")
 	if c.Param("profile") != s.profileID {
 		c.Status(http.StatusNotFound)
 		return
@@ -254,7 +254,9 @@ func (s *resourceService) serveDerived(c *gin.Context, lookup resourceLookup, de
 		c.String(http.StatusBadGateway, "generated TeX resource %q failed its content check", lookup.Name)
 		return
 	}
-	s.writeResource(c, lookup, derived.MediaType, "", derived.SHA256, data)
+	// Derived resources ship inside the profile bundle, so they never wait on an
+	// upstream archive fetch; report them as a cache hit for the client's UI.
+	s.writeResource(c, lookup, derived.MediaType, "", derived.SHA256, data, "HIT")
 }
 
 func (s *resourceService) serveIndexed(c *gin.Context, lookup resourceLookup) {
@@ -384,13 +386,13 @@ func (s *resourceService) serveProvenance(c *gin.Context, lookup resourceLookup,
 	fill := func(provenance texlive.TexliveProvenance) (DiskCacheEntry, error) {
 		return s.fetchEntry(c.Request.Context(), lookup, provenance)
 	}
-	entry, err := s.cache.LoadOrFill(key, func() (DiskCacheEntry, error) { return fill(provenance) })
+	entry, cacheHit, err := s.cache.LoadOrFillStatus(key, func() (DiskCacheEntry, error) { return fill(provenance) })
 	if err != nil && errors.Is(err, errResourceArchiveDrift) {
 		// Upstream replaced this package after the profile was pinned: refresh
 		// the index from the repository, re-resolve the file, and retry once.
 		if refreshErr := s.refreshTlpdb(c.Request.Context()); refreshErr == nil {
 			if refreshed, found := s.provenanceForSource(provenance.SourcePath); found {
-				entry, err = s.cache.LoadOrFill(key, func() (DiskCacheEntry, error) { return fill(refreshed) })
+				entry, cacheHit, err = s.cache.LoadOrFillStatus(key, func() (DiskCacheEntry, error) { return fill(refreshed) })
 			}
 		}
 	}
@@ -399,7 +401,11 @@ func (s *resourceService) serveProvenance(c *gin.Context, lookup resourceLookup,
 		c.String(http.StatusBadGateway, "TeX Live resource %q could not be fetched from package %q: %v", lookup.Name, provenance.Package, err)
 		return
 	}
-	s.writeResource(c, lookup, entry.Meta.MediaType, entry.Meta.Package, entry.Meta.SHA256, entry.Data)
+	cacheStatus := "MISS"
+	if cacheHit {
+		cacheStatus = "HIT"
+	}
+	s.writeResource(c, lookup, entry.Meta.MediaType, entry.Meta.Package, entry.Meta.SHA256, entry.Data, cacheStatus)
 }
 
 // fetchEntry downloads, verifies and packages one resource for the disk cache.
@@ -469,7 +475,7 @@ func (s *resourceService) StartWarmup() {
 
 func (s *resourceService) warm(ctx context.Context, lookup resourceLookup, provenance texlive.TexliveProvenance) {
 	key := diskCacheKey(s.profileID, lookup.Kind, lookup.Format, lookup.Name)
-	_, _ = s.cache.LoadOrFill(key, func() (DiskCacheEntry, error) {
+	_, _, _ = s.cache.LoadOrFillStatus(key, func() (DiskCacheEntry, error) {
 		return s.fetchEntry(ctx, lookup, provenance)
 	})
 }
@@ -500,13 +506,18 @@ func (s *resourceService) packageFiles(ctx context.Context, provenance texlive.T
 	return nil, errors.Join(failures...)
 }
 
-func (s *resourceService) writeResource(c *gin.Context, lookup resourceLookup, mediaType, packageName, digest string, data []byte) {
+// cacheStatus reports whether these bytes came from the server-side disk cache.
+// The browser worker turns it into cacheSource=shared instead of guessing.
+func (s *resourceService) writeResource(c *gin.Context, lookup resourceLookup, mediaType, packageName, digest string, data []byte, cacheStatus string) {
 	if mediaType == "" {
 		mediaType = "application/octet-stream"
 	}
 	c.Header("Content-Type", mediaType)
 	c.Header("Content-Length", fmt.Sprint(len(data)))
 	c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	if cacheStatus != "" {
+		c.Header("X-PaperSage-Cache", cacheStatus)
+	}
 	c.Header("ETag", `"`+digest+`"`)
 	c.Header("X-PaperSage-Resource-Revision", s.profileID)
 	if packageName != "" {
@@ -602,7 +613,7 @@ type resourcePackageMapRequest struct {
 
 func (s *resourceService) getPackageMaps(c *gin.Context) {
 	c.Header("Access-Control-Allow-Origin", "*")
-	c.Header("Access-Control-Expose-Headers", "fileid, X-PaperSage-Resource-Revision, ETag, Content-Length")
+	c.Header("Access-Control-Expose-Headers", "fileid, X-PaperSage-Resource-Revision, X-PaperSage-Cache, ETag, Content-Length")
 	if c.Param("profile") != s.profileID {
 		c.Status(http.StatusNotFound)
 		return

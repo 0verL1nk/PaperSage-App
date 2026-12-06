@@ -66,7 +66,7 @@ func newEngine(logger *slog.Logger) *API {
 		AllowAllOrigins: true,
 		AllowMethods:    []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"},
 		AllowHeaders:    []string{"Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "X-PaperSage-Import-Bundle-Id", "X-PaperSage-Import-Local-Id", "X-Vercel-Trusted-OIDC-IdP-Token"},
-		ExposeHeaders:   []string{"Content-Disposition", "ETag", "Content-Length", "fileid", "fontid", "X-PaperSage-Resource-Revision", "Server-Timing"},
+		ExposeHeaders:   []string{"Content-Disposition", "ETag", "Content-Length", "fileid", "fontid", "X-PaperSage-Resource-Revision", "X-PaperSage-Cache", "Server-Timing"},
 		// 前端与 API 不同子域且请求带 Authorization，浏览器每次新 URL 都要预检；
 		// 缓存 10 分钟，把 OPTIONS 往返从热路径上拿掉。
 		MaxAge: 10 * time.Minute,
