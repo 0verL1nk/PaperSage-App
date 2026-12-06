@@ -52,6 +52,24 @@ function avatarInitials(username: string | undefined) {
   return Array.from(value).slice(0, 2).join('').toLocaleUpperCase()
 }
 
+/** 桌面侧栏与手机抽屉共用的「新建项目」入口：图标按钮必须有可读名称与 44px 触控目标。 */
+function CreateProjectButton({ onSelect }: { onSelect: () => void }) {
+  const { t } = useTranslation()
+  const label = t('layout.newProject')
+  return (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label={label}
+      title={label}
+      className="min-h-[44px] min-w-[44px] rounded-md"
+      onClick={onSelect}
+    >
+      <Plus className="size-3" />
+    </Button>
+  )
+}
+
 export function MainLayout({ children }: MainLayoutProps) {
   const isGuest = useSessionStore((session) => session.isGuest)
   const guestImportPending = useSessionStore((session) => session.guestImportPending)
@@ -93,13 +111,12 @@ export function MainLayout({ children }: MainLayoutProps) {
               </SheetTrigger>
               <SheetContent side="left" className="p-0 w-64 flex flex-col">
                 <SheetTitle className="sr-only">{t('layout.navigationMenu')}</SheetTitle>
-                <div className="p-4 flex items-center justify-between flex-none border-b border-border">
+                {/* pr-14：给 Sheet 自带关闭按钮（top-3 right-3 绝对定位）留出位置，避免压住「新建项目」的 44px 触控区 */}
+                <div className="p-4 pr-14 flex items-center justify-between flex-none border-b border-border">
                   <span className="px-2 text-xs font-bold text-muted-foreground uppercase tracking-widest">
                     {t('layout.library')}
                   </span>
-                  <Button variant="ghost" size="icon-xs" className="rounded-md" onClick={() => { setMobileMenuOpen(false); setCreateProjectOpen(true); }}>
-                    <Plus className="size-3" />
-                  </Button>
+                  <CreateProjectButton onSelect={() => { setMobileMenuOpen(false); setCreateProjectOpen(true) }} />
                 </div>
                 
                 <nav className="flex-1 px-2 py-2 space-y-0.5 overflow-y-auto no-scrollbar">
@@ -226,9 +243,7 @@ export function MainLayout({ children }: MainLayoutProps) {
             <span className="px-2 text-xs font-bold text-muted-foreground uppercase tracking-widest">
               {t('layout.library')}
             </span>
-            <Button variant="ghost" size="icon-xs" className="rounded-md" onClick={() => setCreateProjectOpen(true)}>
-              <Plus className="size-3" />
-            </Button>
+            <CreateProjectButton onSelect={() => setCreateProjectOpen(true)} />
           </div>
           
           <nav className="flex-1 px-2 space-y-0.5 overflow-y-auto no-scrollbar">
