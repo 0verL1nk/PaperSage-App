@@ -56,6 +56,16 @@ function issueLocation(issue: CompileIssue): string {
   return '位置未知'
 }
 
+/** 不可跳转时说明缺的是文件还是行号，避免和上方的「第 N 行」自相矛盾。 */
+function unlocatedHint(issue: CompileIssue): string {
+  if (issue.source === 'bibtex') {
+    return '参考文献处理失败（常见于正文还没有引用文献）。补上 \\cite 引用或检查文献库后重新编译。'
+  }
+  if (issue.line !== null) return '日志只给出行号、未给出文件路径，无法跳到源码'
+  if (issue.filePath) return '日志只给出文件、未给出行号，无法跳到具体位置'
+  return '日志未给出可定位的文件与行号，无法跳转'
+}
+
 function IssueRow({ issue, onSelectIssue, action }: {
   issue: CompileIssue
   onSelectIssue: (issue: CompileIssue) => void
@@ -75,9 +85,7 @@ function IssueRow({ issue, onSelectIssue, action }: {
         </span>
         {!isNavigable(issue) && (
           <span className="mt-1 block text-[10px] text-muted-foreground">
-            {issue.source === 'bibtex'
-              ? '参考文献处理失败（常见于正文还没有引用文献）。补上 \\cite 引用或检查文献库后重新编译。'
-              : '日志未给出可定位的文件与行号，无法跳转'}
+            {unlocatedHint(issue)}
           </span>
         )}
       </span>
@@ -347,7 +355,7 @@ export function CompileFailurePanel({
       )}
       {diagnosticStatus === 'sent' && (
         <p className="mt-2 text-[10px] text-muted-foreground">
-          已自动上报诊断信息；如需反馈，请提供编号 {diagnosticId ? diagnosticId.slice(0, 8) : '—'}。
+          已自动上报诊断信息。错误编号（反馈时提供）：{diagnosticId ? diagnosticId.slice(0, 8) : '—'}，管理员用它查找本次错误记录。
         </p>
       )}
       {diagnosticStatus === 'failed' && (

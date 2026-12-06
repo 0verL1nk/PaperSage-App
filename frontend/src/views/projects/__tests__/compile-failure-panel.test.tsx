@@ -141,6 +141,31 @@ describe('CompileFailurePanel', () => {
     expect(screen.queryByRole('button', { name: '忽略' })).not.toBeInTheDocument()
   })
 
+  it('names what the log actually lacks instead of contradicting the shown line number', () => {
+    render(<CompileFailurePanel {...props({
+      issues: [
+        { severity: 'error', filePath: null, line: 27, message: 'Undefined control sequence.', source: 'latex' },
+        { severity: 'error', filePath: 'main.tex', line: null, message: 'Missing $ inserted.', source: 'latex' },
+        { severity: 'error', filePath: null, line: null, message: 'Emergency stop.', source: 'latex' },
+      ],
+    })} />)
+
+    expect(screen.getByText('第 27 行')).toBeInTheDocument()
+    expect(screen.getByText('日志只给出行号、未给出文件路径，无法跳到源码')).toBeInTheDocument()
+    expect(screen.getByText('日志只给出文件、未给出行号，无法跳到具体位置')).toBeInTheDocument()
+    expect(screen.getByText('日志未给出可定位的文件与行号，无法跳转')).toBeInTheDocument()
+  })
+
+  it('explains the diagnostic number is for support, not for the student to decode', () => {
+    render(<CompileFailurePanel {...props({
+      diagnosticStatus: 'sent',
+      diagnosticId: '01a24472-0000-0000-0000-000000000000',
+    })} />)
+
+    expect(screen.getByText(/错误编号（反馈时提供）：01a24472/)).toBeInTheDocument()
+    expect(screen.getByText(/管理员用它查找本次错误记录/)).toBeInTheDocument()
+  })
+
   it('keeps diagnosis single-flight while a request is running', async () => {
     let resolveDiagnosis!: (value: agentApi.CompileDiagnosis) => void
     const diagnose = vi.spyOn(agentApi, 'diagnoseCompileError').mockImplementation(
