@@ -21,7 +21,7 @@ The current frontend migration work has direction and planning documents, but it
 
 ## Impact
 
-- Affected code: `/home/ling/GraduateProject/frontend`
-- Affected docs: migration plan and todo documents already created under `/home/ling/GraduateProject/docs`
+- Affected code: `<private-repo>/frontend`
+- Affected docs: migration plan and todo documents already created under `<private-repo>/docs`
 - New dependencies: TanStack Query, TanStack Router, Zustand, React Hook Form, Zod, Lucide React, Tailwind CSS, shadcn/ui, Radix UI, axios, md5, pdfjs-dist
 - Affected systems: frontend build pipeline, UI foundation, local developer workflow

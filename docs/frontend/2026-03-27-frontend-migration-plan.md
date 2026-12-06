@@ -12,7 +12,7 @@
 
 ## Scope And Assumptions
 
-- The migration target is `/home/ling/GraduateProject/frontend`.
+- The migration target is `<private-repo>/frontend`.
 - Package management is `pnpm`.
 - Backend API paths and payload formats stay compatible with the old frontend in `../PaperAssistantFront`.
 - First migration milestone covers the flows that currently have real behavior in the Vue app:
@@ -267,7 +267,7 @@ frontend/
 Run:
 
 ```bash
-cd /home/ling/GraduateProject/frontend
+cd <private-repo>/frontend
 pnpm create vite@latest . -- --template react-ts
 ```
 
@@ -278,7 +278,7 @@ Expected: Vite React TypeScript starter is generated in `frontend/`.
 Run:
 
 ```bash
-cd /home/ling/GraduateProject/frontend
+cd <private-repo>/frontend
 pnpm add @tanstack/react-query @tanstack/react-router zustand react-hook-form zod @hookform/resolvers lucide-react axios md5 pdfjs-dist
 pnpm add -D tailwindcss postcss autoprefixer @types/node
 ```
@@ -297,7 +297,7 @@ Implement:
 Run:
 
 ```bash
-cd /home/ling/GraduateProject/frontend
+cd <private-repo>/frontend
 pnpm dev
 ```
 
@@ -317,7 +317,7 @@ Expected: local Vite dev server starts without type errors.
 Run:
 
 ```bash
-cd /home/ling/GraduateProject/frontend
+cd <private-repo>/frontend
 pnpm dlx tailwindcss init -p
 ```
 
@@ -328,7 +328,7 @@ Expected: Tailwind config and PostCSS config exist.
 Run:
 
 ```bash
-cd /home/ling/GraduateProject/frontend
+cd <private-repo>/frontend
 pnpm dlx shadcn@latest init
 ```
 
@@ -339,7 +339,7 @@ Expected: `components.json` and baseline shadcn files are created for the Vite p
 Run:
 
 ```bash
-cd /home/ling/GraduateProject/frontend
+cd <private-repo>/frontend
 pnpm dlx shadcn@latest add button card dialog dropdown-menu form input textarea tabs table sheet tooltip alert badge skeleton separator scroll-area sonner
 ```
 
@@ -350,7 +350,7 @@ Expected: base UI source files are generated under the configured UI directory.
 Run:
 
 ```bash
-cd /home/ling/GraduateProject/frontend
+cd <private-repo>/frontend
 pnpm build
 ```
 
@@ -402,7 +402,7 @@ Include:
 Run:
 
 ```bash
-cd /home/ling/GraduateProject/frontend
+cd <private-repo>/frontend
 pnpm build
 ```
 
@@ -451,7 +451,7 @@ Include:
 Run:
 
 ```bash
-cd /home/ling/GraduateProject/frontend
+cd <private-repo>/frontend
 pnpm dev
 ```
 
@@ -688,7 +688,7 @@ Include:
 Run:
 
 ```bash
-cd /home/ling/GraduateProject/frontend
+cd <private-repo>/frontend
 pnpm install
 pnpm typecheck
 pnpm build
