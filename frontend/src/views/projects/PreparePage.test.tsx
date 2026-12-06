@@ -105,6 +105,10 @@ describe('PreparePage', () => {
     render(<Wrapper><PreparePage /></Wrapper>)
     expect(screen.getByText('AI 助手需要登录后使用')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '去登录' })).toHaveAttribute('href', '/auth')
+    // 只在空格处断行，且「AI 模型」整体不可拆，避免断成「AI 模 / 型」。
+    const guestCopy = screen.getByText(/登录账号并配置/)
+    expect(guestCopy).toHaveClass('break-keep')
+    expect(screen.getByText('AI 模型')).toHaveClass('whitespace-nowrap')
     expect(screen.queryByTestId('research-agent')).not.toBeInTheDocument()
     useSessionStore.setState((current) => ({ ...current, isGuest: false }))
   })

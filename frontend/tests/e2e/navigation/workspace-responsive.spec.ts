@@ -292,6 +292,13 @@ test('browser-local guest can create and save a real project across mobile, tabl
       await briefTab.click()
     }
     await expect(page.getByText('本机游客工作区持久化验收')).toBeVisible()
+    if (viewport.width >= 1024) {
+      // 桌面端双栏同屏时校验游客提示：「AI 模型」不得在词组中间折行（曾断成「AI 模 / 型后」）。
+      const modelOnOneLine = await page.getByText('AI 模型', { exact: true }).evaluate(
+        (element) => element.getClientRects().length === 1,
+      )
+      expect(modelOnOneLine, `「AI 模型」不得跨行 at ${viewport.name}`).toBe(true)
+    }
   }
   expect(unmockedApiRequests, 'browser-local guest reads and writes must not call cloud APIs').toEqual([])
 })

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearch } from '@tanstack/react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -18,6 +18,24 @@ export function SettingsPage() {
   const { settings, fetchSettings, loading } = useSettingsStore()
   const search = useSearch({ strict: false }) as { tab?: string }
   const initialTab = TAB_VALUES.find((tab) => tab === search.tab) ?? 'ui'
+  // 窄屏页签行可横滑：右缘渐变提示「右侧还有页签」，滑到底自动消失。
+  const tabListRef = useRef<HTMLDivElement>(null)
+  const [showScrollHint, setShowScrollHint] = useState(false)
+
+  const syncScrollHint = useCallback(() => {
+    const el = tabListRef.current
+    if (!el) return
+    setShowScrollHint(el.scrollWidth - el.clientWidth - el.scrollLeft > 1)
+  }, [])
+
+  useEffect(() => {
+    const el = tabListRef.current
+    syncScrollHint()
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncScrollHint)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [syncScrollHint])
 
   useEffect(() => {
     if (!settings) {
@@ -38,14 +56,25 @@ export function SettingsPage() {
       <PageHeader title={t('settings.pageTitle')} />
       <Tabs defaultValue={initialTab} className="w-full">
         {/* 窄屏 6 个页签改为单行横滑，触控高度 ≥44px；min-h 覆盖 TabsList 基础 h-8。 */}
-        <TabsList className="mb-4 min-h-[50px] w-full flex-nowrap justify-start overflow-x-auto sm:min-h-8">
-          <TabsTrigger value="ui" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabGeneral')}</TabsTrigger>
-          <TabsTrigger value="editor" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabEditor')}</TabsTrigger>
-          <TabsTrigger value="agent" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAgent')}</TabsTrigger>
-          <TabsTrigger value="aiUsage" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAiUsage')}</TabsTrigger>
-          <TabsTrigger value="account" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAccount')}</TabsTrigger>
-          <TabsTrigger value="about" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAbout')}</TabsTrigger>
-        </TabsList>
+        <div className="relative mb-4">
+          <TabsList
+            ref={tabListRef}
+            onScroll={syncScrollHint}
+            className="min-h-[50px] w-full flex-nowrap justify-start overflow-x-auto sm:min-h-8 sm:w-fit"
+          >
+            <TabsTrigger value="ui" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabGeneral')}</TabsTrigger>
+            <TabsTrigger value="editor" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabEditor')}</TabsTrigger>
+            <TabsTrigger value="agent" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAgent')}</TabsTrigger>
+            <TabsTrigger value="aiUsage" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAiUsage')}</TabsTrigger>
+            <TabsTrigger value="account" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAccount')}</TabsTrigger>
+            <TabsTrigger value="about" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAbout')}</TabsTrigger>
+          </TabsList>
+          <span
+            aria-hidden
+            data-testid="tab-scroll-hint"
+            className={`pointer-events-none absolute inset-y-0 right-0 w-10 rounded-r-lg bg-gradient-to-l from-muted to-transparent ${showScrollHint ? 'opacity-100' : 'opacity-0'}`}
+          />
+        </div>
         <TabsContent value="ui">
           <GeneralSettings />
         </TabsContent>

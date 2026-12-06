@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render as rtlRender, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -90,6 +90,8 @@ describe('SettingsPage', () => {
 
     const tablist = screen.getByRole('tablist')
     expect(tablist).toHaveClass('flex-nowrap', 'overflow-x-auto')
+    // 桌面端胶囊贴合内容宽度，窄屏才铺满以便横滑。
+    expect(tablist).toHaveClass('w-full', 'sm:w-fit')
 
     const tabs = screen.getAllByRole('tab')
     expect(tabs.map((tab) => tab.textContent)).toEqual([
@@ -99,6 +101,25 @@ describe('SettingsPage', () => {
       // 真实尺寸由 Playwright settings-responsive 断言；这里锁住防挤压/防缩小的类名。
       expect(tab).toHaveClass('flex-none', 'min-h-[44px]')
     }
+  })
+
+  it('窄屏页签横滑时显示右缘渐变提示，滑到底自动隐藏', async () => {
+    installMockStore({ settings: fixtureSettings, loading: false })
+    render(<SettingsPage />)
+
+    const tablist = screen.getByRole('tablist')
+    const hint = screen.getByTestId('tab-scroll-hint')
+    expect(hint).toHaveClass('opacity-0')
+
+    Object.defineProperty(tablist, 'scrollWidth', { configurable: true, value: 600 })
+    Object.defineProperty(tablist, 'clientWidth', { configurable: true, value: 300 })
+    Object.defineProperty(tablist, 'scrollLeft', { configurable: true, value: 0, writable: true })
+    fireEvent.scroll(tablist)
+    await waitFor(() => expect(hint).toHaveClass('opacity-100'))
+
+    tablist.scrollLeft = 300
+    fireEvent.scroll(tablist)
+    expect(hint).toHaveClass('opacity-0')
   })
 
   it('shows loading state when no settings and loading=true', () => {

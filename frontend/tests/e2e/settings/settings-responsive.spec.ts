@@ -94,6 +94,8 @@ test('设置页窄屏六页签不挤压不溢出，主题/语言下拉框等宽�
       const language = document.querySelector<HTMLElement>('#language')!
       const themeRect = theme.getBoundingClientRect()
       const languageRect = language.getBoundingClientRect()
+      const tabRects = tabs.map((tab) => tab.getBoundingClientRect())
+      const hint = document.querySelector<HTMLElement>('[data-testid="tab-scroll-hint"]')!
       return {
         tabCount: tabs.length,
         minTabHeight: Math.min(...tabs.map((tab) => tab.getBoundingClientRect().height)),
@@ -102,6 +104,11 @@ test('设置页窄屏六页签不挤压不溢出，主题/语言下拉框等宽�
           .map((tab) => tab.textContent),
         listScrollable: list.scrollWidth > list.clientWidth + 1,
         listRight: list.getBoundingClientRect().right,
+        listWidth: list.getBoundingClientRect().width,
+        listContentWidth:
+          Math.max(...tabRects.map((rect) => rect.right)) -
+          Math.min(...tabRects.map((rect) => rect.left)),
+        hintOpacity: Number(getComputedStyle(hint).opacity),
         themeWidth: themeRect.width,
         languageWidth: languageRect.width,
         themeLeft: themeRect.left,
@@ -125,10 +132,34 @@ test('设置页窄屏六页签不挤压不溢出，主题/语言下拉框等宽�
 
     if (width < 640) {
       expect(geometry.minTabHeight, `页签触控高度 ≥44px at ${width}px`).toBeGreaterThanOrEqual(44)
+      // 页签放不下、需要横滑时必须有右缘渐变提示，而不是只剩被截断的字。
+      expect(
+        geometry.hintOpacity,
+        `页签右缘渐变可见性应与可横滑状态一致 at ${width}px`,
+      ).toBe(geometry.listScrollable ? 1 : 0)
+    }
+    if (width >= 640) {
+      // 胶囊只包住页签内容，不再撑满整张卡片留出大块空带。
+      expect(
+        geometry.listWidth - geometry.listContentWidth,
+        `桌面端页签胶囊贴合内容宽度 at ${width}px`,
+      ).toBeLessThanOrEqual(10)
+      expect(geometry.hintOpacity, `桌面端页签不横滑时无渐变 at ${width}px`).toBe(0)
     }
     if (width === 320) {
       // 6 个页签放不下时应横滑，而不是压缩或截断。
       expect(geometry.listScrollable, '320px 下页签行应可横向滚动').toBe(true)
+
+      await page.evaluate(() => {
+        const list = document.querySelector<HTMLElement>('[role="tablist"]')!
+        list.scrollLeft = list.scrollWidth
+      })
+      await expect
+        .poll(() =>
+          page.evaluate(() => Number(
+            getComputedStyle(document.querySelector<HTMLElement>('[data-testid="tab-scroll-hint"]')!).opacity,
+          )), { message: '320px 滑到最右后右缘渐变应自动隐藏' })
+        .toBe(0)
 
       const lastTab = page.getByRole('tab', { name: '关于' })
       await lastTab.click()

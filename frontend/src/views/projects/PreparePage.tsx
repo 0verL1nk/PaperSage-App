@@ -251,7 +251,8 @@ export function PreparePage() {
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
             <Sparkles className="size-8 text-primary" />
             <h2 className="mt-4 text-lg font-semibold">AI 助手需要登录后使用</h2>
-            <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">游客项目和当前研究蓝图保存在此设备。登录账号并配置 AI 模型后，可以继续用对话整理研究计划。</p>
+            {/* break-keep 只在空格处断行；「AI 模型」整体不拆，避免断成「AI 模 / 型」。 */}
+            <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground break-keep break-words">游客项目和当前研究蓝图保存在此设备。登录账号并配置 <span className="whitespace-nowrap">AI 模型</span>后，可以继续用对话整理研究计划。</p>
             <Button asChild className="mt-5 min-h-11">
               <Link to="/auth">去登录</Link>
             </Button>
