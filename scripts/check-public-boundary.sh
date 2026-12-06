@@ -32,6 +32,8 @@ root="$(git rev-parse --show-toplevel)"
 cd "$root"
 
 failed=0
+leak_hits=0
+conflict_hits=0
 hit() {
 	printf '  %s\n' "$1"
 	failed=1
@@ -112,6 +114,7 @@ else
 		sed -E 's/^[[:space:]]*module[[:space:]]+//' || true)"
 
 	# 按词报数：只给序号与命中处数，不回显词本身（公开日志）。
+	# 与模块路径重合的词单列计数：这类命中在公开仓里本来就存在，不是待清理的泄漏。
 	for idx in "${!valid_terms[@]}"; do
 		term="${valid_terms[$idx]}"
 		term_no=$((idx + 1))
@@ -135,8 +138,11 @@ else
 		fi
 		if [[ -n "$module_paths" && "$module_paths" == *"$term"* ]]; then
 			matching_modules="$(grep -F -e "$term" <<<"$module_paths" | tr '\n' ' ' || true)"
+			conflict_hits=$((conflict_hits + ${#locations[@]} + ${#names[@]}))
 			printf '::error::PRIVATE_DENYLIST 第 %d 项与本仓库 go.mod 的模块路径重合（%s）：仓库里每个 import 都会命中，属词表配置冲突而非内容泄露。请改用学校标识、生产域名等具体词；要彻底清掉模块路径需单独安排改名。\n' \
 				"$term_no" "${matching_modules% }" >&2
+		else
+			leak_hits=$((leak_hits + ${#locations[@]} + ${#names[@]}))
 		fi
 		printf '  敏感词 #%d 命中 %d 处：\n' "$term_no" "$((${#locations[@]} + ${#names[@]}))"
 		for location in "${locations[@]}"; do
@@ -149,7 +155,11 @@ else
 fi
 
 if ((failed)); then
-	printf '%s\n' '::error::公开仓边界检查未通过：上方每条都是需要修复、或按显式白名单说明原因后才能放行的命中项。' >&2
+	if ((leak_hits == 0 && conflict_hits > 0)); then
+		printf '::error::公开仓边界检查未通过：0 处待清理命中；%d 处命中全部来自词表配置冲突（词表项与本仓库 go.mod 模块路径重合，这些内容本来就公开）。请在 PRIVATE_DENYLIST 中删除或替换该词，而不是清理仓库。\n' "$conflict_hits" >&2
+	else
+		printf '::error::公开仓边界检查未通过：%d 处待清理命中（需修复或按显式白名单说明原因）、%d 处词表配置冲突，见上。\n' "$leak_hits" "$conflict_hits" >&2
+	fi
 	exit 1
 fi
 printf '公开仓边界检查通过（跟踪路径 / 本机绝对路径 / 敏感词）。\n'

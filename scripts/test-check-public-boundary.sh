@@ -159,6 +159,7 @@ import _ "example.com/team/private-repo/server/internal/store"'
 DENYLIST='example.com/team/private-repo' expect_fail "词表项与仓库自身模块路径重合时点名配置冲突"
 expect_output '与本仓库 go.mod 的模块路径重合'
 expect_output '敏感词 #1 命中'
+expect_output '0 处待清理命中'
 
 new_repo
 add_file 'frontend/src/lib/project-import.test.ts' "const a = '/home/u/thesis/thesis.tex'"
