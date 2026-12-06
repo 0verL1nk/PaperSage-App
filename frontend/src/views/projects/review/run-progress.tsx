@@ -62,7 +62,7 @@ export function RunProgress({
       title="检查进度"
       description="只统计真实跑完的检查项；失败的范围会在结果里标出来，不会当成没问题。"
       actions={live ? (
-        <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={cancelling}>
+        <Button type="button" variant="outline" size="sm" className="min-h-[44px]" onClick={onCancel} disabled={cancelling}>
           <Square className="mr-1.5 size-3.5" />{cancelling ? '正在取消…' : '取消检查'}
         </Button>
       ) : null}

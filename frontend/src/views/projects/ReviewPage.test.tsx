@@ -228,8 +228,40 @@ describe('ReviewPage 检查工作台', () => {
 
     expect(screen.getByText('模型暂时不可用')).toBeTruthy()
     expect(screen.getByText(/不是你写的章节/)).toBeTruthy()
-    expect(screen.getByRole('link', { name: '配置自己的模型' }).getAttribute('data-to')).toBe('/app/settings')
+    const configureLink = screen.getByRole('link', { name: '配置自己的模型' })
+    expect(configureLink.getAttribute('data-to')).toBe('/app/settings')
+    // 直达 AI 助手页签，别让学生停在「常规」页再找一次。
+    expect(configureLink.getAttribute('data-search')).toContain('"tab":"agent"')
     // 不能只甩一句「请稍后重试」：那会让学生以为是网络问题而反复点重试。
     expect(screen.queryByText(/^检查没能跑完/)).toBeNull()
+  })
+
+  it('刷新后按服务端保存的失败记录恢复失败态，不改口说还没跑过', () => {
+    mocks.artifactsState.data = []
+    // 刷新后内存态（startedHere）已丢，只剩服务端返回的失败记录。
+    mocks.runsState.data = [runningRun({
+      id: 'run-failed-saved',
+      status: 'failed',
+      error: '所有检查单元都失败了（27 个）：模型调用达到限额，请稍后重试',
+      progress: { total: 27, finished: 0, reused: 0, failed: 27, current: [] },
+      units: [],
+    })]
+    renderPage()
+
+    expect(screen.getByText('模型暂时不可用')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '配置自己的模型' })).toBeTruthy()
+    // 「未覆盖」不能再写成「还没跑过检查」。
+    expect(screen.getByText(/上次检查没有生成结果/)).toBeTruthy()
+    expect(screen.queryByText(/还没跑过检查/)).toBeNull()
+  })
+
+  it('最近一次检查成功时，不翻出更早的失败记录', () => {
+    mocks.runsState.data = [
+      runningRun({ id: 'run-ok', status: 'succeeded' }),
+      runningRun({ id: 'run-old-failed', status: 'failed', error: '模型调用达到限额' }),
+    ]
+    renderPage()
+
+    expect(screen.queryByText('模型暂时不可用')).toBeNull()
   })
 })

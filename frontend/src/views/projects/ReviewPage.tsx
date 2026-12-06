@@ -77,7 +77,6 @@ export function ReviewPage() {
   const [incremental, setIncremental] = useState(true)
   const [activeRun, setActiveRun] = useState<ReviewRunView | null>(null)
   const [explicitStreamRunId, setExplicitStreamRunId] = useState<string | null>(null)
-  const [startedHere, setStartedHere] = useState(false)
   const [runError, setRunError] = useState('')
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null)
   const [drawerFinding, setDrawerFinding] = useState<ReviewFinding | null>(null)
@@ -99,7 +98,13 @@ export function ReviewPage() {
   // 已经订阅到终态的 run 不再从列表里「恢复」，否则会在列表刷新前重复订阅。
   const [finishedRunIds, setFinishedRunIds] = useState<string[]>([])
   const restoredRun = runsQuery.data?.find((item) => isLiveRun(item) && !finishedRunIds.includes(item.id)) ?? null
-  const run = activeRun ?? restoredRun
+  // 列表按创建时间倒序。刷新后内存态会归零，失败记录仍在服务端；
+  // 最近一次检查失败时要恢复失败态，不能改口说「还没跑过」。
+  const latestRun = runsQuery.data?.[0] ?? null
+  const restoredFailureRun = !activeRun && !restoredRun && latestRun?.status === 'failed'
+    ? latestRun
+    : null
+  const run = activeRun ?? restoredRun ?? restoredFailureRun
   const streamRunId = explicitStreamRunId ?? restoredRun?.id ?? null
   const runIsLive = isLiveRun(run)
   // 订阅生命周期只看 run id：终态快照会先于 done 到达，不能因状态变化提前断开。
@@ -183,7 +188,6 @@ const startReview = () => {
     const filePaths = [...new Set(unitIds.flatMap((id) => byId.get(id)?.filePaths ?? []))]
     if (filePaths.length === 0 || dimensionKeys.length === 0) return
     setRunError('')
-    setStartedHere(true)
     setSelectedReportId(null)
     createRun.mutate(
       { clientRequestId: newClientRequestId(), scope: { filePaths, dimensions: dimensionKeys, incremental } },
@@ -215,7 +219,7 @@ const startReview = () => {
 
   // 模型不可用（额度用尽 / 凭据失效）时页面上必须有配置模型的入口，否则用户只会反复点「重新检查」。
   const runFailureText = runError
-    || (!runIsLive && startedHere && run && run.status !== 'succeeded'
+    || (!runIsLive && run && run.status !== 'succeeded'
       ? run.status === 'cancelled'
         ? '这一轮检查已取消，没有生成结果。'
         : run.status === 'partial'
@@ -292,7 +296,7 @@ const startReview = () => {
                   <p className="text-body-sm text-muted-foreground">{runFailure.detail}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button asChild className="min-h-[44px]">
-                      <Link to="/app/settings">配置自己的模型</Link>
+                      <Link to="/app/settings" search={{ tab: 'agent' }}>配置自己的模型</Link>
                     </Button>
                     <Button type="button" variant="outline" className="min-h-[44px]" onClick={startReview} disabled={Boolean(disabledReason)}>
                       <RefreshCw className="mr-2 size-4" />重新检查
@@ -355,7 +359,7 @@ const startReview = () => {
                   <SectionCard title="还差一个模型">
                     <p className="text-body-sm text-muted-foreground">检查需要模型来读正文。配置一次，之后都能用。</p>
                     <Button asChild variant="outline" className="mt-3 min-h-[44px] w-full">
-                      <Link to="/app/settings">去设置模型</Link>
+                      <Link to="/app/settings" search={{ tab: 'agent' }}>去设置模型</Link>
                     </Button>
                   </SectionCard>
                 ) : null}

@@ -235,10 +235,13 @@ const trashRoute = createRoute({
   },
 })
 
-// /app/settings route
+// /app/settings route — ?tab=agent 用于从检查页的「配置自己的模型」直达 AI 助手页签。
 const settingsRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: '/app/settings',
+  validateSearch: (search: Record<string, unknown>): { tab?: string } => ({
+    tab: typeof search.tab === 'string' && search.tab.trim() ? search.tab.trim() : undefined,
+  }),
   component: SettingsPage,
 })
 

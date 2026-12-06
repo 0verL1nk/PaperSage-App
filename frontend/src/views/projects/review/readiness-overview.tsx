@@ -49,7 +49,7 @@ export function ReadinessOverview({
   const uncoveredHint = hasResult
     ? `本次共 ${dimensions.length} 个检查项`
     : lastRunStatus === 'failed'
-      ? '上次检查未完成，没有生成结果'
+      ? '没跑完的部分没有结论'
       : lastRunStatus === 'cancelled'
         ? '上次检查已取消'
         : lastRunStatus

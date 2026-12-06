@@ -17,6 +17,18 @@ test.describe('Settings (real backend)', () => {
     await expect(page.getByRole('tab', { name: /^(AI 助手|AI Assistant)$/ })).toBeVisible()
   })
 
+  test('?tab=agent 直达 AI 助手页签', async ({ page }) => {
+    await loginAs(page)
+    await page.goto('/app/settings?tab=agent')
+
+    // 检查页「配置自己的模型」落点：AI 助手页签直接选中，不用再从「常规」找一次。
+    await expect(page.getByRole('tab', { name: /^(AI 助手|AI Assistant)$/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+      { timeout: 10_000 },
+    )
+  })
+
   test('theme change persists across reload', async ({ page }) => {
     await loginAs(page)
     await page.goto('/app/settings')
