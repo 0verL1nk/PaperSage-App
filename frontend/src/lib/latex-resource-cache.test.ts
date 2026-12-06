@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  isCachedFormatReusable,
   selectSupersededTexliveEntries,
   summarizeTexliveEntries,
   type TexliveCacheEntry,
@@ -79,5 +80,22 @@ describe('selectSupersededTexliveEntries', () => {
       '/texlive/tl-old/resolve/xetex?format=26&name=b.sty',
       '/texlive/tl-old/resolve/xetex?format=26&name=c.sty',
     ])
+  })
+})
+
+describe('isCachedFormatReusable', () => {
+  const cached = { engineVersion: 'engine-v1', profile: 'tl2026-a' }
+
+  it('复用同一引擎版本与同一资源 profile 的格式文件', () => {
+    expect(isCachedFormatReusable(cached, 'engine-v1', 'tl2026-a')).toBe(true)
+  })
+
+  it('profile 升级后旧格式文件必须失效', () => {
+    expect(isCachedFormatReusable(cached, 'engine-v1', 'tl2026-b')).toBe(false)
+  })
+
+  it('引擎版本变化或条目缺失时失效', () => {
+    expect(isCachedFormatReusable(cached, 'engine-v2', 'tl2026-a')).toBe(false)
+    expect(isCachedFormatReusable(undefined, 'engine-v1', 'tl2026-a')).toBe(false)
   })
 })

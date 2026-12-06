@@ -421,6 +421,7 @@ self.XMLHttpRequest = class PaperSageXMLHttpRequest extends NativeXMLHttpRequest
   }
 
   send(body = null) {
+    const startedAt = Date.now()
     const originalUrl = this.__papersageOriginalUrl || ''
     const mappedUrl = this.__papersageMappedUrl || originalUrl
     const mappedResource = new URL(mappedUrl, self.location.href)
@@ -437,19 +438,19 @@ self.XMLHttpRequest = class PaperSageXMLHttpRequest extends NativeXMLHttpRequest
         resourceCache.delete(mappedUrl)
         resourceCache.set(mappedUrl, cached)
         this.__papersageCached = cached
-        self.postMessage({ cmd: 'resource', kind, name, state: 'loading', cached: true, cacheSource: 'browser', lookup })
-        self.postMessage({ cmd: 'resource', kind, name, state: 'loaded', bytes: cached.bytes.byteLength, cached: true, cacheSource: 'browser', package: cached.package, lookup })
+        self.postMessage({ cmd: 'resource', kind, name, state: 'loading', cached: true, cacheSource: 'browser', lookup, startedAt })
+        self.postMessage({ cmd: 'resource', kind, name, state: 'loaded', bytes: cached.bytes.byteLength, cached: true, cacheSource: 'browser', package: cached.package, lookup, startedAt, endedAt: Date.now() })
         return
       }
       resourceCache.delete(mappedUrl)
       deletePersistedResource(mappedUrl)
-      self.postMessage({ cmd: 'resource', kind, name, state: 'loading', error: '本机缓存校验失败，已清除并重新下载', cacheSource: 'network', lookup })
+      self.postMessage({ cmd: 'resource', kind, name, state: 'loading', error: '本机缓存校验失败，已清除并重新下载', cacheSource: 'network', lookup, startedAt })
     }
-    else self.postMessage({ cmd: 'resource', kind, name, state: 'loading', lookup })
+    else self.postMessage({ cmd: 'resource', kind, name, state: 'loading', lookup, startedAt })
     try {
       super.send(body)
     } catch (error) {
-      self.postMessage({ cmd: 'resource', kind, name, state: 'failed', error: String(error) })
+      self.postMessage({ cmd: 'resource', kind, name, state: 'failed', error: String(error), startedAt, endedAt: Date.now() })
       throw error
     }
     if (this.status === 200) {
@@ -462,13 +463,14 @@ self.XMLHttpRequest = class PaperSageXMLHttpRequest extends NativeXMLHttpRequest
         }
         if (!resourceChecksum(this.response, headers)) {
           this.__papersageIntegrityError = 'TeX 资源 SHA-256 与服务端 fileid/fontid 不匹配'
-          self.postMessage({ cmd: 'resource', kind, name, state: 'failed', error: this.__papersageIntegrityError, lookup })
+          self.postMessage({ cmd: 'resource', kind, name, state: 'failed', error: this.__papersageIntegrityError, lookup, startedAt, endedAt: Date.now() })
           return
         }
         persistResource(mappedUrl, this.response, headers, (error) => {
           self.postMessage({
             cmd: 'resource', kind, name, state: 'cacheWarning', lookup,
             error: `本次编译可继续，但浏览器未能保存此资源：${error instanceof Error ? error.message : String(error)}`,
+            endedAt: Date.now(),
           })
         })
       }
@@ -479,11 +481,13 @@ self.XMLHttpRequest = class PaperSageXMLHttpRequest extends NativeXMLHttpRequest
           cacheSource: this.getResponseHeader('X-PaperSage-Cache') === 'HIT' ? 'shared' : 'network',
         package: this.getResponseHeader('X-PaperSage-Package'),
         lookup,
+        startedAt,
+        endedAt: Date.now(),
       })
     } else if (this.status === 404 || this.status === 301) {
-      self.postMessage({ cmd: 'resource', kind, name, state: 'missing', status: this.status, error: this.readResourceError(), lookup })
+      self.postMessage({ cmd: 'resource', kind, name, state: 'missing', status: this.status, error: this.readResourceError(), lookup, startedAt, endedAt: Date.now() })
     } else if (this.status !== 200) {
-      self.postMessage({ cmd: 'resource', kind, name, state: 'failed', status: this.status, error: this.readResourceError(), lookup })
+      self.postMessage({ cmd: 'resource', kind, name, state: 'failed', status: this.status, error: this.readResourceError(), lookup, startedAt, endedAt: Date.now() })
     }
   }
 

@@ -6,8 +6,13 @@ import { classifyCompileFailure, isLatexAuxiliaryFile } from '@/lib/latex/compil
 import { parseLatexLog, type CompileIssue } from '@/lib/latex/compile-log'
 import { MAX_DIAGNOSTIC_MESSAGE_CHARS } from '@/lib/latex/diagnostic-redaction'
 import { redactDiagnosticLog, redactDiagnosticMessage } from '@/lib/latex/diagnostic-redaction'
+import { compileHistoryKey, readCompileHistory, saveCompileHistory } from '@/lib/latex/compile-history'
 import { compileLatexInBrowser } from '@/lib/latex/swiftlatex-browser-compiler'
-import type { BrowserLatexFile, BrowserLatexProgress } from '@/lib/latex/swiftlatex-browser-compiler'
+import type {
+  BrowserCompileTimings,
+  BrowserLatexFile,
+  BrowserLatexProgress,
+} from '@/lib/latex/swiftlatex-browser-compiler'
 import {
   BROWSER_COMPILE_HEARTBEAT_MS,
   cancelCompile,
@@ -25,6 +30,7 @@ import { FrontendApiError } from '@/services/errors'
 import {
   hasUnfinishedCompile,
   useCompileStore,
+  type CompileTimings,
   type PendingBrowserUpload,
   type ProjectCompileState,
 } from '@/store/compile-store'
@@ -102,6 +108,21 @@ function notifyAway(projectId: string, kind: 'success' | 'error', title: string,
 
 function nowMs(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now()
+}
+
+/** 引擎结果缺失时的兜底，保证界面统计字段永远齐全。 */
+const EMPTY_ENGINE_TIMINGS: BrowserCompileTimings = {
+  engineMs: 0,
+  formatMs: 0,
+  formatCached: false,
+  resourceMs: 0,
+  resources: {
+    format: { loaded: 0, cached: 0, bytes: 0, ms: 0 },
+    document: { loaded: 0, cached: 0, bytes: 0, ms: 0 },
+  },
+  passes: [],
+  convertMs: 0,
+  synctexMs: 0,
 }
 
 function collectClientEnv(): CompileDiagnosticPayload['client_env'] {
@@ -235,13 +256,29 @@ async function runCompile(options: StartCompileOptions, controller: AbortControl
   let stage: DiagnosticFailureStage = 'prepare'
   let resourceProfile: string | null = null
   let projectFiles: string[] = []
+  let prepareMs = 0
+  let jobCreateMs = 0
+  const buildTimings = (engineTimings: BrowserCompileTimings | undefined, uploadMs: number): CompileTimings => ({
+    ...(engineTimings ?? EMPTY_ENGINE_TIMINGS),
+    totalMs: Math.max(0, Math.round(nowMs() - startedAt)),
+    prepareMs: Math.round(prepareMs),
+    jobCreateMs: Math.round(jobCreateMs),
+    uploadMs: Math.round(uploadMs),
+  })
+  const recordHistory = (timings: CompileTimings): void => {
+    if (!resourceProfile) return
+    saveCompileHistory(compileHistoryKey(projectId, compiler, resourceProfile), timings.totalMs)
+  }
   try {
+    const prepareStartedAt = nowMs()
     const files = await waitForAbortable(options.prepare(controller.signal), controller.signal)
+    prepareMs = nowMs() - prepareStartedAt
     projectFiles = files.map((file) => file.path)
     if (controller.signal.aborted) throw new DOMException('编译已取消', 'AbortError')
 
     if (!isGuest) {
       stage = 'job_create'
+      const jobStartedAt = nowMs()
       const request = createBrowserCompileJob(projectId, rootFile, compiler)
       let created: { job_id: string }
       try {
@@ -259,6 +296,7 @@ async function runCompile(options: StartCompileOptions, controller: AbortControl
         throw error
       }
       jobId = created.job_id
+      jobCreateMs = nowMs() - jobStartedAt
       patch(projectId, { jobId })
       // Tell the server the tab is still alive so a long compile is not
       // mistaken for an abandoned job.
@@ -274,10 +312,16 @@ async function runCompile(options: StartCompileOptions, controller: AbortControl
 
     const result = await compileLatexInBrowser(files, rootFile, compiler, {
       signal: controller.signal,
-      onDiagnosticContext: (context) => { resourceProfile = context.resourceProfile },
+      onDiagnosticContext: (context) => {
+        resourceProfile = context.resourceProfile
+        // 估算只用本机真实历史；profile 变了说明资源环境变了，旧数字不再可用。
+        const history = readCompileHistory(compileHistoryKey(projectId, compiler, context.resourceProfile))
+        patch(projectId, { lastCompileMs: history?.totalMs ?? null })
+      },
       onProgress: (progress: BrowserLatexProgress) => {
         const next: Partial<ProjectCompileState> = { progressMessage: progress.message, stage: progress.stage }
         if (progress.stage === 'format') next.formatCacheHit = progress.cached
+        if (progress.stage === 'compile') next.pass = { index: progress.pass, total: progress.totalPasses }
         if (progress.stage === 'convert' && progress.license) next.license = progress.license
         patch(projectId, next)
         if (progress.stage === 'resource') {
@@ -300,9 +344,12 @@ async function runCompile(options: StartCompileOptions, controller: AbortControl
     })
 
     if (!jobId) {
+      const timings = buildTimings(result.timings, 0)
+      recordHistory(timings)
       patch(projectId, {
         phase: 'success',
         progressMessage: 'PDF 已生成（游客模式，仅保留在当前浏览器）',
+        timings,
       })
       void notifyWhenBackground('编译完成', 'PDF 已生成')
       notifyAway(projectId, 'success', 'PDF 编译完成', '打开撰写页即可查看和下载。')
@@ -318,12 +365,16 @@ async function runCompile(options: StartCompileOptions, controller: AbortControl
     })
     if (controller.signal.aborted) throw new DOMException('编译已取消', 'AbortError')
     stage = 'upload'
+    const uploadStartedAt = nowMs()
     const uploaded = await uploadBrowserCompileResult(projectId, jobId, result.pdf, result.log)
+    const timings = buildTimings(result.timings, nowMs() - uploadStartedAt)
+    recordHistory(timings)
     patch(projectId, {
       phase: 'success',
       pendingUpload: null,
       buildId: uploaded.build_id,
       progressMessage: 'PDF 已保存',
+      timings,
     })
     void notifyWhenBackground('编译完成', 'PDF 已生成')
     notifyAway(projectId, 'success', 'PDF 编译完成', '打开撰写页即可查看和下载。')

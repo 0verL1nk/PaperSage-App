@@ -401,7 +401,7 @@ export function LatexEnvironmentSetup({ open, onOpenChange, disabled = false }: 
               )}
             </div>
             {texlive?.entries === 0 && warmingId === null && (
-              <p className="mt-2 text-xs text-muted-foreground">首次预热要下载论文常用宏包与中文字体，通常需要几分钟；可以随时取消，已下载的资源会保留。</p>
+              <p className="mt-2 text-xs text-muted-foreground">首次预热要下载论文常用宏包与中文字体，耗时取决于网络与设备；可以随时取消，已下载的资源会保留。答辩或演示前建议先预热一次。</p>
             )}
             {warmingId !== null && (
               <div className="mt-2 space-y-1 text-xs text-muted-foreground" role="status">
