@@ -13,6 +13,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   redirect,
   useNavigate,
   useRouterState,
@@ -29,15 +30,34 @@ import { WorkspaceLayout } from '@/views/layout/WorkspaceLayout'
 import { hasSessionToken, hasWorkspaceSession } from '@/store/session-store'
 import { NormsPage } from '@/views/norms/NormsPage'
 import { ProjectListPage } from '@/views/projects/ProjectListPage'
-import { WritingPage } from '@/views/projects/WritingPage'
-import { PreparePage } from '@/views/projects/PreparePage'
-import { ReviewPage } from '@/views/projects/ReviewPage'
-import { UploadingPage } from '@/views/uploading/UploadingPage'
+// 写作 / 上传 / 准备 / 检查四页依赖 Monaco、react-pdf 等重包；按路由拆包，
+// 不让它们进入登录页与项目列表共享的首屏依赖图（HELE-112）。
+const WritingPage = lazyRouteComponent(() => import('@/views/projects/WritingPage'), 'WritingPage')
+const PreparePage = lazyRouteComponent(() => import('@/views/projects/PreparePage'), 'PreparePage')
+const ReviewPage = lazyRouteComponent(() => import('@/views/projects/ReviewPage'), 'ReviewPage')
+const UploadingPage = lazyRouteComponent(() => import('@/views/uploading/UploadingPage'), 'UploadingPage')
 import { TrashPage } from '@/views/trash/TrashPage'
 import { SettingsPage } from '@/views/settings/SettingsPage'
 
 export type AppRouterContext = {
   queryClient: QueryClient
+}
+
+// 懒加载路由 chunk 下载期间的就地占位；没有它，懒组件挂起时路由会缺少 Suspense 边界。
+function RoutePending() {
+  return (
+    <div
+      className="flex min-h-[40vh] w-full items-center justify-center gap-3 text-sm text-muted-foreground"
+      role="status"
+      aria-live="polite"
+    >
+      <span
+        className="size-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground"
+        aria-hidden="true"
+      />
+      正在加载页面…
+    </div>
+  )
 }
 
 // Auth guard function
@@ -358,6 +378,7 @@ export const router = createRouter({
     queryClient: undefined as never,
   },
   defaultPreload: 'intent',
+  defaultPendingComponent: RoutePending,
   // Global not found handler
   notFoundMode: 'root',
 })

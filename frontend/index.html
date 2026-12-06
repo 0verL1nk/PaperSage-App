@@ -6,9 +6,109 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
     <title>PaperSage</title>
+    <!-- 入口脚本下载/解析期间的就地占位与失败兜底；内联样式保证不依赖 CSS bundle。 -->
+    <style>
+      #boot-splash, #boot-failed, #boot-noscript {
+        position: fixed;
+        inset: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.9rem;
+        padding: 2rem;
+        box-sizing: border-box;
+        text-align: center;
+        background: #faf9f7;
+        color: #3c3a37;
+        font-family: "Geist Variable", "Inter", -apple-system, "Segoe UI",
+          "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei",
+          sans-serif;
+      }
+      #boot-splash img, #boot-failed img { width: 48px; height: 48px; border-radius: 12px; }
+      #boot-splash p, #boot-failed p, #boot-noscript p { margin: 0; font-size: 14px; line-height: 1.6; max-width: 22rem; }
+      #boot-splash .boot-hint { color: #706a61; font-size: 12px; }
+      #boot-failed h1 { margin: 0; font-size: 18px; font-weight: 600; }
+      #boot-retry {
+        min-height: 44px;
+        padding: 0 20px;
+        border: 0;
+        border-radius: 10px;
+        background: #2a2550;
+        color: #ffffff;
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      #boot-retry:focus-visible { outline: 2px solid #e0b33c; outline-offset: 2px; }
+      #boot-spinner {
+        width: 20px;
+        height: 20px;
+        border: 2px solid rgba(42, 37, 80, 0.18);
+        border-top-color: #2a2550;
+        border-radius: 50%;
+        animation: boot-spin 0.9s linear infinite;
+      }
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #boot-spinner { animation: none; } }
+      @media (prefers-color-scheme: dark) {
+        #boot-splash, #boot-failed, #boot-noscript { background: #14121b; color: #f2efe9; }
+        #boot-splash .boot-hint { color: #a8a29a; }
+        #boot-spinner { border-color: rgba(242, 239, 233, 0.2); border-top-color: #e0b33c; }
+        #boot-retry { background: #e0b33c; color: #14121b; }
+      }
+      [hidden] { display: none !important; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot-splash" role="status" aria-live="polite">
+        <img src="/favicon.svg" alt="" width="48" height="48" />
+        <p>正在加载 PaperSage…</p>
+        <p class="boot-hint">首次打开或网络较慢时，可能需要多等一会儿</p>
+        <span id="boot-spinner" aria-hidden="true"></span>
+      </div>
+      <div id="boot-failed" role="alert" hidden>
+        <img src="/favicon.svg" alt="" width="48" height="48" />
+        <h1>页面没有加载成功</h1>
+        <p>可能是网络断开，或服务暂时不可用。请检查网络连接后重试。</p>
+        <p><button type="button" id="boot-retry">重新加载</button></p>
+      </div>
+    </div>
+    <noscript>
+      <style>#boot-splash { display: none !important; }</style>
+      <div id="boot-noscript" role="alert">
+        <p>PaperSage 需要启用 JavaScript 才能使用，请在浏览器设置中开启后刷新页面。</p>
+      </div>
+    </noscript>
+    <script>
+      (function () {
+        var splash = document.getElementById('boot-splash')
+        var failed = document.getElementById('boot-failed')
+        var retry = document.getElementById('boot-retry')
+        if (!splash || !failed || !retry) return
+        var handled = false
+        function showFailure() {
+          if (handled) return
+          // React 首次渲染会替换 #root 的全部子节点；占位已消失说明应用已接手，不再覆盖。
+          if (!document.getElementById('boot-splash')) { handled = true; return }
+          handled = true
+          splash.hidden = true
+          failed.hidden = false
+          retry.focus()
+        }
+        // 只把脚本加载失败与未捕获异常当致命错误；图片/字体等资源错误不应整页失败。
+        window.addEventListener('error', function (event) {
+          var target = event.target
+          if (target && target.tagName && target.tagName !== 'SCRIPT') return
+          showFailure()
+        }, true)
+        retry.addEventListener('click', function () { window.location.reload() })
+        // 个别代理会把脚本错误吞成静默挂起；超时兜底保证用户总能拿到重试入口。
+        window.setTimeout(showFailure, 30000)
+      })()
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
