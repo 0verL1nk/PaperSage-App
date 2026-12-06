@@ -82,3 +82,57 @@ describe('ResearchArtifactsPanel 失败提示不重复', () => {
     expect(toasts[0].textContent).not.toContain('无法连接到服务器')
   })
 })
+
+// HELE-24 M4：新建会立刻生成候选 v1，所以先确认再落库。
+describe('ResearchArtifactsPanel 新建章节计划先确认', () => {
+  let createCalls = 0
+
+  beforeEach(() => {
+    createCalls = 0
+    apiClient.defaults.adapter = (async (config) => {
+      const url = config.url ?? ''
+      if (config.method === 'post' && url.includes('/research-artifacts')) {
+        createCalls += 1
+        return { config, data: envelope({ ...artifact, id: 'a2' }), headers: {}, status: 200, statusText: 'OK' }
+      }
+      if (url.includes('/research-artifacts')) {
+        return { config, data: envelope([artifact]), headers: {}, status: 200, statusText: 'OK' }
+      }
+      return { config, data: envelope([]), headers: {}, status: 200, statusText: 'OK' }
+    }) as AxiosAdapter
+  })
+
+  afterEach(() => {
+    apiClient.defaults.adapter = originalAdapter
+    toast.dismiss()
+  })
+
+  function renderPanel() {
+    return render(
+      <QueryClientProvider client={createQueryClient()}>
+        <ResearchArtifactsPanel projectId="p1" />
+        <Toaster />
+      </QueryClientProvider>,
+    )
+  }
+
+  it('第一次点击只弹确认，确认后才创建', async () => {
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '新建章节计划' }))
+
+    expect(await screen.findByText(/会立即保存一份空的章节计划/)).toBeInTheDocument()
+    expect(createCalls).toBe(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '新建并编辑' }))
+    await waitFor(() => expect(createCalls).toBe(1))
+  })
+
+  it('取消后不创建任何记录', async () => {
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '新建章节计划' }))
+    fireEvent.click(await screen.findByRole('button', { name: '取消' }))
+
+    await waitFor(() => expect(screen.queryByText(/会立即保存一份空的章节计划/)).not.toBeInTheDocument())
+    expect(createCalls).toBe(0)
+  })
+})

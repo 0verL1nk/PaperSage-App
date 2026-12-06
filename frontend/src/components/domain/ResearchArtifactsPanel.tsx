@@ -5,9 +5,11 @@ import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useLatexFiles } from '@/hooks/use-latex'
+import { formatDateTime } from '@/lib/format-date'
 import { friendlyErrorMessage } from '@/services/errors'
 import { useProject } from '@/services/projects-api'
 import { scenarioProfile, useScenarios } from '@/services/scenarios-api'
@@ -41,8 +43,7 @@ type ActionKind = 'adopt' | 'reject' | 'restore' | 'delete' | 'save'
 
 /** 同一操作重复失败时按「标题 + 文案」合并，避免连续点击把 toast 堆满（HELE-22 S6）。 */
 function formatUpdatedAt(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN', { hour12: false })
+  return formatDateTime(value) || '—'
 }
 
 function showActionError(title: string, error: unknown) {
@@ -213,6 +214,8 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [pending, setPending] = useState<{ id: string; action: ActionKind } | null>(null)
+  // 新建会立刻落库生成候选 v1；先确认，别让一次误点变成一条要手动删除的记录（HELE-24 M4）。
+  const [confirmCreate, setConfirmCreate] = useState(false)
   // 面板自带加载失败态与重试，不再叠加全局 toast（同 ReviewPage / recheck 面板）。
   const { data: artifacts = [], isLoading, error, refetch } = useResearchArtifacts(projectId, undefined, { silent: true })
   const projectQuery = useProject(projectId)
@@ -272,7 +275,7 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2 text-sm"><FileText className="size-4 text-primary" />资料整理</CardTitle>
-          <Button size="sm" variant="outline" onClick={onCreatePlan} disabled={create.isPending}>
+          <Button size="sm" variant="outline" onClick={() => setConfirmCreate(true)} disabled={create.isPending}>
             {create.isPending ? <><Loader2 className="mr-1 size-3 animate-spin" />创建中…</> : <><Plus className="mr-1 size-3" />新建章节计划</>}
           </Button>
         </div>
@@ -412,6 +415,16 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
           )
         })}
       </CardContent>
+      <ConfirmDialog
+        open={confirmCreate}
+        onOpenChange={setConfirmCreate}
+        tone="neutral"
+        title="新建章节计划"
+        description="会立即保存一份空的章节计划（第 1 版）并打开编辑器。之后可以继续修改；用不上时可以删除这条记录。"
+        confirmText="新建并编辑"
+        onConfirm={onCreatePlan}
+        isPending={create.isPending}
+      />
     </Card>
   )
 }

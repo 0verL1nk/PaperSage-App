@@ -221,6 +221,7 @@ export function VersionDiffView({
           modified={diff.new_text}
           theme={dark ? DIFF_THEME_DARK : DIFF_THEME}
           options={{
+            ariaLabel: '稿件版本对比',
             readOnly: true,
             originalEditable: false,
             minimap: { enabled: false },

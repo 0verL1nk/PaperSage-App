@@ -13,6 +13,7 @@ import type {
   ReviewSeverity,
   ReviewSourceKind,
 } from '@/types/research'
+import { formatDateTime } from '@/lib/format-date'
 
 export const REVIEW_DIMENSION_ORDER: ReviewDimensionKey[] = [
   'goal_conclusion', 'evidence_support', 'cross_section', 'norm_compliance',
@@ -209,10 +210,7 @@ export function compareReviewReports(previous: ChapterReviewPayload, latest: Cha
 }
 
 export function formatReviewTime(value: string | undefined): string {
-  if (!value) return '时间未知'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '时间未知'
-  return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  return (value && formatDateTime(value)) || '时间未知'
 }
 
 /**

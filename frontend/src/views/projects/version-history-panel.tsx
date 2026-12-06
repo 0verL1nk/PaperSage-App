@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { formatDateTime } from '@/lib/format-date'
 import {
   AlertTriangle, ArrowLeft, ChevronDown, ChevronRight, Loader2, MoreHorizontal, Plus, Trash2, X,
 } from 'lucide-react'
@@ -330,7 +331,7 @@ export function VersionHistoryPanel({
                   )}
                 </span>
                 <span className="mt-0.5 block truncate text-caption text-muted-foreground">
-                  {new Date(version.created_at).toLocaleString()}
+                  {formatDateTime(version.created_at)}
                 </span>
                 <span className="mt-0.5 block text-caption text-muted-foreground">
                   {summary}

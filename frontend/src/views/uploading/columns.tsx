@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import type { ColumnDef } from '@tanstack/react-table'
 import type { ProjectDocument } from '@/types/files'
+import { formatDate } from '@/lib/format-date'
 import { formatFileSize, getShortType } from './constants'
 
 export interface DocumentActions {
@@ -25,14 +26,14 @@ export function createColumns(actions: DocumentActions): ColumnDef<ProjectDocume
         <Checkbox
           checked={table.getIsAllPageRowsSelected() || (table.getIsSomePageRowsSelected() && 'indeterminate')}
           onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-          aria-label="Select all"
+          aria-label="全选本页资料"
         />
       ),
       cell: ({ row }) => (
         <Checkbox
           checked={row.getIsSelected()}
           onCheckedChange={(value) => row.toggleSelected(!!value)}
-          aria-label="Select row"
+          aria-label="选择这份资料"
         />
       ),
       enableSorting: false,
@@ -91,7 +92,7 @@ export function createColumns(actions: DocumentActions): ColumnDef<ProjectDocume
         const raw = row.original.createdAt
         if (!raw) return '\u2014'
         const date = new Date(raw)
-        return <span className="text-muted-foreground text-sm">{date.toLocaleDateString()}</span>
+        return <span className="text-muted-foreground text-sm">{formatDate(date)}</span>
       },
       size: 100,
     },

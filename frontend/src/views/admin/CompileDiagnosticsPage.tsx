@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { formatDateTime } from '@/lib/format-date'
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared'
 import {
   getCompileDiagnostic,
@@ -69,8 +70,7 @@ function toQuery(filters: Filters): CompileDiagnosticQuery {
 }
 
 function formatTime(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
+  return formatDateTime(value) || value
 }
 
 function formatDuration(ms: number): string {
