@@ -1,5 +1,6 @@
 import '@/lib/monaco-setup'
 import { cn } from '@/lib/utils'
+import { formatDateTime } from '@/lib/format-date'
 import { placePopover } from '@/lib/popover-placement'
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
@@ -2084,7 +2085,7 @@ onMount={(editor) => {
                       // 编译报错行内标记与跳行复用同一 Monaco 实例，不另建 editor ref。
                       latexEditor.onMount(editor)
                     }}
-                    options={{ minimap: { enabled: false }, fontSize: 14, lineHeight: 1.6, padding: { top: 20 }, wordWrap: 'on', automaticLayout: true, folding: true, lineNumbers: 'on', glyphMargin: true, scrollbar: { vertical: 'visible', useShadows: false } }}
+                    options={{ ariaLabel: '论文正文编辑器', minimap: { enabled: false }, fontSize: 14, lineHeight: 1.6, padding: { top: 20 }, wordWrap: 'on', automaticLayout: true, folding: true, lineNumbers: 'on', glyphMargin: true, scrollbar: { vertical: 'visible', useShadows: false } }}
                   />
                 ) : (
                   <BinaryFilePlaceholder path={activeFilePath} projectId={projectId} />
@@ -2271,7 +2272,7 @@ onMount={(editor) => {
                               {item.status === 'success' ? '成功' : item.status === 'running' || item.status === 'pending' ? '进行中' : item.status === 'cancelled' ? '已取消' : '失败'}
                             </span>
                           </span>
-                          <span className="text-[10px] text-muted-foreground">{new Date(item.created_at).toLocaleString()}</span>
+                          <span className="text-[10px] text-muted-foreground">{formatDateTime(item.created_at)}</span>
                           {item.error && <span className="line-clamp-2 whitespace-normal text-[10px] text-destructive">{item.error}</span>}
                         </DropdownMenuItem>
                       ))}

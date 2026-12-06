@@ -12,6 +12,7 @@ import {
   type TexliveCacheSummary,
 } from '@/lib/latex-resource-cache'
 import { browserResourceOrigin, discoverResourceProfile } from '@/lib/latex/resource-profile'
+import { formatDateTime } from '@/lib/format-date'
 import { WARMUP_SAMPLES, warmupBrowserLatex, type WarmupSample } from '@/lib/latex/warmup'
 import { isDesktop } from '@/lib/desktop'
 import browserEngineManifest from '@/lib/latex/browser-engine-manifest.json'
@@ -30,7 +31,7 @@ function formatBytes(bytes: number): string {
 }
 
 function formatTime(value: number | null): string {
-  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未使用'
+  return value ? formatDateTime(value) : '尚未使用'
 }
 
 function formatDuration(seconds: number): string {

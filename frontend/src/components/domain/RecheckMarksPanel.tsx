@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { formatDateTime } from '@/lib/format-date'
 import type { RecheckStatus } from '@/services/recheck-api'
 import { useRecheckMarks, useResolveRecheckMark } from '@/services/recheck-api'
 import type { RecheckMark, RecheckResolution } from '@/types/research'
@@ -22,8 +23,7 @@ const ACTIONS: Array<{ resolution: RecheckResolution; label: string; hint: strin
 ]
 
 function formatTime(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
+  return formatDateTime(value) || value
 }
 
 /** 准备页：资料变更后受影响内容的逐条确认入口。系统只提醒，不自动改写任何内容。 */

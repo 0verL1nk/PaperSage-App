@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, FolderGit2, RotateCcw, Trash2 } from 'lucide-react'
+import { formatDateTime } from '@/lib/format-date'
 
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -92,7 +93,7 @@ export function TrashPage() {
                 <div className="min-w-0 flex-1">
                   <h3 className="truncate text-body font-medium text-foreground">{item.name}</h3>
                   <p className="mt-0.5 text-caption text-muted-foreground">
-                    删除于: {new Date(item.deleted_at).toLocaleString('zh-CN')}
+                    删除于: {formatDateTime(item.deleted_at)}
                   </p>
                 </div>
               </div>

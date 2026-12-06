@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { AlertTriangle } from "lucide-react"
+import { AlertTriangle, Info } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 
 interface ConfirmDialogProps {
   open: boolean
@@ -21,6 +22,8 @@ interface ConfirmDialogProps {
   confirmText?: string
   cancelText?: string
   variant?: "default" | "destructive"
+  /** 非破坏性确认（如新建）用 neutral：图标不再是红色警告三角。 */
+  tone?: "destructive" | "neutral"
   onConfirm: () => void | Promise<void>
   isPending?: boolean
   /** 非空时在对话框内展示失败原因；弹窗保持打开，供用户重试或取消。 */
@@ -37,6 +40,7 @@ export function ConfirmDialog({
   confirmText,
   cancelText,
   variant = "default",
+  tone = "destructive",
   onConfirm,
   isPending = false,
   errorMessage,
@@ -56,8 +60,10 @@ export function ConfirmDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <div className="mx-auto rounded-full bg-destructive/10 p-3">
-            <AlertTriangle className="h-6 w-6 text-destructive" />
+          <div className={cn("mx-auto rounded-full p-3", tone === "neutral" ? "bg-primary/10" : "bg-destructive/10")}>
+            {tone === "neutral"
+              ? <Info className="h-6 w-6 text-primary" />
+              : <AlertTriangle className="h-6 w-6 text-destructive" />}
           </div>
           <DialogTitle className="text-center">{title}</DialogTitle>
           <DialogDescription className="text-center">

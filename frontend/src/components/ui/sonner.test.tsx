@@ -69,13 +69,15 @@ describe('Toaster 全局定位', () => {
     expect(toaster.style.getPropertyValue('--mobile-offset-left')).toBe('16px')
   })
 
-  it('每条 toast 都带手动关闭按钮', async () => {
+  it('每条 toast 都带手动关闭按钮，无障碍名称是中文', async () => {
     stubViewport(false)
     const toaster = await renderToaster()
 
     await waitFor(() => {
       expect(toaster.querySelector('[data-sonner-toast] [data-close-button]')).not.toBeNull()
     })
+    // sonner 默认读作 "Close toast"（HELE-24 M2）
+    expect(toaster.querySelector('[data-sonner-toast] [data-close-button]')).toHaveAttribute('aria-label', '关闭通知')
   })
 
   it('运行环境没有 matchMedia 时按桌面端渲染', async () => {

@@ -28,6 +28,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme="light"
       closeButton
+      // sonner 默认把关闭按钮读作英文 "Close toast"（HELE-24 M2）。
+      containerAriaLabel="通知"
       position={isMobileViewport ? "top-center" : "bottom-right"}
       offset={16}
       mobileOffset={{ top: MOBILE_TOP_OFFSET }}
@@ -59,6 +61,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         } as React.CSSProperties
       }
       toastOptions={{
+        closeButtonAriaLabel: "关闭通知",
         classNames: {
           toast:
             "rounded-2xl border border-border bg-popover text-popover-foreground shadow-[var(--shadow-soft)]",
