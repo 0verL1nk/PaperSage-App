@@ -207,6 +207,7 @@ func (s *Service) runUnit(ctx context.Context, exec *runExecutor, run *store.Rev
 	const maxAttempts = 2
 	lastStatus, lastReason := store.ReviewUnitFailed, ""
 	retried := false
+	var prevReject string
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if exec.isCancelled() || ctx.Err() != nil {
 			s.markUnit(unit.ID, store.ReviewUnitCancelled, "检查已取消")
@@ -227,9 +228,13 @@ func (s *Service) runUnit(ctx context.Context, exec *runExecutor, run *store.Rev
 				fn()
 			}
 		}
+		instruction := buildUnitInstruction(*planned, pc)
+		if attempt > 1 && prevReject != "" {
+			instruction += "\n\n上一次提交被服务端退回：" + prevReject + "。请只修正被指出的内容后立即重新提交。"
+		}
 		spec := &agent.ReviewUnitSpec{
 			UnitID:      unit.ID.String(),
-			Instruction: buildUnitInstruction(*planned, pc),
+			Instruction: instruction,
 			ContextJSON: unit.ContextJSON,
 			Files:       files,
 			Dimensions:  dims,
@@ -305,11 +310,15 @@ func (s *Service) runUnit(ctx context.Context, exec *runExecutor, run *store.Rev
 			s.markUnit(unit.ID, store.ReviewUnitCancelled, "检查已取消")
 			return
 		}
-		if settleStatus == agent.RunCompleted {
-			s.markUnit(unit.ID, store.ReviewUnitFailed, "模型未提交通过服务端校验的报告")
-			return
-		}
+		rejections, lastReject := spec.Rejections()
 		switch {
+		case settleStatus == agent.RunCompleted && rejections > 0:
+			lastStatus = store.ReviewUnitFailed
+			lastReason = fmt.Sprintf("模型提交的报告 %d 次未通过服务端校验（最近一次：%s）；可重试本次检查",
+				rejections, truncateText(lastReject, 160))
+		case settleStatus == agent.RunCompleted:
+			lastStatus = store.ReviewUnitFailed
+			lastReason = "模型未提交通过服务端校验的报告"
 		case deadlineHit:
 			lastStatus = store.ReviewUnitFailed
 			lastReason = fmt.Sprintf("本单元超过 %s未完成，已终止；其余单元不受影响", humanDuration(unitTimeout))
@@ -322,12 +331,20 @@ func (s *Service) runUnit(ctx context.Context, exec *runExecutor, run *store.Rev
 			if lastReason == "" {
 				lastReason = "检查未完成，请重试"
 			}
+			if rejections > 0 {
+				lastReason += fmt.Sprintf("（此前报告 %d 次未通过服务端校验：%s）", rejections, truncateText(lastReject, 120))
+			}
 		}
-		transient := settleStatus == agent.RunCancelled || deadlineHit
+		// 校验退回不是「瞬时中断」，但模型已经拿到具体纠错意见：给它一次
+		// 带着退回原因重来的机会；仍不收敛才按失败落库，不拖累其他单元。
+		transient := settleStatus == agent.RunCancelled || deadlineHit ||
+			(settleStatus == agent.RunCompleted && rejections > 0)
 		if attempt < maxAttempts && transient && !exec.isCancelled() && ctx.Err() == nil {
 			retried = true
-			slog.Warn("review unit retrying after transient interruption",
-				"unit_id", unit.ID.String(), "attempt", attempt, "status", settleStatus, "failure", settleFailure)
+			prevReject = lastReject
+			slog.Warn("review unit retrying after validation rejection or transient interruption",
+				"unit_id", unit.ID.String(), "attempt", attempt, "status", settleStatus,
+				"rejections", rejections, "failure", settleFailure)
 			continue
 		}
 		break

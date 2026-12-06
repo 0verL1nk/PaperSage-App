@@ -465,14 +465,21 @@ func buildUnitInstruction(unit plannedUnit, pc *projectContext) string {
 	} else {
 		fmt.Fprintf(&b, "检查范围：所选全部章节的跨章一致性，文件 %s\n", strings.Join(unit.FilePaths, "、"))
 	}
+	fmt.Fprintf(&b, "本单元允许的原文文件（kind=text 的 ref/filePath 只能取其中之一）：%s\n", strings.Join(unit.FilePaths, "、"))
+	if len(unit.SectionIDs) > 0 {
+		fmt.Fprintf(&b, "本单元可用的计划章节 ID（kind=plan 的 ref 只能取其中之一）：%s\n", strings.Join(unit.SectionIDs, "、"))
+	} else {
+		b.WriteString("本单元没有对应的计划章节：不得使用 kind=plan 的依据。\n")
+	}
 	b.WriteString("第一步必须调用 get_review_unit_context 读取锁定上下文；需要核对原文时用 read_latex_file/read_document 真实读取。\n")
-	b.WriteString("只报告能从已读原文中举证的问题；每条问题的 quote 必须逐字复制原文（保留标点和 LaTeX 命令），服务端会核对并计算行号。\n")
+	b.WriteString("只报告能从已读原文中举证的问题；quote 必须从 get_review_unit_context/read_latex_file 返回的文本中复制连续的一段（保留标点和 LaTeX 命令，可跨行；服务端只忽略空白差异），不要改写、拼接或用省略号跳过中间内容。\n")
+	b.WriteString("basis 依据：kind=text 用上面的原文文件和逐字原文；kind=plan 的 ref 用上面的计划章节 ID、quote 逐字取自该章节计划文本；kind=norm 的 ref 用已采用规范的 ID/标题；kind=source 的 quote 逐字取自已读资料。\n")
 	b.WriteString("资料没读过就不能当依据；材料不足时把维度标为 insufficient 并写清缺什么，不要编造问题。\n")
 	b.WriteString("步骤有限，必须有收敛意识：上下文工具只调用一次；read_document 用 next_offset 顺序续读、只读需要的区间；不要重复读取同一文件的同一段。\n")
 	b.WriteString("证据足够就立即调用 submit_review_unit_report；即使只能标 insufficient/not_checked，也要提交报告而不是继续检索。\n")
-	b.WriteString("服务端退回报告时，按退回原因只补读或修正对应内容后重新提交，不要重读全文。\n")
-	b.WriteString("不得输出「全部通过」、分数、通过率或对论文质量的总体保证；只陈述发现与依据。\n\n")
-	b.WriteString("最后调用 submit_review_unit_report，report_json 结构：\n")
+	b.WriteString("服务端退回报告时，错误信息会指出具体字段与原因；只修正被指出的内容后立即重新提交，其余已通过的内容保持不变，不要重读全文或结束回合。\n")
+	b.WriteString("不得输出「全部通过」、分数、通过率或对论文质量的总体保证；报告也不要添加 verdict/score/pass/overall 等判定字段，只陈述发现与依据。\n\n")
+	b.WriteString("最后调用 submit_review_unit_report，report_json 结构（只使用这些字段）：\n")
 	b.WriteString(`{"dimensions":[{"key":"` + unit.Dimensions[0] + `","status":"checked|findings|insufficient|not_checked|failed","note":"非 checked/findings 时必填"}],`)
 	b.WriteString(`"findings":[{"id":"f1","dimension":"` + unit.Dimensions[0] + `","severity":"high|medium|low","claimStatus":"overclaimed|orphaned（仅 evidence_support 必填）","sectionId":"可选","filePath":"单元内文件","quote":"逐字原文","problem":"问题是什么","basis":[{"kind":"text|plan|norm|source","ref":"...","quote":"逐字依据"}],"nextStep":"用户可以怎么改","confidence":"high|low"}]}`)
 	b.WriteString("\n\n")
@@ -480,7 +487,7 @@ func buildUnitInstruction(unit plannedUnit, pc *projectContext) string {
 	case "evidence_support":
 		b.WriteString("evidence_support 的每条问题必须给 claimStatus：overclaimed（过度断言，必须有对照依据）或 orphaned（无据孤立，项目有资料时必须先真实读取资料）。\n")
 	case "cross_section":
-		b.WriteString("cross_section 的每条问题必须有至少两条 text 依据，且来自不同文件（冲突双方原文）。\n")
+		b.WriteString("cross_section 的每条问题必须有至少两条 kind=text 依据，分别来自两个不同文件，各自逐字引用冲突双方的原文；同一文件的两条依据不算。\n")
 	case "norm_compliance":
 		if !pc.normsOK || len(pc.norms) == 0 {
 			b.WriteString("本项目没有可用的已采用规范，本维度只能标记为 insufficient 或 not_checked，不得给出问题。\n")

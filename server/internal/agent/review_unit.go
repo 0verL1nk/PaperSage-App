@@ -26,7 +26,7 @@ const (
 	// ReviewUnitAgentKey 写入 agent_runs.agent_key，便于审计区分聊天与检查。
 	ReviewUnitAgentKey = "review_unit"
 	// ReviewUnitPromptVersion 是单元提示词的版本号，参与增量指纹。
-	ReviewUnitPromptVersion = "review-unit-v2"
+	ReviewUnitPromptVersion = "review-unit-v3"
 	// reviewUnitDefaultIterations 是单元 ReAct 的默认迭代上限（控制成本与迟滞）。
 	// 单元至少要走完「读上下文 → 按需读原文/资料（read_document 分段续读）→ 提交报告」，
 	// 服务端校验退回后还要留出修正重提的轮次；12 轮在多文件/多资料单元上会被耗尽。
@@ -118,6 +118,30 @@ type ReviewUnitSpec struct {
 	Reads       *ReviewUnitReads
 	// Submit 由 review 域注入：先做服务端校验，通过后才允许落库。
 	Submit func(ctx context.Context, payload []byte, sources []ReviewSource) error
+
+	// 校验退回记录：让编排层如实说明「报告多次未通过校验」，而不是把
+	// 校验收敛问题误报成连接中断或步数上限。
+	rejectMu      sync.Mutex
+	rejections    int
+	lastRejection string
+}
+
+// RecordRejection 记录一次服务端校验退回（原始原因已回给模型）。
+func (s *ReviewUnitSpec) RecordRejection(err error) {
+	if err == nil {
+		return
+	}
+	s.rejectMu.Lock()
+	defer s.rejectMu.Unlock()
+	s.rejections++
+	s.lastRejection = err.Error()
+}
+
+// Rejections 返回本单元的校验退回次数与最近一次原因。
+func (s *ReviewUnitSpec) Rejections() (int, string) {
+	s.rejectMu.Lock()
+	defer s.rejectMu.Unlock()
+	return s.rejections, s.lastRejection
 }
 
 // AllowsFile 判断文件是否在本单元范围内（含归一化后的比较）。
@@ -282,6 +306,7 @@ func ReviewUnitTools(db *gorm.DB, stg storage.Storage, projectID store.UUID, spe
 				return "", fmt.Errorf("请先调用 get_review_unit_context 读取上下文")
 			}
 			if err := spec.Submit(ctx, []byte(in.ReportJSON), spec.Reads.Snapshot()); err != nil {
+				spec.RecordRejection(err)
 				return "", err
 			}
 			return `{"accepted":true}`, nil
