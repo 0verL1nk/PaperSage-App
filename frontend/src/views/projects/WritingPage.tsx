@@ -1661,6 +1661,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         </span>
       )}
       {isWide ? (
+        // 宽屏才有位置放文字；再多两个字就会把文件名挤成 0 宽（1280px 下编辑器面板只有 ~486px）。
         <Button
           variant="ghost"
           size="sm"
@@ -1670,13 +1671,13 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
           disabled={!isEditable}
         >
           <Table2 size={13} />
-          <span>实验表格与分析</span>
+          <span>实验表格</span>
         </Button>
       ) : (
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="实验表格与分析"
+          aria-label="实验数据表格与分析"
           title="从实验数据生成 booktabs 表格与分析草稿"
           className="rounded-md text-muted-foreground hover:text-foreground"
           onClick={() => setIsExperimentOpen(true)}

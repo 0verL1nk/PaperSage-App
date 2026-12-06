@@ -451,7 +451,7 @@ describe('WritingPage 工具栏可发现性', () => {
   it('宽屏下核心入口带文字，不再是光秃秃的图标', () => {
     const { unmount } = renderWritingPage()
     try {
-      expect(screen.getByRole('button', { name: '实验表格与分析' })).toHaveTextContent('实验表格与分析')
+      expect(screen.getByRole('button', { name: '实验表格' })).toHaveTextContent('实验表格')
     } finally {
       unmount()
     }
