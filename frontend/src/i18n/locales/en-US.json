@@ -13,6 +13,7 @@
   "layout": {
     "navigationMenu": "Navigation menu",
     "library": "Workspace",
+    "newProject": "New project",
     "systemSettings": "System Settings",
     "search": "Search",
     "searchPlaceholder": "Search documents and projects…",

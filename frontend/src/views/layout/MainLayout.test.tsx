@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 
@@ -44,6 +45,18 @@ describe('MainLayout 顶栏', () => {
 
     const logo = document.querySelector('img[src="/app-icon.png"]')
     expect(logo).not.toBeNull()
+  })
+
+  it('「新建项目」图标按钮有可读名称与 44px 触控目标（桌面侧栏与手机抽屉一致）', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+
+    const desktopEntry = screen.getByRole('button', { name: '新建项目' })
+    expect(desktopEntry).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+
+    await user.click(screen.getByRole('button', { name: '导航菜单' }))
+    const drawerEntry = within(await screen.findByRole('dialog')).getByRole('button', { name: '新建项目' })
+    expect(drawerEntry).toHaveClass('min-h-[44px]', 'min-w-[44px]')
   })
 
   it('登录用户仍然有账号菜单', () => {

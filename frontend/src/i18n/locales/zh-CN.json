@@ -13,6 +13,7 @@
   "layout": {
     "navigationMenu": "导航菜单",
     "library": "工作区",
+    "newProject": "新建项目",
     "systemSettings": "系统设置",
     "search": "搜索",
     "searchPlaceholder": "搜索文档和项目…",
