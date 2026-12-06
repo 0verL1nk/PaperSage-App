@@ -36,6 +36,14 @@ vi.mock('@/components/domain/GuestSessionBadge', () => ({
   OPEN_GUEST_IMPORT_EVENT: 'papersage:open-guest-import',
 }))
 
+describe('WorkspaceLayout 顶栏品牌', () => {
+  it('与登录页共用同一枚品牌图标', () => {
+    getGuestProject.mockResolvedValue(undefined)
+    const { container } = render(wrap(<WorkspaceLayout><div>页面内容</div></WorkspaceLayout>))
+    expect(container.querySelector('img[src="/app-icon.png"]')).not.toBeNull()
+  })
+})
+
 describe('WorkspaceLayout 未导入的游客项目', () => {
   beforeEach(() => {
     getGuestProject.mockReset()

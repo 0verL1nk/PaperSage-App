@@ -232,7 +232,7 @@ test('browser-local guest can create and save a real project across mobile, tabl
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/guest')
   await expect(page).toHaveURL(/\/app\/projects$/)
-  await expect(page.getByRole('link', { name: '本机游客，登录并导入' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '游客模式，登录后同步到云端' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '所有项目' })).toBeVisible()
   // Browser-local guest workspaces never call an API, so the backend selector
   // is intentionally omitted from the guest shell.

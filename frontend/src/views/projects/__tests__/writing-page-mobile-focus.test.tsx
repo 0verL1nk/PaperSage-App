@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({ projectId: 'project-1' }),
   useSearch: () => ({}),
+  Link: ({ to, children, ...props }: { to: string; children?: ReactNode; [key: string]: unknown }) => <a href={to} {...props}>{children}</a>,
 }))
 vi.mock('@/services/projects-api', () => ({ useProject: () => ({ data: { name: 'project-1' } }) }))
 vi.mock('@/services/writing-state-api', () => ({
@@ -363,6 +364,20 @@ describe('WritingPage LaTeX project import', () => {
     expect(mocks.uploadLatexFile).not.toHaveBeenCalled()
   })
 
+  it('游客的批注入口置灰时说明原因并给出登录入口', () => {
+    useSessionStore.setState({ isGuest: true })
+    const { unmount } = renderWritingPage()
+    try {
+      const annotate = screen.getByRole('button', { name: /批注本段/ })
+      expect(annotate).toBeDisabled()
+      expect(annotate).toHaveAttribute('title', '登录后可用 AI 批注')
+      expect(screen.getByRole('link', { name: '登录后可用 AI 批注' })).toHaveAttribute('href', '/auth')
+    } finally {
+      unmount()
+      useSessionStore.setState({ isGuest: false })
+    }
+  })
+
   it('游客的编译历史是中性空态，不出现「加载失败」', async () => {
     useSessionStore.setState({ isGuest: true })
     const { unmount } = renderWritingPage()
@@ -421,5 +436,40 @@ describe('WritingPage LaTeX project import', () => {
     fireEvent.click(screen.getByTestId('compile-button'))
 
     await waitFor(() => expect(createBrowserCompileJob).toHaveBeenCalledWith('project-1', 'thesis.tex', 'xelatex'))
+  })
+})
+
+describe('WritingPage 工具栏可发现性', () => {
+  beforeEach(() => {
+    window.innerWidth = 1440
+  })
+
+  afterEach(() => {
+    window.innerWidth = 1024
+  })
+
+  it('宽屏下核心入口带文字，不再是光秃秃的图标', () => {
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByRole('button', { name: /实验表格/ })).toHaveTextContent('实验表格')
+    } finally {
+      unmount()
+    }
+  })
+
+  it('「初始化浏览器 LaTeX 环境」收进编译器下拉，工具栏不再单独占一个图标', async () => {
+    const user = userEvent.setup()
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.queryByRole('button', { name: '初始化浏览器 LaTeX 环境' })).not.toBeInTheDocument()
+      const trigger = screen.getByRole('combobox', { name: '选择 LaTeX 编译器' })
+      const currentCompiler = trigger.textContent
+      await user.click(trigger)
+      await user.click(await screen.findByRole('option', { name: '初始化浏览器 LaTeX 环境' }))
+      // 它是动作不是引擎：选中后编译器不能跟着变成这个字符串。
+      expect(trigger.textContent).toBe(currentCompiler)
+    } finally {
+      unmount()
+    }
   })
 })
