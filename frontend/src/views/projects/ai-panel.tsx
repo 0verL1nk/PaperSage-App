@@ -188,7 +188,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
             </div>
             <p className="text-[13px] font-medium mb-1">尚未配置 AI 模型</p>
             <p className="text-[11px] text-muted-foreground leading-relaxed mb-4">
-              {mode === 'preparation' ? '配置模型后，研究顾问才能通过对话帮你梳理并保存研究计划。' : '在设置里添加模型服务商后即可开始对话'}
+              {mode === 'preparation' ? '配置模型后，AI 助手才能通过对话帮你梳理并保存研究计划。' : '在设置里添加模型服务商后即可开始对话'}
             </p>
             <Button size="sm" className="rounded-xl" onClick={() => void navigate({ to: '/app/settings' })}>
               去设置

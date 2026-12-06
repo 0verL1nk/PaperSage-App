@@ -13,12 +13,12 @@ test.describe('Auth flow (real backend)', () => {
 
   test('login page is a single-focus card without stacked tab groups', async ({ page }) => {
     await page.goto('/auth')
-    await expect(page.getByRole('heading', { name: '登录 PaperSage' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
     await expect(page.getByRole('tab')).toHaveCount(0)
     // 默认走邮箱验证码，密码登录只是轻文字切换。
     await expect(page.getByLabel('邮箱', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '登录或注册' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '还没有账号？使用邮箱注册' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '用密码注册新账号' })).toBeVisible()
 
     await page.getByRole('button', { name: '使用密码登录' }).click()
     await expect(page.getByLabel('密码', { exact: true })).toBeVisible()
@@ -33,8 +33,8 @@ test.describe('Auth flow (real backend)', () => {
     await page.getByRole('button', { name: '使用密码登录' }).click()
     await expect(page.getByLabel('邮箱或用户名', { exact: true })).toHaveValue(email)
 
-    await page.getByRole('button', { name: '还没有账号？使用邮箱注册' }).click()
-    await expect(page.getByRole('heading', { name: '创建 PaperSage 账号' })).toBeVisible()
+    await page.getByRole('button', { name: '用密码注册新账号' }).click()
+    await expect(page.getByRole('heading', { name: '创建账号' })).toBeVisible()
     await expect(page.getByLabel('邮箱', { exact: true })).toHaveValue(email)
 
     await page.getByRole('button', { name: '已有账号？返回登录' }).click()
@@ -82,7 +82,7 @@ test.describe('Auth flow (real backend)', () => {
     const password = 'e2epass1'
 
     await page.goto('/auth')
-    await page.getByRole('button', { name: '还没有账号？使用邮箱注册' }).click()
+    await page.getByRole('button', { name: '用密码注册新账号' }).click()
     await page.getByLabel('邮箱', { exact: true }).fill(email)
     await page.getByRole('button', { name: '获取验证码' }).click()
 

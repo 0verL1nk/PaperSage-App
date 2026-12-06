@@ -78,7 +78,7 @@ describe('AuthPage', () => {
   it('is a single-focus card: default code login, no stacked tab groups', () => {
     renderAuthPage()
 
-    expect(screen.getByRole('heading', { name: '登录 PaperSage' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '登录' })).toBeVisible()
     expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(screen.queryByText('账号登录')).not.toBeInTheDocument()
     expect(screen.queryByText('注册新账号')).not.toBeInTheDocument()
@@ -86,6 +86,14 @@ describe('AuthPage', () => {
     expect(screen.getByLabelText('验证码')).toHaveAttribute('autocomplete', 'one-time-code')
     expect(screen.getByRole('button', { name: '获取验证码' })).toBeVisible()
     expect(screen.getByRole('button', { name: '登录或注册' })).toBeVisible()
+  })
+
+  it('keeps one brand mention in the card and an honest privacy note instead of fake links', () => {
+    renderAuthPage()
+
+    expect(screen.getAllByText('PaperSage')).toHaveLength(1)
+    expect(screen.getByText('登录状态保存在本机浏览器，可随时退出')).toBeVisible()
+    expect(screen.queryByText(/服务条款|隐私政策/)).not.toBeInTheDocument()
   })
 
   it('switches to password login through a light text link only', async () => {
@@ -118,15 +126,15 @@ describe('AuthPage', () => {
     renderAuthPage()
 
     await user.type(screen.getByLabelText('邮箱'), 'student@example.edu.cn')
-    await user.click(screen.getByRole('button', { name: '还没有账号？使用邮箱注册' }))
+    await user.click(screen.getByRole('button', { name: '用密码注册新账号' }))
 
-    expect(screen.getByRole('heading', { name: '创建 PaperSage 账号' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '创建账号' })).toBeVisible()
     expect(screen.getByLabelText('邮箱')).toHaveValue('student@example.edu.cn')
     expect(screen.getByLabelText('设置密码')).toBeVisible()
     expect(screen.queryByLabelText('确认密码')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '已有账号？返回登录' }))
-    expect(screen.getByRole('heading', { name: '登录 PaperSage' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '登录' })).toBeVisible()
     expect(screen.getByLabelText('邮箱')).toHaveValue('student@example.edu.cn')
   })
 
@@ -249,7 +257,7 @@ describe('AuthPage', () => {
     vi.mocked(setPassword).mockResolvedValue({ message: '密码已保存，之后可用密码登录。', hasPassword: true })
     renderAuthPage()
 
-    await user.click(screen.getByRole('button', { name: '还没有账号？使用邮箱注册' }))
+    await user.click(screen.getByRole('button', { name: '用密码注册新账号' }))
     await user.type(screen.getByLabelText('邮箱'), 'new@example.edu.cn')
     await user.type(screen.getByLabelText('验证码'), '123456')
     await user.type(screen.getByLabelText('设置密码'), 'PaperSage123')
@@ -275,7 +283,7 @@ describe('AuthPage', () => {
     )
     renderAuthPage()
 
-    await user.click(screen.getByRole('button', { name: '还没有账号？使用邮箱注册' }))
+    await user.click(screen.getByRole('button', { name: '用密码注册新账号' }))
     await user.type(screen.getByLabelText('邮箱'), 'old@example.edu.cn')
     await user.type(screen.getByLabelText('验证码'), '123456')
     await user.type(screen.getByLabelText('设置密码'), 'PaperSage123')
@@ -294,7 +302,7 @@ describe('AuthPage', () => {
     vi.mocked(verifyEmailCode).mockRejectedValue(new Error('验证码错误或已过期，请重新获取。'))
     renderAuthPage()
 
-    await user.click(screen.getByRole('button', { name: '还没有账号？使用邮箱注册' }))
+    await user.click(screen.getByRole('button', { name: '用密码注册新账号' }))
     await user.type(screen.getByLabelText('邮箱'), 'new@example.edu.cn')
     await user.type(screen.getByLabelText('验证码'), '000000')
     await user.type(screen.getByLabelText('设置密码'), 'PaperSage123')
@@ -368,8 +376,8 @@ describe('AuthPage', () => {
     renderAuthPage()
 
     expect(screen.getByText('或')).toBeVisible()
-    const guestButton = screen.getByRole('button', { name: '以游客身份体验 PaperSage' })
-    expect(guestButton).toHaveTextContent('免注册体验 PaperSage')
+    const guestButton = screen.getByRole('button', { name: '以游客身份免注册体验' })
+    expect(guestButton).toHaveTextContent('免注册体验')
     expect(screen.getByText(/项目仅保存在此设备/)).toBeInTheDocument()
     await userEvent.click(guestButton)
 
@@ -390,8 +398,8 @@ describe('AuthPage', () => {
     expect(screen.getByLabelText('邮箱或用户名')).toHaveAttribute('autocomplete', 'username')
     expect(screen.queryByLabelText('验证码')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '使用邮箱验证码登录' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '还没有账号？使用邮箱注册' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '用密码注册新账号' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '登录' })).toBeVisible()
-    expect(screen.getByRole('button', { name: '以游客身份体验 PaperSage' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '以游客身份免注册体验' })).toBeVisible()
   })
 })

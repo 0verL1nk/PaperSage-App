@@ -34,4 +34,18 @@ describe('CreateProjectDialog scenario selection', () => {
       to: '/project/$projectId/prepare', params: { projectId: 'project-1' },
     }))
   })
+
+  it('uses academic writing examples and full-width brackets', () => {
+    render(<CreateProjectDialog open onOpenChange={vi.fn()} groups={[]} />)
+
+    expect(screen.getByLabelText('项目名称')).toHaveAttribute(
+      'placeholder',
+      '例如：基于大模型的科研论文写作辅助系统设计与实现',
+    )
+    expect(screen.getByLabelText(/描述/)).toHaveAttribute(
+      'placeholder',
+      '例如：研究大模型如何辅助本科论文的选题与论证',
+    )
+    expect(screen.getByText('（可选）')).toBeInTheDocument()
+  })
 })

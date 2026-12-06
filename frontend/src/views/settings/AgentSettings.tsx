@@ -139,7 +139,7 @@ export function AgentSettings() {
       <div className="rounded-2xl border border-warning/25 bg-warning/5 p-4">
         <p className="text-sm font-medium text-foreground">登录后可配置 AI 模型</p>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          研究顾问与写作助手需要账号绑定的模型服务。游客项目仍可保存到本机，登录后会自动导入。
+          AI 助手需要账号绑定的模型服务。游客项目仍可保存到本机，登录后会自动导入。
         </p>
       </div>
     )
