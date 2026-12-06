@@ -17,6 +17,8 @@ export interface SelectionRewriteToolbarProps {
   position?: { top: number; left: number }
   busy: boolean
   disabled?: boolean
+  /** 游客没有模型权限：按钮置灰并给出登录入口，不能点了没反应。 */
+  guest?: boolean
   onClose: () => void
   onRewrite: (mode: RewriteMode, instruction?: string) => void
 }
@@ -28,8 +30,9 @@ export interface SelectionRewriteToolbarProps {
  * 真实模型，前端不提供模板兜底。
  */
 export function SelectionRewriteToolbar({
-  variant, position, busy, disabled, onClose, onRewrite,
+  variant, position, busy, disabled, guest, onClose, onRewrite,
 }: SelectionRewriteToolbarProps) {
+  const locked = busy || disabled || guest
   const [customOpen, setCustomOpen] = useState(false)
   const [instruction, setInstruction] = useState('')
 
@@ -65,7 +68,7 @@ export function SelectionRewriteToolbar({
             type="button"
             size="sm"
             variant="ghost"
-            disabled={busy || disabled}
+            disabled={locked}
             className="min-h-[36px] rounded-lg px-2 text-[11px]"
             onClick={() => submit(item.mode)}
           >
@@ -76,7 +79,7 @@ export function SelectionRewriteToolbar({
           type="button"
           size="sm"
           variant="ghost"
-          disabled={busy || disabled}
+          disabled={locked}
           aria-expanded={customOpen}
           className="min-h-[36px] rounded-lg px-2 text-[11px]"
           onClick={() => setCustomOpen((open) => !open)}
@@ -95,6 +98,12 @@ export function SelectionRewriteToolbar({
         </Button>
       </div>
 
+      {guest && (
+        <p className="mt-1.5 border-t border-border/40 pt-1.5 text-[11px] text-muted-foreground">
+          改写需要登录账号。<a href="/auth" className="ml-1 font-medium text-primary hover:underline">去登录</a>
+        </p>
+      )}
+
       {customOpen && (
         <div className="mt-1.5 space-y-1.5 border-t border-border/40 pt-1.5">
           <input
@@ -109,7 +118,7 @@ export function SelectionRewriteToolbar({
             type="button"
             size="sm"
             className="min-h-[40px] w-full rounded-lg text-[11px]"
-            disabled={busy || disabled || !instruction.trim()}
+            disabled={locked || !instruction.trim()}
             onClick={() => submit('custom', instruction.trim())}
           >
             {busy ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />}

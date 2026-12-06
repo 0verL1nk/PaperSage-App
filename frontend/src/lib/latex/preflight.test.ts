@@ -568,4 +568,14 @@ describe('scenario structure rules', () => {
       expect.objectContaining({ id: 'scenario-delivery-chain', status: 'skipped' }),
     ]))
   })
+
+  it('marks the scenario structure as unchecked when no profile is available', () => {
+    const result = runPreflight({
+      files: [{ path: 'main.tex', content: text`\documentclass{ctexart}
+\begin{document}
+正文
+\end{document}` }],
+    })
+    expect(result.checks).toEqual([{ id: 'scenario-profile', label: '场景结构', status: 'unchecked' }])
+  })
 })

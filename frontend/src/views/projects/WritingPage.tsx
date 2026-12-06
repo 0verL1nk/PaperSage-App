@@ -2080,6 +2080,7 @@ onMount={(editor) => {
                     variant="floating"
                     position={selectionAnchor}
                     busy={writingSuggestion.checking}
+                    guest={isGuest}
                     onClose={() => setSelectionAnchor(null)}
                     onRewrite={handleRewriteSelection}
                   />
@@ -2176,6 +2177,7 @@ onMount={(editor) => {
             <SelectionRewriteToolbar
               variant="sheet"
               busy={writingSuggestion.checking}
+              guest={isGuest}
               onClose={() => setRewriteSheetOpen(false)}
               onRewrite={handleRewriteSelection}
             />

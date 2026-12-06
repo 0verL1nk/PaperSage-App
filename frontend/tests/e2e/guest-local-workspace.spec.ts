@@ -117,8 +117,14 @@ test('local guest workspace survives reload with writing state and file blobs', 
     'X-PaperSage-Import-Bundle-Id': created.bundleId,
     'X-PaperSage-Import-Local-Id': created.projectId,
   })
-  expect(created.initialLatexFiles).toHaveLength(1)
-  expect(created.initialLatexFiles[0].file_path).toBe('main.tex')
+  // 游客新建项目与账号同源：本科毕业论文场景写入 10 个文件，而不是只有 main.tex。
+  expect(created.initialLatexFiles).toHaveLength(10)
+  expect(created.initialLatexFiles.map((file) => file.file_path)).toEqual(expect.arrayContaining([
+    'main.tex',
+    'front/abstract.tex',
+    'sections/01-introduction.tex',
+    'back/acknowledgements.tex',
+  ]))
   expect(created.aiBoundary).toContain('AI 助手需要登录')
   expect(created.compileBoundary).toContain('LaTeX 在线编译需要登录')
   expect(apiRequests).toEqual([])
@@ -156,5 +162,6 @@ test('guest workspace upgrades old IndexedDB stores without losing LaTeX files',
   })
 
   expect(result.upgradedFiles.map((file) => file.file_path)).toEqual(['draft.tex'])
-  expect(result.newFiles.map((file) => file.file_path)).toEqual(['main.tex'])
+  expect(result.newFiles).toHaveLength(10)
+  expect(result.newFiles.map((file) => file.file_path)).toContain('main.tex')
 })

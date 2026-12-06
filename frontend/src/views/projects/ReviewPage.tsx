@@ -137,8 +137,10 @@ export function ReviewPage() {
 
   const scenariosQuery = useScenarios()
   const guestProjectQuery = useProject(projectId, { enabled: isGuest })
+  // 场景档案没加载完就先算，会把「暂时没有档案」误报成场景结构未检查。
+  const scenariosSettled = !scenariosQuery.isPending
   const preflight = useMemo(
-    () => (options ? runPreflight({
+    () => (options && scenariosSettled ? runPreflight({
       files: options.snapshot,
       roots: options.roots.map((root) => root.path),
       // 快照有大小上限：文件是否存在以服务端结构识别结果为准。
@@ -146,18 +148,18 @@ export function ReviewPage() {
       profile: scenarioProfile(scenariosQuery.data, options.scenario),
       plan: options.plan,
     }) : null),
-    [options, scenariosQuery.data],
+    [options, scenariosQuery.data, scenariosSettled],
   )
 
   // 游客同样能跑格式与结构自检：内容来自本地工作区，不需要登录。
   const guestSnapshot = useProjectSnapshot(projectId, { enabled: isGuest })
   const guestPreflight = useMemo(
-    () => (guestSnapshot.data ? runPreflight({
+    () => (guestSnapshot.data && guestProjectQuery.data && scenariosSettled ? runPreflight({
       files: guestSnapshot.data.files,
       roots: guestSnapshot.data.roots,
-      profile: scenarioProfile(scenariosQuery.data, guestProjectQuery.data?.scenario),
+      profile: scenarioProfile(scenariosQuery.data, guestProjectQuery.data.scenario),
     }) : null),
-    [guestSnapshot.data, scenariosQuery.data, guestProjectQuery.data?.scenario],
+    [guestSnapshot.data, scenariosQuery.data, guestProjectQuery.data, scenariosSettled],
   )
 
   const unitTitleByFile = useMemo(() => {
