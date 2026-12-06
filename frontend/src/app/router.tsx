@@ -1,10 +1,3 @@
-import { VerifyEmailPage } from '@/views/auth/verify-email-page'
-import { ForgotPasswordPage } from '@/views/auth/forgot-password-page'
-import { ResetPasswordPage } from '@/views/auth/reset-password-page'
-import { AdminLayout } from '@/views/admin/AdminLayout'
-import { AdminPage } from '@/views/admin/AdminPage'
-import { CompileDiagnosticsPage } from '@/views/admin/CompileDiagnosticsPage'
-import { AiUsagePage } from '@/views/admin/AiUsagePage'
 import type { QueryClient } from '@tanstack/react-query'
 import {
   Link,
@@ -17,27 +10,37 @@ import {
   redirect,
   useNavigate,
   useRouterState,
+  type ErrorComponentProps,
 } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { FileQuestion } from 'lucide-react'
 import { saveLastRoute } from '@/lib/last-route'
 import { getDesktopService, onDesktopDeepLink } from '@/lib/desktop'
-import { AuthPage } from '@/views/auth/auth-page'
-import { GuestWorkspacePage } from '@/views/auth/guest-workspace-page'
 import { GuestImportGate } from '@/components/domain/GuestImportGate'
+import { ErrorState } from '@/components/shared/state-block'
+import { hasSessionToken, hasWorkspaceSession } from '@/store/session-store'
+
+// 路由级懒加载：Monaco / PDF / DOCX 等重型页面不再进首屏入口包。
+// 首屏直接可达的登录页与项目列表保持同步引入，避免首屏多一次 chunk 往返。
+import { AuthPage } from '@/views/auth/auth-page'
+import { ProjectListPage } from '@/views/projects/ProjectListPage'
 import { MainLayout } from '@/views/layout/MainLayout'
 import { WorkspaceLayout } from '@/views/layout/WorkspaceLayout'
-import { hasSessionToken, hasWorkspaceSession } from '@/store/session-store'
-import { NormsPage } from '@/views/norms/NormsPage'
-import { ProjectListPage } from '@/views/projects/ProjectListPage'
-// 写作 / 上传 / 准备 / 检查四页依赖 Monaco、react-pdf 等重包；按路由拆包，
-// 不让它们进入登录页与项目列表共享的首屏依赖图（HELE-112）。
-const WritingPage = lazyRouteComponent(() => import('@/views/projects/WritingPage'), 'WritingPage')
+const VerifyEmailPage = lazyRouteComponent(() => import('@/views/auth/verify-email-page'), 'VerifyEmailPage')
+const ForgotPasswordPage = lazyRouteComponent(() => import('@/views/auth/forgot-password-page'), 'ForgotPasswordPage')
+const ResetPasswordPage = lazyRouteComponent(() => import('@/views/auth/reset-password-page'), 'ResetPasswordPage')
+const GuestWorkspacePage = lazyRouteComponent(() => import('@/views/auth/guest-workspace-page'), 'GuestWorkspacePage')
+const AdminLayout = lazyRouteComponent(() => import('@/views/admin/AdminLayout'), 'AdminLayout')
+const AdminPage = lazyRouteComponent(() => import('@/views/admin/AdminPage'), 'AdminPage')
+const CompileDiagnosticsPage = lazyRouteComponent(() => import('@/views/admin/CompileDiagnosticsPage'), 'CompileDiagnosticsPage')
+const AiUsagePage = lazyRouteComponent(() => import('@/views/admin/AiUsagePage'), 'AiUsagePage')
+const NormsPage = lazyRouteComponent(() => import('@/views/norms/NormsPage'), 'NormsPage')
 const PreparePage = lazyRouteComponent(() => import('@/views/projects/PreparePage'), 'PreparePage')
+const WritingPage = lazyRouteComponent(() => import('@/views/projects/WritingPage'), 'WritingPage')
 const ReviewPage = lazyRouteComponent(() => import('@/views/projects/ReviewPage'), 'ReviewPage')
 const UploadingPage = lazyRouteComponent(() => import('@/views/uploading/UploadingPage'), 'UploadingPage')
-import { TrashPage } from '@/views/trash/TrashPage'
-import { SettingsPage } from '@/views/settings/SettingsPage'
+const TrashPage = lazyRouteComponent(() => import('@/views/trash/TrashPage'), 'TrashPage')
+const SettingsPage = lazyRouteComponent(() => import('@/views/settings/SettingsPage'), 'SettingsPage')
 
 export type AppRouterContext = {
   queryClient: QueryClient
@@ -57,6 +60,21 @@ function RoutePending() {
       />
       正在加载页面…
     </div>
+  )
+}
+
+// 懒加载 chunk 拉取失败（弱网、或发版后旧 chunk 已被删除）时，默认兜底是英文
+// "Something went wrong!"，用户既看不懂也找不到重试入口。
+function RouteError({ error }: ErrorComponentProps) {
+  return (
+    <ErrorState
+      title="页面加载失败"
+      description="网络中断或版本已更新，导致页面资源没有加载成功。请检查网络后重新加载。"
+      details={error instanceof Error ? error.message : String(error)}
+      retryLabel="重新加载"
+      onRetry={() => window.location.reload()}
+      className="m-8"
+    />
   )
 }
 
@@ -378,7 +396,11 @@ export const router = createRouter({
     queryClient: undefined as never,
   },
   defaultPreload: 'intent',
+  // 懒加载 chunk 的等待与失败兜底：不设这两个组件时，Suspense 的 fallback 为 null，
+  // 弱网下切换路由 / 发版后旧 chunk 失效都会回到「白屏」。
   defaultPendingComponent: RoutePending,
+  defaultErrorComponent: RouteError,
+  defaultPendingMs: 200,
   // Global not found handler
   notFoundMode: 'root',
 })
