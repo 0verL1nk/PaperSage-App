@@ -129,13 +129,13 @@ export function ExperimentTableDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs value={tab} onValueChange={setTab}>
+        <Tabs value={tab} onValueChange={setTab} className="min-w-0">
           <TabsList className="w-full">
-            <TabsTrigger value="table" className="min-h-11 flex-1 md:min-h-8">表格生成</TabsTrigger>
-            <TabsTrigger value="analysis" className="min-h-11 flex-1 md:min-h-8" disabled={!table}>结果分析</TabsTrigger>
+            <TabsTrigger value="table" className="min-h-[44px] flex-1 md:min-h-8">表格生成</TabsTrigger>
+            <TabsTrigger value="analysis" className="min-h-[44px] flex-1 md:min-h-8" disabled={!table}>结果分析</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="table" className="space-y-4">
+          <TabsContent value="table" className="min-w-0 space-y-4">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Label className="text-xs">粘贴 CSV / TSV（Excel 直接复制即可）</Label>
@@ -144,10 +144,10 @@ export function ExperimentTableDialog({
                   accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
                   onChange={(event) => void handleFile(event)}
                 />
-                <Button type="button" size="sm" variant="outline" className="min-h-11 md:min-h-8" onClick={() => fileInputRef.current?.click()}>
+                <Button type="button" size="sm" variant="outline" className="min-h-[44px] md:min-h-8" onClick={() => fileInputRef.current?.click()}>
                   <FileUp size={14} /> 上传文件
                 </Button>
-                <label className="flex min-h-11 items-center gap-2 text-xs text-muted-foreground md:min-h-0">
+                <label className="flex min-h-[44px] items-center gap-2 text-xs text-muted-foreground md:min-h-0">
                   <Checkbox checked={hasHeader} onCheckedChange={(checked) => {
                     const next = checked === true
                     setHasHeader(next)
@@ -162,7 +162,7 @@ export function ExperimentTableDialog({
                 placeholder={'方法,准确率,F1\nBaseline,88.1,0.842\nOurs,92.5,0.881'}
                 onChange={(event) => setRawText(event.target.value)}
               />
-              <Button type="button" size="sm" onClick={() => parse(rawText, hasHeader)} disabled={!rawText.trim()} className="min-h-11 md:min-h-8">
+              <Button type="button" size="sm" onClick={() => parse(rawText, hasHeader)} disabled={!rawText.trim()} className="min-h-[44px] md:min-h-8">
                 解析数据
               </Button>
             </div>
@@ -209,7 +209,7 @@ export function ExperimentTableDialog({
                   </div>
                 </div>
 
-                <div className="max-h-72 overflow-auto rounded-md border">
+                <div className="max-h-72 w-full overflow-auto rounded-md border">
                   <Table className="min-w-max">
                     <TableHeader className="sticky top-0 z-10 bg-muted">
                       <TableRow>
@@ -254,13 +254,13 @@ export function ExperimentTableDialog({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label className="text-xs">LaTeX 预览</Label>
                     <div className="flex flex-wrap gap-2">
-                      <Button type="button" size="sm" variant="outline" className="min-h-11 md:min-h-8" onClick={() => void copy(latex, 'LaTeX 已复制')}>
+                      <Button type="button" size="sm" variant="outline" className="min-h-[44px] md:min-h-8" onClick={() => void copy(latex, 'LaTeX 已复制')}>
                         <Copy size={14} /> 复制 LaTeX
                       </Button>
                       <Button
                         type="button"
                         size="sm"
-                        className="min-h-11 md:min-h-8"
+                        className="min-h-[44px] md:min-h-8"
                         disabled={!canInsert}
                         onClick={() => onInsert(latex)}
                       >
@@ -276,7 +276,7 @@ export function ExperimentTableDialog({
                   表格依赖 booktabs 宏包。新项目模板已包含；存量项目若编译报 <code>Undefined control sequence \toprule</code>，
                   请在 main.tex 导言区加入：
                   <code className="mx-1 rounded bg-muted px-1 py-0.5">\usepackage{'{'}booktabs{'}'}</code>
-                  <Button type="button" size="sm" variant="ghost" className="h-11 md:h-7" onClick={() => void copy('\\usepackage{booktabs}', '宏包命令已复制')}>
+                  <Button type="button" size="sm" variant="ghost" className="h-[44px] md:h-7" onClick={() => void copy('\\usepackage{booktabs}', '宏包命令已复制')}>
                     复制
                   </Button>
                 </div>
@@ -284,7 +284,7 @@ export function ExperimentTableDialog({
             )}
           </TabsContent>
 
-          <TabsContent value="analysis">
+          <TabsContent value="analysis" className="min-w-0">
             {table && displayTable ? (
               <ExperimentAnalysisPanel
                 projectId={projectId}

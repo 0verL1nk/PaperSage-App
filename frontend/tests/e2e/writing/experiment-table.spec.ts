@@ -129,4 +129,37 @@ test.describe('实验数据表格与分析', () => {
     await page.getByRole('tab', { name: '表格生成' }).click()
     await expect(page.getByText('LaTeX 预览')).toBeVisible()
   })
+
+  // 体验走查打回项：窄屏下功能无入口、弹窗横向溢出。
+  for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 640 }]) {
+    test(`窄屏 ${viewport.width}px 可从「更多」打开弹窗，且不横向溢出`, async ({ page }) => {
+      test.slow() // 冷启动的 Vite 模块转换 + 懒加载弹窗在本地会超过默认 30s。
+      await page.setViewportSize(viewport)
+      await page.goto(WRITING_URL)
+
+      await page.getByTestId('writing-pane-files').click()
+      await expect(page.getByTestId('file-node').filter({ hasText: 'main.tex' })).toBeVisible({ timeout: 15_000 })
+      await page.getByTestId('file-node').filter({ hasText: 'main.tex' }).click()
+
+      await page.getByRole('button', { name: '更多' }).click()
+      const entry = page.getByRole('button', { name: '实验数据表格与分析' })
+      await expect(entry).toBeEnabled({ timeout: 10_000 })
+      await entry.click()
+
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toBeVisible()
+      await pasteAndParse(page)
+
+      const geometry = await dialog.evaluate((element) => ({
+        clientWidth: element.clientWidth,
+        scrollWidth: element.scrollWidth,
+      }))
+      expect(geometry.scrollWidth, '弹窗内容不得超出弹窗宽度').toBeLessThanOrEqual(geometry.clientWidth + 1)
+
+      for (const name of ['解析数据', '上传文件', '插入到编辑器', '复制 LaTeX']) {
+        const height = await page.getByRole('button', { name }).evaluate((element) => element.getBoundingClientRect().height)
+        expect(height, `「${name}」触控目标应 ≥44px`).toBeGreaterThanOrEqual(44)
+      }
+    })
+  }
 })

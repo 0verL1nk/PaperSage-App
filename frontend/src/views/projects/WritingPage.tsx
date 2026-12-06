@@ -1843,6 +1843,18 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
           <HardDrive className="size-4 shrink-0" />
           <span className="flex-1 text-left">准备排版组件</span>
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            closeOverflow()
+            setIsExperimentOpen(true)
+          }}
+          disabled={!isEditable}
+          className="flex h-[52px] items-center gap-3 rounded-xl px-3 text-sm text-muted-foreground disabled:opacity-40"
+        >
+          <Table2 className="size-4 shrink-0" />
+          <span className="flex-1 text-left">实验数据表格与分析</span>
+        </button>
         {isDesktop() && (
           <button
             type="button"
