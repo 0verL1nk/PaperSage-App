@@ -19,7 +19,9 @@ import {
   useRouterState,
 } from '@tanstack/react-router'
 import { useEffect } from 'react'
-import { FileQuestion } from 'lucide-react'
+import { FileQuestion, TriangleAlert } from 'lucide-react'
+import { StateBlock } from '@/components/shared'
+import { Button } from '@/components/ui/button'
 import { saveLastRoute } from '@/lib/last-route'
 import { getDesktopService, onDesktopDeepLink } from '@/lib/desktop'
 import { AuthPage } from '@/views/auth/auth-page'
@@ -56,6 +58,31 @@ function RoutePending() {
         aria-hidden="true"
       />
       正在加载页面…
+    </div>
+  )
+}
+
+// 懒加载 chunk 失败（弱网，或发布后旧 hash 地址失效）时不能再落到默认英文错误页，
+// 这里给出中文恢复入口；不展示底层报错，避免暴露内部资源地址（HELE-112）。
+function RouteError() {
+  return (
+    <div role="alert" className="flex min-h-[60vh] w-full items-center justify-center px-4 py-10">
+      <StateBlock
+        icon={TriangleAlert}
+        title="页面加载失败"
+        description="可能是网络断开，或页面资源暂时没有下载成功。请检查网络连接后重试。"
+        action={
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {/* 本仓 html 字号 15px，h-11 只有 41.25px；触控目标写死 44px。 */}
+            <Button className="h-[44px] px-5" onClick={() => window.location.reload()}>
+              重新加载
+            </Button>
+            <Button asChild variant="outline" className="h-[44px] px-5">
+              <Link to="/app/projects">返回项目列表</Link>
+            </Button>
+          </div>
+        }
+      />
     </div>
   )
 }
@@ -379,6 +406,7 @@ export const router = createRouter({
   },
   defaultPreload: 'intent',
   defaultPendingComponent: RoutePending,
+  defaultErrorComponent: RouteError,
   // Global not found handler
   notFoundMode: 'root',
 })
