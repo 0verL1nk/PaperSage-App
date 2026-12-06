@@ -43,6 +43,23 @@ import { useSessionStore } from '@/store'
 const SCENARIOS: NormScenario[] = ['undergraduate_thesis', 'intro_paper', 'all']
 const BINDINGS: NormBinding[] = ['must', 'should', 'recommended']
 
+// 与后端 entryCodePattern 保持一致；前端先拦一次，避免提交后才看到唯一一条错误。
+const ENTRY_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{1,59}$/
+const REQUIRED_ENTRY_FIELDS = ['title', 'code', 'category', 'ruleText', 'sourceRef'] as const
+
+function validateEntryDraft(draft: NormEntryInput): Partial<Record<(typeof REQUIRED_ENTRY_FIELDS)[number], string>> {
+  const errors: Partial<Record<(typeof REQUIRED_ENTRY_FIELDS)[number], string>> = {}
+  if (!draft.title.trim()) errors.title = '请填写条目标题'
+  if (!draft.code.trim()) errors.code = '请填写条目编号'
+  else if (!ENTRY_CODE_PATTERN.test(draft.code.trim())) {
+    errors.code = '条目编号只能用字母、数字、点、下划线和连字符，2—60 位且以字母或数字开头'
+  }
+  if (!draft.category.trim()) errors.category = '请填写分类'
+  if (!draft.ruleText.trim()) errors.ruleText = '请写清这条规范要求什么'
+  if (!draft.sourceRef.trim()) errors.sourceRef = '请填写来源出处，方便日后核对'
+  return errors
+}
+
 const emptyDraft = (packId: string, scenario: NormScenario): NormEntryInput => ({
   packId,
   code: '',
@@ -495,17 +512,36 @@ interface FieldProps {
   placeholder?: string
   textarea?: boolean
   required?: boolean
+  id?: string
+  error?: string
 }
 
-function Field({ label, value, onChange, placeholder, textarea, required }: FieldProps) {
+function Field({ label, value, onChange, placeholder, textarea, required, id, error }: FieldProps) {
   return (
     <label className="block text-sm">
       <span className="text-xs font-medium text-muted-foreground">{label}{required ? '（必填）' : ''}</span>
       {textarea ? (
-        <Textarea className="mt-1 min-h-24" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
+        <Textarea
+          id={id}
+          className="mt-1 min-h-24"
+          value={value}
+          placeholder={placeholder}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error && id ? `${id}-error` : undefined}
+          onChange={(event) => onChange(event.target.value)}
+        />
       ) : (
-        <Input className="mt-1 min-h-[44px]" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
+        <Input
+          id={id}
+          className="mt-1 min-h-[44px]"
+          value={value}
+          placeholder={placeholder}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error && id ? `${id}-error` : undefined}
+          onChange={(event) => onChange(event.target.value)}
+        />
       )}
+      {error ? <p id={id ? `${id}-error` : undefined} role="alert" className="mt-1 text-xs text-destructive">{error}</p> : null}
     </label>
   )
 }
@@ -527,7 +563,27 @@ function EntryEditor({
   onCancel: () => void
   onSubmit: () => void
 }) {
-  const set = <K extends keyof NormEntryInput>(key: K, value: NormEntryInput[K]) => onChange({ ...draft, [key]: value })
+  const [errors, setErrors] = useState<Partial<Record<(typeof REQUIRED_ENTRY_FIELDS)[number], string>>>({})
+  const set = <K extends keyof NormEntryInput>(key: K, value: NormEntryInput[K]) => {
+    onChange({ ...draft, [key]: value })
+    if (errors[key as (typeof REQUIRED_ENTRY_FIELDS)[number]]) {
+      setErrors((prev) => {
+        const next = { ...prev }
+        delete next[key as (typeof REQUIRED_ENTRY_FIELDS)[number]]
+        return next
+      })
+    }
+  }
+  const submit = () => {
+    const next = validateEntryDraft(draft)
+    setErrors(next)
+    const first = REQUIRED_ENTRY_FIELDS.find((key) => next[key])
+    if (first) {
+      document.getElementById(`norm-entry-${first}`)?.focus()
+      return
+    }
+    onSubmit()
+  }
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
@@ -536,9 +592,9 @@ function EntryEditor({
           <DialogDescription>修改后生成新版本；已采用旧版本的论文不受影响。</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <Field label="标题" required value={draft.title} onChange={(value) => set('title', value)} />
-          <Field label="条目编号" required value={draft.code} placeholder="例如 MY-LAB-001" onChange={(value) => set('code', value)} />
-          <Field label="分类" required value={draft.category} placeholder="格式排版 / 参考文献 / 图表公式…" onChange={(value) => set('category', value)} />
+          <Field id="norm-entry-title" error={errors.title} label="标题" required value={draft.title} onChange={(value) => set('title', value)} />
+          <Field id="norm-entry-code" error={errors.code} label="条目编号" required value={draft.code} placeholder="例如 MY-LAB-001" onChange={(value) => set('code', value)} />
+          <Field id="norm-entry-category" error={errors.category} label="分类" required value={draft.category} placeholder="格式排版 / 参考文献 / 图表公式…" onChange={(value) => set('category', value)} />
           <div>
             <span className="text-xs font-medium text-muted-foreground">强制程度</span>
             <div className="mt-1 flex flex-wrap gap-1.5">
@@ -555,8 +611,8 @@ function EntryEditor({
               ))}
             </div>
           </div>
-          <Field label="规则说明" required textarea value={draft.ruleText} onChange={(value) => set('ruleText', value)} />
-          <Field label="来源出处" required value={draft.sourceRef} placeholder="例如 GB/T 7714—2015 第 8 章" onChange={(value) => set('sourceRef', value)} />
+          <Field id="norm-entry-ruleText" error={errors.ruleText} label="规则说明" required textarea value={draft.ruleText} onChange={(value) => set('ruleText', value)} />
+          <Field id="norm-entry-sourceRef" error={errors.sourceRef} label="来源出处" required value={draft.sourceRef} placeholder="例如 GB/T 7714—2015 第 8 章" onChange={(value) => set('sourceRef', value)} />
           <Field label="原文摘录" textarea value={draft.sourceQuote ?? ''} onChange={(value) => set('sourceQuote', value)} />
           <Field
             label="标签"
@@ -578,7 +634,7 @@ function EntryEditor({
         </div>
         <DialogFooter>
           <Button variant="outline" className="min-h-[44px]" onClick={onCancel}>取消</Button>
-          <Button className="min-h-[44px]" disabled={busy} onClick={onSubmit}>{busy ? '保存中…' : '保存'}</Button>
+          <Button className="min-h-[44px]" disabled={busy} onClick={submit}>{busy ? '保存中…' : '保存'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

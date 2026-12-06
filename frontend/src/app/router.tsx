@@ -273,6 +273,15 @@ const normsRoute = createRoute({
   component: NormsPage,
 })
 
+// /app/standards 是历史文档里的旧入口，重定向到真实路径，别让老链接 404。
+const standardsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/app/standards',
+  beforeLoad: () => {
+    throw redirect({ to: '/app/norms' })
+  },
+})
+
 // /app/trash route
 const trashRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
@@ -386,7 +395,7 @@ const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   authRoute,
   guestRoute,
-appLayoutRoute.addChildren([projectsRoute, normsRoute, trashRoute, settingsRoute, profileRoute, adminLayoutRoute.addChildren([adminSettingsRoute, adminCompileDiagnosticsRoute, adminAiUsageRoute])]),
+appLayoutRoute.addChildren([projectsRoute, normsRoute, standardsRoute, trashRoute, settingsRoute, profileRoute, adminLayoutRoute.addChildren([adminSettingsRoute, adminCompileDiagnosticsRoute, adminAiUsageRoute])]),
   projectLayoutRoute.addChildren([
     projectRootRoute,
     projectPrepareRoute,

@@ -108,6 +108,19 @@ describe('NormsPage', () => {
     expect(screen.getByText('规则说明（必填）')).toBeInTheDocument()
   })
 
+  it('空表单保存时逐个必填项内联报错，并聚焦第一个错误字段', () => {
+    render(wrap(<NormsPage />))
+    fireEvent.click(screen.getByText('实验室补充要求'))
+    fireEvent.click(screen.getByRole('button', { name: /新增条目/ }))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    expect(screen.getByText('请填写条目标题')).toBeInTheDocument()
+    expect(screen.getByText('请填写条目编号')).toBeInTheDocument()
+    expect(screen.getByText('请写清这条规范要求什么')).toBeInTheDocument()
+    expect(screen.getByText('请填写来源出处，方便日后核对')).toBeInTheDocument()
+    expect(document.activeElement).toBe(document.getElementById('norm-entry-title'))
+  })
+
   it('没有条目时给出空态而不是空白列表', () => {
     render(wrap(<NormsPage />))
     // 未选包、无筛选条件：库里就是空的，不要用「没有匹配」误导用户去改筛选。
