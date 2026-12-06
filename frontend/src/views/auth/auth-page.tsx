@@ -374,7 +374,7 @@ export function AuthPage() {
   }
 
   const register = mode === 'register'
-  const title = register ? '创建 PaperSage 账号' : '登录 PaperSage'
+  const title = register ? '创建账号' : '登录'
   const subtitle = register
     ? '使用邮箱验证码注册，并设置登录密码'
     : getApiTarget() === 'online'
@@ -696,11 +696,11 @@ export function AuthPage() {
                     onClick={handleGuestStart}
                     disabled={guestStarting}
                     loading={guestStarting}
-                    aria-label="以游客身份体验 PaperSage"
+                    aria-label="以游客身份免注册体验"
                     className="h-[44px] w-full gap-2"
                   >
                     <HardDrive aria-hidden />
-                    免注册体验 PaperSage
+                    免注册体验
                   </Button>
                   <p className="mt-2 text-center text-caption text-muted-foreground">
                     项目仅保存在此设备，可稍后导入账号
@@ -716,7 +716,7 @@ export function AuthPage() {
                     onClick={() => switchMode('register')}
                     className={textSwitchClass}
                   >
-                    还没有账号？使用邮箱注册
+                    用密码注册新账号
                   </Button>
                 </div>
               )}
@@ -725,7 +725,7 @@ export function AuthPage() {
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
             <p className="text-caption leading-5 text-muted-foreground">
-              继续操作即表示同意服务条款和隐私政策
+              登录状态保存在本机浏览器，可随时退出
             </p>
             {!isDesktop() && <ApiTargetToggle prominent />}
           </div>

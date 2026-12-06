@@ -74,7 +74,7 @@ test('project workspace stages, writing editor, and reference library fit phone/
     { name: 'desktop', width: 1440, height: 900 },
   ]
   const pages = [
-    { path: 'prepare', heading: '和研究顾问一起理清思路', stage: '写作准备' },
+    { path: 'prepare', heading: '和 AI 助手一起理清思路', stage: '写作准备' },
     { path: 'review', heading: '提交前，把容易漏的地方过一遍', stage: '检查完善' },
     { path: 'uploading', heading: '资料库', stage: '资料库' },
     { path: 'writing', heading: '文件', stage: '论文撰写' },
@@ -127,11 +127,11 @@ test('project workspace stages, writing editor, and reference library fit phone/
       if (route.path === 'prepare' && viewport.width < 1024) {
         const tablist = page.getByRole('tablist', { name: '研究准备视图' })
         await expect(tablist).toBeVisible()
-        await expect(page.getByRole('tab', { name: '研究顾问' })).toHaveAttribute('aria-selected', 'true')
+        await expect(page.getByRole('tab', { name: 'AI 助手' })).toHaveAttribute('aria-selected', 'true')
         await expect(page.getByRole('region', { name: '研究准备对话' })).toBeVisible()
         await page.getByRole('tab', { name: '研究蓝图' }).click()
         await expect(page.getByRole('region', { name: '研究准备对话' })).toBeHidden()
-        await page.getByRole('tab', { name: '研究顾问' }).click()
+        await page.getByRole('tab', { name: 'AI 助手' }).click()
       }
       if (viewport.width < 1024 && route.path === 'writing') {
         // 写作页改为单焦点工作台：没有第二层阶段导航，底部五分栏常驻。
@@ -252,7 +252,7 @@ test('browser-local guest can create and save a real project across mobile, tabl
   await createButton.click()
   // 创建成功直接进工作台，不再回列表点卡片
   await expect(page).toHaveURL(/\/project\/[^/]+\/prepare$/)
-  await expect(page.getByText('研究顾问需要登录后使用')).toBeVisible()
+  await expect(page.getByText('AI 助手需要登录后使用')).toBeVisible()
   const projectId = new URL(page.url()).pathname.split('/')[2]
 
   // 项目仍持久化在列表中

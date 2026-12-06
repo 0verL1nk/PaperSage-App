@@ -49,7 +49,7 @@ test.describe('Email code login (real backend)', () => {
     const password = 'NewPass123'
 
     await page.goto('/auth')
-    await page.getByRole('button', { name: '还没有账号？使用邮箱注册' }).click()
+    await page.getByRole('button', { name: '用密码注册新账号' }).click()
     await page.getByLabel('邮箱', { exact: true }).fill(email)
     await page.getByRole('button', { name: '获取验证码' }).click()
 

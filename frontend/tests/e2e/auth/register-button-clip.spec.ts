@@ -18,12 +18,12 @@ test('submit button is never clipped by its card', async ({ page }) => {
 
   // 快速来回切换，制造「布局中途测量」的最坏时序
   for (let i = 0; i < 2; i++) {
-    await page.getByRole('button', { name: '还没有账号？使用邮箱注册' }).click()
+    await page.getByRole('button', { name: '用密码注册新账号' }).click()
     await page.waitForTimeout(100)
     await page.getByRole('button', { name: '已有账号？返回登录' }).click()
     await page.waitForTimeout(100)
   }
-  await page.getByRole('button', { name: '还没有账号？使用邮箱注册' }).click()
+  await page.getByRole('button', { name: '用密码注册新账号' }).click()
   await page.waitForTimeout(500)
 
   const clipPx = await page.evaluate(() => {
@@ -50,7 +50,7 @@ test('card height follows the panel that is actually shown', async ({ page }) =>
     })
 
   const login = await H()
-  await page.getByRole('button', { name: '还没有账号？使用邮箱注册' }).click()
+  await page.getByRole('button', { name: '用密码注册新账号' }).click()
   await page.waitForTimeout(500)
   const register = await H()
   await page.getByRole('button', { name: '已有账号？返回登录' }).click()

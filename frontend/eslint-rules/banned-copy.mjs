@@ -14,6 +14,7 @@ export const BANNED_COPY = [
   { term: '服务端默认', use: '默认模型' },
   { term: '即将上线', use: '暂不可用，并说明何时可用' },
   { term: '您', use: '你' },
+  { term: '研究顾问', use: 'AI 助手' },
   { term: '导师批注', use: '检查意见 / 修改建议 / 写作批注' },
   { term: '导师正在看', use: '正在检查' },
   { term: '请导师', use: '请核对 / 提交检查' },

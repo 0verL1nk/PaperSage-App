@@ -69,7 +69,8 @@ describe('PreparePage', () => {
   it('shows conversational preparation and derived next steps without field-by-field inputs', () => {
     render(<Wrapper><PreparePage /></Wrapper>)
     expect(screen.getByTestId('research-agent')).toHaveAttribute('data-mode', 'preparation')
-    expect(screen.getByText('和研究顾问一起理清思路')).toBeInTheDocument()
+    expect(screen.getByText('和 AI 助手一起理清思路')).toBeInTheDocument()
+    expect(screen.queryByText(/研究顾问/)).not.toBeInTheDocument()
     expect(screen.getByText('找到一个值得研究的问题')).toBeInTheDocument()
     expect(screen.getByText('还没有研究蓝图。先从你感兴趣的方向聊起，不需要逐项填写表格。')).toBeInTheDocument()
     expect(screen.queryByLabelText('研究主题')).not.toBeInTheDocument()
@@ -102,7 +103,8 @@ describe('PreparePage', () => {
   it('does not pretend the local guest workspace has an AI agent', () => {
     useSessionStore.setState((current) => ({ ...current, isGuest: true }))
     render(<Wrapper><PreparePage /></Wrapper>)
-    expect(screen.getByText('研究顾问需要登录后使用')).toBeInTheDocument()
+    expect(screen.getByText('AI 助手需要登录后使用')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '去登录' })).toHaveAttribute('href', '/auth')
     expect(screen.queryByTestId('research-agent')).not.toBeInTheDocument()
     useSessionStore.setState((current) => ({ ...current, isGuest: false }))
   })
