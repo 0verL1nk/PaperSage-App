@@ -41,7 +41,7 @@ export function GeneralSettings() {
               value={ui.theme}
               onValueChange={(v) => handleThemeChange(v as Theme)}
             >
-              <SelectTrigger id="theme" className="w-40">
+              <SelectTrigger id="theme" className="w-44 shrink-0">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -58,7 +58,7 @@ export function GeneralSettings() {
               value={ui.language}
               onValueChange={handleLanguageChange}
             >
-              <SelectTrigger id="language" className="w-56">
+              <SelectTrigger id="language" className="w-44 shrink-0">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
