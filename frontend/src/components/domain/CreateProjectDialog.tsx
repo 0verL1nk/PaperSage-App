@@ -108,7 +108,7 @@ export function CreateProjectDialog({ open, onOpenChange, groups }: CreateProjec
               id="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="例如：市场调研分析"
+              placeholder="例如：基于大模型的科研论文写作辅助系统设计与实现"
               className="h-12 text-[14px] bg-muted/40 border-border/40 focus-visible:ring-1 focus-visible:ring-foreground/20 focus-visible:bg-background"
               required
               autoFocus
@@ -117,13 +117,13 @@ export function CreateProjectDialog({ open, onOpenChange, groups }: CreateProjec
 
           <div className="space-y-2">
             <Label htmlFor="description" className="text-[13px] font-medium text-foreground">
-              描述 <span className="text-muted-foreground font-normal">(可选)</span>
+              描述 <span className="text-muted-foreground font-normal">（可选）</span>
             </Label>
             <Textarea
               id="description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="简要说明这个项目的目标..."
+              placeholder="例如：研究大模型如何辅助本科论文的选题与论证"
               className="min-h-[88px] resize-none text-[14px] bg-muted/40 border-border/40 focus-visible:ring-1 focus-visible:ring-foreground/20 focus-visible:bg-background"
             />
           </div>

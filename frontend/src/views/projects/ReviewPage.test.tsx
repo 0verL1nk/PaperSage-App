@@ -42,6 +42,11 @@ vi.mock('@/services/review-api', () => ({
   reviewKeys: { runs: (projectId: string) => ['review-runs', projectId] },
 }))
 vi.mock('@/services/research-api', () => ({ useResearchArtifacts: () => mocks.artifactsState }))
+vi.mock('@/services/scenarios-api', () => ({
+  useScenarios: () => ({ data: [], isPending: false }),
+  scenarioProfile: () => null,
+  scenarioFallbackLabel: () => '本科毕业论文',
+}))
 vi.mock('@/store/session-store', () => ({
   useSessionStore: (selector: (state: { isGuest: boolean }) => unknown) => selector(mocks.session),
 }))

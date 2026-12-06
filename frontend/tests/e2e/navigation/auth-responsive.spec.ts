@@ -46,7 +46,7 @@ test('auth and browser-local guest entry remain usable on narrow phones through 
       await page.reload({ waitUntil: 'domcontentloaded' })
     }
     await page.goto('/auth', { waitUntil: 'domcontentloaded' })
-    await expect(page.getByRole('heading', { name: '登录 PaperSage' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
     // 单焦点：三组堆叠分段控件必须彻底消失。
     await expect(page.getByRole('tab')).toHaveCount(0)
     const backendToggle = page.getByRole('button', { name: /切换服务器，当前：在线/ })
@@ -75,7 +75,7 @@ test('auth and browser-local guest entry remain usable on narrow phones through 
     expect(await loginButton.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
 
     // 注册：只需邮箱、验证码、密码三项，CTA 可见且不溢出。
-    await page.getByRole('button', { name: '还没有账号？使用邮箱注册' }).click()
+    await page.getByRole('button', { name: '用密码注册新账号' }).click()
     const registerButton = page.getByRole('button', { name: '创建账号' })
     await registerButton.scrollIntoViewIfNeeded()
     await expect(page.getByLabel('设置密码', { exact: true })).toBeVisible()
@@ -87,7 +87,7 @@ test('auth and browser-local guest entry remain usable on narrow phones through 
 
     // 游客入口只在登录态出现。
     await page.getByRole('button', { name: '已有账号？返回登录' }).click()
-    const guestButton = page.getByRole('button', { name: '以游客身份体验 PaperSage' })
+    const guestButton = page.getByRole('button', { name: '以游客身份免注册体验' })
     await expect(guestButton).toBeVisible()
     expect(await guestButton.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
     await guestButton.click()

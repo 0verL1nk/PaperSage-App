@@ -299,7 +299,7 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
           </div>
         ) : null}
         {!isLoading && !error && filtered.length === 0 ? (
-          <p className="text-xs text-muted-foreground">还没有整理记录。可以让研究顾问帮你整理，或手动新建章节计划。</p>
+          <p className="text-xs text-muted-foreground">还没有整理记录。可以让 AI 助手帮你整理，或手动新建章节计划。</p>
         ) : null}
         {filtered.map((artifact) => {
           const isOpen = expanded === artifact.id

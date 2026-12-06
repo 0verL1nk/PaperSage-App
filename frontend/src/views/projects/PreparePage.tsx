@@ -140,7 +140,7 @@ export function PreparePage() {
             mobileView === 'chat' ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground',
           )}
         >
-          <Sparkles className="size-4" />研究顾问
+          <Sparkles className="size-4" />AI 助手
         </button>
         <button
           type="button"
@@ -161,8 +161,8 @@ export function PreparePage() {
       )}>
         <div className="px-1 py-1">
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">写作准备</p>
-          <h1 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">和研究顾问一起理清思路</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">直接说你的想法、困惑或手头材料。助手会循序追问、整理成研究蓝图；确认后才会保存。</p>
+          <h1 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">和 AI 助手一起理清思路</h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">直接说你的想法、困惑或手头材料。AI 助手会循序追问、整理成研究蓝图；确认后才会保存。</p>
         </div>
 
         <Card className="rounded-2xl border-border/50 shadow-sm">
@@ -180,7 +180,7 @@ export function PreparePage() {
         <Card className="rounded-2xl border-border/50 shadow-sm">
           <CardHeader className="px-4 pb-2 pt-4">
             <CardTitle className="flex items-center gap-2 text-sm"><Sparkles className="size-4 text-primary" />研究蓝图</CardTitle>
-            <CardDescription>由你和助手的对话逐步形成</CardDescription>
+            <CardDescription>由你和 AI 助手的对话逐步形成</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 px-4 pb-4">
             {summary.length ? summary.map(([label, value]) => (
@@ -249,8 +249,11 @@ export function PreparePage() {
         {isGuest ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
             <Sparkles className="size-8 text-primary" />
-            <h2 className="mt-4 text-lg font-semibold">研究顾问需要登录后使用</h2>
+            <h2 className="mt-4 text-lg font-semibold">AI 助手需要登录后使用</h2>
             <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">游客项目和当前研究蓝图保存在此设备。登录账号并配置 AI 模型后，可以继续用对话整理研究计划。</p>
+            <Button asChild className="mt-5 min-h-11">
+              <Link to="/auth">去登录</Link>
+            </Button>
           </div>
         ) : <AiPanel projectId={projectId} mode="preparation" />}
       </section>

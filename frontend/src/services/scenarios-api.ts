@@ -6,19 +6,21 @@ import { useSessionStore } from '@/store'
 import type { ProjectScenario } from '@/types/projects'
 import type { ScenarioProfile } from '@/types/scenario'
 import { SCENARIOS } from './api-routes'
+import { GUEST_SCENARIOS } from './guest-scenarios'
 
 export const scenarioKeys = {
-  all: ['scenarios'] as const,
+  all: (isGuest: boolean) => ['scenarios', isGuest ? 'guest' : 'account'] as const,
 }
 
 export function useScenarios() {
-  // 游客工作区的硬约束是零云调用；离线时按中文字段名回退，不发公开配置请求。
+  // 游客工作区的硬约束是零云调用：场景档案与骨架随构建产物下发，不发公开配置请求。
   const isGuest = useSessionStore((state) => state.isGuest)
   return useQuery({
-    queryKey: scenarioKeys.all,
-    queryFn: async () => (await get<ScenarioProfile[]>(SCENARIOS.list)) ?? [],
+    queryKey: scenarioKeys.all(isGuest),
+    queryFn: async () => isGuest
+      ? GUEST_SCENARIOS
+      : (await get<ScenarioProfile[]>(SCENARIOS.list)) ?? [],
     staleTime: Infinity,
-    enabled: !isGuest,
   })
 }
 
