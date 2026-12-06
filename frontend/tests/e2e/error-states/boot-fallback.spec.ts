@@ -5,6 +5,9 @@ import { expect, test } from '@playwright/test'
  * 加载失败时必须有可读提示与「重新加载」，而不是永久纯白。
  */
 test.describe('首屏启动兜底', () => {
+  // 全局 storage state 在 CI 是已登录态，/auth 会跳走，登录按钮并不存在；
+  // 本组用例验证启动兜底，固定从登出态开始，保证断言目标与登录态无关。
+  test.use({ storageState: { cookies: [], origins: [] } })
   // 本地首次运行需要等 Vite 冷编译入口依赖图，给足整体超时。
   test.describe.configure({ timeout: 60_000 })
   test('入口脚本下载期间显示加载占位', async ({ page }) => {
