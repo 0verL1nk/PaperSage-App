@@ -149,7 +149,7 @@ export function ExperimentAnalysisPanel({
         title="尚未配置 AI 模型"
         description="表格生成不受影响；要让模型基于这张表写分析草稿，请先在设置里添加模型服务商。"
         action={(
-          <Button size="sm" variant="outline" className="min-h-11 md:min-h-9" onClick={() => void navigate({ to: '/app/settings' })}>
+          <Button size="sm" variant="outline" className="min-h-[44px] md:min-h-9" onClick={() => void navigate({ to: '/app/settings' })}>
             去设置
           </Button>
         )}
@@ -208,7 +208,7 @@ export function ExperimentAnalysisPanel({
       </div>
 
       {status === 'idle' && (
-        <Button onClick={() => void generate()} className="min-h-11 md:min-h-9">
+        <Button onClick={() => void generate()} className="min-h-[44px] md:min-h-9">
           <Sparkles size={14} /> 基于这张表生成分析草稿
         </Button>
       )}
@@ -221,7 +221,7 @@ export function ExperimentAnalysisPanel({
             title="正在生成分析草稿"
             description="正在结合项目规范、章节计划与这张表生成，最多约 2 分钟。"
           />
-          <Button size="sm" variant="outline" className="min-h-11 md:min-h-9" onClick={cancel}>
+          <Button size="sm" variant="outline" className="min-h-[44px] md:min-h-9" onClick={cancel}>
             <Square size={12} /> 取消
           </Button>
         </div>
@@ -249,8 +249,7 @@ export function ExperimentAnalysisPanel({
           )}
 
           <p className="text-[11px] text-muted-foreground">
-            来源：{result.model.name || '已配置模型'}（{result.model.source === 'user-settings' ? '我的设置' : '服务端配置'}）；
-            规范条款 {result.context.normsCount} 条，章节计划{result.context.planStatus === 'missing' ? '缺失' : result.context.planStatus === 'candidate' ? '为候选未采用' : '已采用'}
+            来源：{result.model.name || '已配置模型'}（{result.model.source === 'user-settings' ? '我的设置' : '服务端配置'}）；规范条款 {result.context.normsCount} 条，章节计划{result.context.planStatus === 'missing' ? '缺失' : result.context.planStatus === 'candidate' ? '为候选未采用' : '已采用'}
             {result.context.sectionTitle ? `，目标章节：${result.context.sectionTitle}` : ''}。
           </p>
 
@@ -287,8 +286,8 @@ export function ExperimentAnalysisPanel({
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={insert} className="min-h-11 md:min-h-9">插入到编辑器</Button>
-            <Button variant="outline" onClick={() => void generate()} className="min-h-11 md:min-h-9">
+            <Button onClick={insert} className="min-h-[44px] md:min-h-9">插入到编辑器</Button>
+            <Button variant="outline" onClick={() => void generate()} className="min-h-[44px] md:min-h-9">
               <Sparkles size={14} /> 重新生成
             </Button>
           </div>
