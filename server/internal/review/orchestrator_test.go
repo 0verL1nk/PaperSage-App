@@ -36,6 +36,8 @@ type fakeModelServer struct {
 	*httptest.Server
 	seq   atomic.Int64
 	delay time.Duration
+	// script 非空时替代默认维度脚本，用于模拟「先被退回、修正后收敛」。
+	script func(dim string, round int, text string) fakeReply
 }
 
 func newFakeModelServer(t *testing.T) *fakeModelServer {
@@ -77,7 +79,11 @@ func (f *fakeModelServer) handle(w http.ResponseWriter, r *http.Request) {
 			assistantRounds++
 		}
 	}
-	reply := fakeScript(detectDimension(systemText), assistantRounds, text.String())
+	script := f.script
+	if script == nil {
+		script = fakeScript
+	}
+	reply := script(detectDimension(systemText), assistantRounds, text.String())
 	if reply.Delay > 0 {
 		time.Sleep(reply.Delay)
 	}
@@ -155,6 +161,10 @@ func fakeScript(dim string, round int, text string) fakeReply {
 		return fakeReply{Tool: "read_latex_file", Args: fmt.Sprintf(`{"path":%q}`, file)}
 	}
 	payload := fmt.Sprintf(`{"dimensions":[{"key":%q,"status":"insufficient","note":"测试：未提供章节计划或已采用规范"}],"findings":[]}`, dim)
+	return submitReply(payload)
+}
+
+func submitReply(payload string) fakeReply {
 	args, _ := json.Marshal(map[string]string{"report_json": payload})
 	return fakeReply{Tool: "submit_review_unit_report", Args: string(args)}
 }
@@ -411,9 +421,74 @@ func TestReviewUnitInvalidSubmitReportsRealReason(t *testing.T) {
 	require.NotEmpty(t, run.Units)
 	for _, unit := range run.Units {
 		require.Equal(t, store.ReviewUnitFailed, unit.Status)
-		require.Contains(t, unit.Error, "模型未提交通过服务端校验的报告")
+		require.Contains(t, unit.Error, "未通过服务端校验", "unit must name validation exhaustion: %s", unit.Error)
 		require.NotContains(t, unit.Error, "未在时限内完成", "real reason must not be replaced by the timeout fallback")
+		require.NotContains(t, unit.Error, "执行连接被中断", "validation exhaustion must not look like a dropped connection")
+		require.False(t, containsChatWording(unit.Error), "unit error must not use chat wording: %s", unit.Error)
 	}
+}
+
+// 生产实测形态：首次提交带契约外判定字段被退回，第二次按服务端提示修正后收敛。
+// 校验退回必须是一次可修正的反馈，而不是把单元直接判死。
+func TestReviewUnitConvergesAfterValidationRejection(t *testing.T) {
+	fake := newFakeModelServer(t)
+	fake.script = func(dim string, round int, text string) fakeReply {
+		if dim != "goal_conclusion" {
+			return fakeScript(dim, round, text)
+		}
+		file := "body/ch1.tex"
+		if paths := texPathRe.FindAllString(text, -1); len(paths) > 0 {
+			file = paths[0]
+		}
+		switch round {
+		case 0:
+			return fakeReply{Tool: "get_review_unit_context", Args: `{}`}
+		case 1:
+			return fakeReply{Tool: "read_latex_file", Args: fmt.Sprintf(`{"path":%q}`, file)}
+		case 2:
+			return submitReply(`{"dimensions":[{"key":"goal_conclusion","status":"insufficient","note":"暂无法核对"}],"findings":[],"verdict":"pass"}`)
+		}
+		return submitReply(`{"dimensions":[{"key":"goal_conclusion","status":"insufficient","note":"测试：未提供章节计划"}],"findings":[]}`)
+	}
+	env := newReviewTestEnv(t, fake)
+
+	runID := env.startReview(t, "converge-after-reject", "goal_conclusion")
+	run := env.waitRun(t, runID, 120*time.Second)
+
+	require.Equal(t, store.ReviewRunSucceeded, run.Status, run.Error)
+	require.NotNil(t, run.ArtifactID, "converged run must persist a chapter_review artifact")
+	for _, unit := range run.Units {
+		require.Equal(t, store.ReviewUnitSucceeded, unit.Status, unit.Error)
+	}
+}
+
+// 一个单元反复提交不合格报告时，其余单元必须照常完成并落库；
+// 失败单元的原因要指向服务端校验，而不是「执行连接被中断」。
+func TestReviewRunPersistsPartialReportWhenOneUnitFailsValidation(t *testing.T) {
+	fake := newFakeModelServer(t)
+	env := newReviewTestEnv(t, fake)
+
+	runID := env.startReview(t, "validation-exhaust", "goal_conclusion", "norm_compliance")
+	run := env.waitRun(t, runID, 120*time.Second)
+
+	require.Equal(t, store.ReviewRunPartial, run.Status, "one failing unit must not fail the whole run: %s", run.Error)
+	require.NotNil(t, run.ArtifactID, "partial run must persist a chapter_review artifact")
+	var validationFailed, succeeded int
+	for _, unit := range run.Units {
+		switch unit.Dimensions[0] {
+		case "norm_compliance":
+			require.Equal(t, store.ReviewUnitFailed, unit.Status)
+			require.Contains(t, unit.Error, "未通过服务端校验", unit.Error)
+			require.NotContains(t, unit.Error, "执行连接被中断")
+			validationFailed++
+		case "goal_conclusion":
+			require.Equal(t, store.ReviewUnitSucceeded, unit.Status, unit.Error)
+			succeeded++
+		}
+	}
+	require.Equal(t, 2, validationFailed)
+	require.Equal(t, 2, succeeded)
+	require.Contains(t, run.Error, "2 个检查单元失败")
 }
 
 // 生产实测形态：模型逐步响应（慢），单元时限先到。

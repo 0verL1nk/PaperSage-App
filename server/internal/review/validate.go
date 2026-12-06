@@ -1,12 +1,12 @@
 package review
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/0verL1nk/GraduateProject/server/internal/agent"
@@ -32,10 +32,14 @@ var reviewStatuses = map[string]bool{"checked": true, "findings": true, "insuffi
 
 // validateUnitReport 校验并收敛一个单元的结果；任何一条不合规都退回给模型修正。
 func (s *Service) validateUnitReport(ctx context.Context, pc *projectContext, unit *plannedUnit, payload []byte, sources []agent.ReviewSource) (*unitResult, error) {
-	dec := json.NewDecoder(bytes.NewReader(payload))
-	dec.DisallowUnknownFields() // 拒绝 verdict/score 等未定义字段，防止契约外的「通过判定」。
+	// 附加字段（如 note）不再整体拒收：模型多写一个注释字段就丢掉整份报告，
+	// 会把一次可修正的结构问题放大成单元失败。只拦「通过判定/评分」类字段——
+	// 这是契约红线：本系统只输出问题清单，不允许模型自判通过。
+	if field := forbiddenReportField(payload); field != "" {
+		return nil, fmt.Errorf("报告结构不合法：不允许的字段 %q；请移除通过判定或评分，只按契约字段提交", field)
+	}
 	var report unitReportPayload
-	if err := dec.Decode(&report); err != nil {
+	if err := json.Unmarshal(payload, &report); err != nil {
 		return nil, fmt.Errorf("报告结构不合法：%v", err)
 	}
 	if len(unit.Dimensions) != 1 {
@@ -117,7 +121,8 @@ func (s *Service) validateUnitReport(ctx context.Context, pc *projectContext, un
 		}
 		f.FilePath = latex.NormalizeTexPath(f.FilePath)
 		if !unitFiles[f.FilePath] {
-			return nil, fmt.Errorf("问题 %s 定位的文件 %s 不在本单元范围内", f.ID, f.FilePath)
+			return nil, fmt.Errorf("问题 %s 定位的文件 %q 不在本单元范围内；本单元文件：%s",
+				f.ID, f.FilePath, strings.Join(unit.FilePaths, "、"))
 		}
 		if f.SectionID != "" {
 			if !unitSections[f.SectionID] {
@@ -131,7 +136,7 @@ func (s *Service) validateUnitReport(ctx context.Context, pc *projectContext, un
 		if strings.TrimSpace(f.Quote) != "" {
 			start, end, ok := agent.LocateQuote(content, f.Quote)
 			if !ok {
-				return nil, fmt.Errorf("问题 %s 的引文在 %s 中找不到；请逐字引用原文，不要改写或拼接", f.ID, f.FilePath)
+				return nil, fmt.Errorf("问题 %s 的引文在 %s 中找不到；请从该文件原文复制连续的一段（服务端只忽略空白差异），不要改写、拼接或用省略号跳过中间内容", f.ID, f.FilePath)
 			}
 			f.LineStart, f.LineEnd = start, end
 		} else if dimKey != "norm_compliance" {
@@ -179,13 +184,25 @@ func validateUnitBasis(f research.ReviewFinding, pc *projectContext, unitFiles, 
 			b.FilePath, b.Ref = path, path
 			b.LineStart, b.LineEnd = start, end
 		case "plan":
-			if !unitSections[b.Ref] {
-				return fmt.Errorf("问题 %s 的计划依据不在本单元范围内", f.ID)
+			ref := strings.TrimSpace(b.Ref)
+			// 模型常把章节标题当 ref；本单元内标题唯一时直接归一化，避免无意义退回。
+			if !unitSections[ref] {
+				for id := range unitSections {
+					if sec, ok := sectionByID[id]; ok && strings.TrimSpace(sec.Title) == ref {
+						ref = id
+						break
+					}
+				}
 			}
-			sec, ok := sectionByID[b.Ref]
+			if !unitSections[ref] {
+				return fmt.Errorf("问题 %s 的计划依据 %q 不在本单元范围内；本单元可用的计划章节 ID：%s",
+					f.ID, b.Ref, strings.Join(sortedKeys(unitSections), "、"))
+			}
+			sec, ok := sectionByID[ref]
 			if !ok {
 				return fmt.Errorf("问题 %s 的计划依据指向不存在的章节", f.ID)
 			}
+			b.Ref = ref
 			if _, _, found := agent.LocateQuote(research.PlanSectionText(sec), b.Quote); !found {
 				return fmt.Errorf("问题 %s 的计划依据在章节计划中找不到；依据必须逐字来自计划", f.ID)
 			}
@@ -249,7 +266,7 @@ func validateUnitClaim(f research.ReviewFinding, documentRead bool, documentCoun
 			}
 		}
 		if len(files) < 2 {
-			return fmt.Errorf("问题 %s 是跨章矛盾，必须给出冲突双方的原文依据", f.ID)
+			return fmt.Errorf("问题 %s 是跨章矛盾，必须给出至少两条 kind=text 依据且分别来自两个不同文件（冲突双方原文）；当前只覆盖 %d 个文件", f.ID, len(files))
 		}
 	}
 	return nil
@@ -264,6 +281,52 @@ func findingFingerprint(f research.ReviewFinding) string {
 }
 
 func normalizeSpace(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// forbiddenReportFields 是契约外的「通过判定/评分」字段：模型不得自判通过。
+// 其余未知字段（note 等）忽略即可——它们不会被落库，也不影响校验结论。
+var forbiddenReportFields = map[string]bool{
+	"verdict": true, "score": true, "scores": true, "passed": true, "pass": true,
+	"grade": true, "rating": true, "approved": true, "overall": true,
+}
+
+// forbiddenReportField 递归查找报告任意层级的判定字段；解析失败交给后续解码报错。
+func forbiddenReportField(raw []byte) string {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return ""
+	}
+	return findForbiddenField(v)
+}
+
+func findForbiddenField(v any) string {
+	switch node := v.(type) {
+	case map[string]any:
+		for k, child := range node {
+			if forbiddenReportFields[strings.ToLower(strings.TrimSpace(k))] {
+				return k
+			}
+			if got := findForbiddenField(child); got != "" {
+				return got
+			}
+		}
+	case []any:
+		for _, child := range node {
+			if got := findForbiddenField(child); got != "" {
+				return got
+			}
+		}
+	}
+	return ""
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
 
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
