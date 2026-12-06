@@ -149,6 +149,18 @@ DENYLIST='example-school.edu，某学校' expect_fail "中文逗号分隔与非 
 expect_output 'docs/denied-cn.md:1'
 
 new_repo
+mkdir -p "$repo/server"
+printf 'module example.com/team/private-repo/server\n\ngo 1.24\n' >"$repo/server/go.mod"
+git -C "$repo" add -A
+git -C "$repo" commit -qm "case: go.mod"
+add_file 'server/main.go' 'package main
+
+import _ "example.com/team/private-repo/server/internal/store"'
+DENYLIST='example.com/team/private-repo' expect_fail "词表项与仓库自身模块路径重合时点名配置冲突"
+expect_output '与本仓库 go.mod 的模块路径重合'
+expect_output '敏感词 #1 命中'
+
+new_repo
 add_file 'frontend/src/lib/project-import.test.ts' "const a = '/home/u/thesis/thesis.tex'"
 expect_pass "路径归一化测试 fixture 在显式白名单内"
 

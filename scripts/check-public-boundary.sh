@@ -106,14 +106,45 @@ else
 	done
 	printf 'PRIVATE_DENYLIST 已加载 %d 个词。\n' "${#valid_terms[@]}"
 
-	for term in "${valid_terms[@]}"; do
+	# 仓库自身的 Go 模块路径是公开的构建标识。词表项若与它重合，命中的必然是
+	# 自己的 import 行（必然误报），单独点名词表配置冲突，免得把日志读成真实泄漏。
+	module_paths="$(git grep -hE '^[[:space:]]*module[[:space:]]+' -- '*go.mod' 2>/dev/null |
+		sed -E 's/^[[:space:]]*module[[:space:]]+//' || true)"
+
+	# 按词报数：只给序号与命中处数，不回显词本身（公开日志）。
+	for idx in "${!valid_terms[@]}"; do
+		term="${valid_terms[$idx]}"
+		term_no=$((idx + 1))
 		# 只保留 文件:行，丢掉 grep 的匹配内容，避免日志二次泄露。
+		locations=()
 		while IFS= read -r location; do
-			hit "$location（命中敏感词）"
+			if [[ -n "$location" ]]; then
+				locations+=("$location")
+			fi
 		done < <(git -c core.quotePath=false grep -InF -i -e "$term" -- . | cut -d: -f1,2 || true)
+		# 文件名用 bash 大小写折叠比较：部分 GNU grep 构建（Windows Git Bash 3.0）的
+		# `grep -iF` 会 abort，配合 `|| true` 就成了静默放行。
+		names=()
 		while IFS= read -r path; do
+			if [[ -n "$path" && "${path,,}" == *"${term,,}"* ]]; then
+				names+=("$path")
+			fi
+		done < <(git ls-files -z | tr '\0' '\n')
+		if ((${#locations[@]} + ${#names[@]} == 0)); then
+			continue
+		fi
+		if [[ -n "$module_paths" && "$module_paths" == *"$term"* ]]; then
+			matching_modules="$(grep -F -e "$term" <<<"$module_paths" | tr '\n' ' ' || true)"
+			printf '::error::PRIVATE_DENYLIST 第 %d 项与本仓库 go.mod 的模块路径重合（%s）：仓库里每个 import 都会命中，属词表配置冲突而非内容泄露。请改用学校标识、生产域名等具体词；要彻底清掉模块路径需单独安排改名。\n' \
+				"$term_no" "${matching_modules% }" >&2
+		fi
+		printf '  敏感词 #%d 命中 %d 处：\n' "$term_no" "$((${#locations[@]} + ${#names[@]}))"
+		for location in "${locations[@]}"; do
+			hit "$location（命中敏感词）"
+		done
+		for path in "${names[@]}"; do
 			hit "$path（文件名命中敏感词）"
-		done < <(git ls-files -z | tr '\0' '\n' | grep -iF -e "$term" || true)
+		done
 	done
 fi
 
