@@ -3,7 +3,12 @@ import { useTranslation } from 'react-i18next'
 import {
   ArrowLeft, BookOpenCheck, FileUp, PenLine, ClipboardCheck, Settings, ChevronDown, Check, MoreHorizontal, HardDrive,
 } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import {
+  prefetchProjectRoute,
+  prefetchProjectRoutesOnIdle,
+  type ProjectTabKey,
+} from '@/app/project-route-chunks'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
@@ -25,11 +30,11 @@ interface WorkspaceLayoutProps {
 }
 
 const projectTabs = [
-  { path: '/project/$projectId/prepare' as const, labelKey: 'nav.tabPrepare', icon: BookOpenCheck, key: 'prepare' },
-  { path: '/project/$projectId/writing' as const, labelKey: 'nav.tabWriting', icon: PenLine, key: 'writing' },
-  { path: '/project/$projectId/review' as const, labelKey: 'nav.tabReview', icon: ClipboardCheck, key: 'review' },
-  { path: '/project/$projectId/uploading' as const, labelKey: 'nav.tabUploading', icon: FileUp, key: 'uploading' },
-]
+  { path: '/project/$projectId/prepare' as const, labelKey: 'nav.tabPrepare', icon: BookOpenCheck, key: 'prepare' satisfies ProjectTabKey },
+  { path: '/project/$projectId/writing' as const, labelKey: 'nav.tabWriting', icon: PenLine, key: 'writing' satisfies ProjectTabKey },
+  { path: '/project/$projectId/review' as const, labelKey: 'nav.tabReview', icon: ClipboardCheck, key: 'review' satisfies ProjectTabKey },
+  { path: '/project/$projectId/uploading' as const, labelKey: 'nav.tabUploading', icon: FileUp, key: 'uploading' satisfies ProjectTabKey },
+] as const
 
 export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   const navigate = useNavigate()
@@ -60,6 +65,14 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
     const lastSegment = segments[segments.length - 1]
     return lastSegment === tab.key
   })?.key || ''
+
+  // 空闲时预取前后相邻页签的路由分包，让下一步切换接近瞬开；失败不影响正常导航。
+  useEffect(() => {
+    const index = projectTabs.findIndex((tab) => tab.key === activeTab)
+    if (index === -1) return
+    const neighbours = projectTabs.filter((_, i) => Math.abs(i - index) === 1).map((tab) => tab.key)
+    return prefetchProjectRoutesOnIdle(neighbours)
+  }, [activeTab])
 
   const projectName = localGuestProject?.name ?? project?.name ?? '项目'
 
@@ -130,6 +143,8 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
                 <button
                   key={tab.key}
                   aria-current={isActive ? 'page' : undefined}
+                  onMouseEnter={() => prefetchProjectRoute(tab.key)}
+                  onFocus={() => prefetchProjectRoute(tab.key)}
                   onClick={() => handleNavigate(tab.path)}
                   className={cn(
                     "group relative flex min-h-12 items-center gap-1.5 overflow-hidden rounded-full px-4 py-2 text-body-sm font-medium outline-none transition-all duration-300",
@@ -195,6 +210,8 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
                   <button
                     key={tab.key}
                     aria-current={isActive ? 'page' : undefined}
+                    onMouseEnter={() => prefetchProjectRoute(tab.key)}
+                    onFocus={() => prefetchProjectRoute(tab.key)}
                     onClick={() => handleNavigate(tab.path)}
                     className={cn(
                       "relative min-w-0 flex-1 border-b-2 px-1 font-medium outline-none transition-colors",
