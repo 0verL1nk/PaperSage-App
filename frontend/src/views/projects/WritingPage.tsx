@@ -1670,13 +1670,13 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
           disabled={!isEditable}
         >
           <Table2 size={13} />
-          <span>实验表格</span>
+          <span>实验表格与分析</span>
         </Button>
       ) : (
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="实验数据表格与分析"
+          aria-label="实验表格与分析"
           title="从实验数据生成 booktabs 表格与分析草稿"
           className="rounded-md text-muted-foreground hover:text-foreground"
           onClick={() => setIsExperimentOpen(true)}

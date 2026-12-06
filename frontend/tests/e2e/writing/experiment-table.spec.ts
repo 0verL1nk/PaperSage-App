@@ -22,7 +22,8 @@ async function captureSaves(page: Page): Promise<() => string> {
 async function openExperimentDialog(page: Page): Promise<void> {
   await expect(page.getByTestId('file-node').filter({ hasText: 'main.tex' })).toBeVisible({ timeout: 15_000 })
   await page.getByTestId('file-node').filter({ hasText: 'main.tex' }).click()
-  const button = page.getByRole('button', { name: '实验数据表格与分析' })
+  // 宽屏是「实验表格与分析」文字按钮，窄屏是图标按钮，两种都命中。
+  const button = page.getByRole('button', { name: /实验表格/ })
   await expect(button).toBeEnabled({ timeout: 10_000 })
   await button.click()
   await expect(page.getByRole('dialog')).toBeVisible()
