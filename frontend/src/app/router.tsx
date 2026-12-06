@@ -32,12 +32,15 @@ import { WorkspaceLayout } from '@/views/layout/WorkspaceLayout'
 import { hasSessionToken, hasWorkspaceSession } from '@/store/session-store'
 import { NormsPage } from '@/views/norms/NormsPage'
 import { ProjectListPage } from '@/views/projects/ProjectListPage'
+import { Skeleton } from '@/components/ui/skeleton'
+import { projectRouteChunkImporters } from './project-route-chunks'
 // 写作 / 上传 / 准备 / 检查四页依赖 Monaco、react-pdf 等重包；按路由拆包，
 // 不让它们进入登录页与项目列表共享的首屏依赖图（HELE-112）。
-const WritingPage = lazyRouteComponent(() => import('@/views/projects/WritingPage'), 'WritingPage')
-const PreparePage = lazyRouteComponent(() => import('@/views/projects/PreparePage'), 'PreparePage')
-const ReviewPage = lazyRouteComponent(() => import('@/views/projects/ReviewPage'), 'ReviewPage')
-const UploadingPage = lazyRouteComponent(() => import('@/views/uploading/UploadingPage'), 'UploadingPage')
+// importer 与工作台页签预取共用（HELE-115），别在这里另写 import()。
+const WritingPage = lazyRouteComponent(projectRouteChunkImporters.writing, 'WritingPage')
+const PreparePage = lazyRouteComponent(projectRouteChunkImporters.prepare, 'PreparePage')
+const ReviewPage = lazyRouteComponent(projectRouteChunkImporters.review, 'ReviewPage')
+const UploadingPage = lazyRouteComponent(projectRouteChunkImporters.uploading, 'UploadingPage')
 import { TrashPage } from '@/views/trash/TrashPage'
 import { SettingsPage } from '@/views/settings/SettingsPage'
 
@@ -45,19 +48,49 @@ export type AppRouterContext = {
   queryClient: QueryClient
 }
 
-// 懒加载路由 chunk 下载期间的就地占位；没有它，懒组件挂起时路由会缺少 Suspense 边界。
+// 懒加载路由 chunk 下载期间的就地占位：按工作台「标题栏 + 主栏/侧栏」结构画骨架，
+// 让用户在弱网等待里先看到页面形状，而不是一行居中文字（HELE-115）。
+// 读屏仍从 role=status 的隐藏文案得知正在加载。
 function RoutePending() {
   return (
     <div
-      className="flex min-h-[40vh] w-full items-center justify-center gap-3 text-sm text-muted-foreground"
+      className="flex min-h-[60vh] w-full flex-col gap-4 p-3 sm:p-6"
       role="status"
       aria-live="polite"
+      aria-busy="true"
     >
-      <span
-        className="size-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground"
-        aria-hidden="true"
-      />
-      正在加载页面…
+      <span className="sr-only">正在加载页面…</span>
+      <div className="flex items-center gap-3">
+        <Skeleton className="size-10 shrink-0 rounded-2xl" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <Skeleton className="h-4 w-40 max-w-[60%]" />
+          <Skeleton className="h-3 w-24 max-w-[40%]" />
+        </div>
+        <Skeleton className="h-9 w-24 shrink-0 rounded-lg" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="space-y-3 rounded-xl border border-border/60 p-4">
+          <Skeleton className="h-4 w-1/3" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-11/12" />
+          <Skeleton className="h-3 w-4/5" />
+          <Skeleton className="mt-6 h-28 w-full rounded-lg sm:h-40" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-10/12" />
+        </div>
+        <div className="hidden space-y-3 rounded-xl border border-border/60 p-4 lg:block">
+          <Skeleton className="h-4 w-1/2" />
+          {[0, 1, 2, 3].map((row) => (
+            <div key={row} className="flex items-center gap-3">
+              <Skeleton className="size-8 shrink-0 rounded-lg" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <Skeleton className="h-3 w-3/4" />
+                <Skeleton className="h-3 w-1/2" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   )
 }

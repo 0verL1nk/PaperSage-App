@@ -6,6 +6,12 @@ import type { ReactNode } from 'react'
 import { WorkspaceLayout } from './WorkspaceLayout'
 import { useSessionStore } from '@/store'
 import { FrontendApiError } from '@/services/errors'
+import { prefetchProjectRoute, prefetchProjectRoutesOnIdle } from '@/app/project-route-chunks'
+
+vi.mock('@/app/project-route-chunks', () => ({
+  prefetchProjectRoute: vi.fn(),
+  prefetchProjectRoutesOnIdle: vi.fn(() => vi.fn()),
+}))
 
 const projectResult: { data: unknown; isLoading: boolean; isError: boolean; error: unknown } = {
   data: undefined,
@@ -72,5 +78,29 @@ describe('WorkspaceLayout 未导入的游客项目', () => {
 
     expect(screen.getByText('页面内容')).toBeInTheDocument()
     expect(screen.queryByText('这个项目还在这台设备上')).not.toBeInTheDocument()
+  })
+})
+
+describe('WorkspaceLayout 页签预取', () => {
+  beforeEach(() => {
+    getGuestProject.mockResolvedValue(undefined)
+    vi.mocked(prefetchProjectRoute).mockClear()
+    vi.mocked(prefetchProjectRoutesOnIdle).mockClear()
+  })
+
+  it('悬停或聚焦页签时预取对应路由分包', () => {
+    render(wrap(<WorkspaceLayout><div>页面内容</div></WorkspaceLayout>))
+
+    fireEvent.mouseEnter(screen.getAllByRole('button', { name: 'nav.tabWriting' })[0])
+    expect(prefetchProjectRoute).toHaveBeenCalledWith('writing')
+
+    fireEvent.focus(screen.getAllByRole('button', { name: 'nav.tabReview' })[0])
+    expect(prefetchProjectRoute).toHaveBeenCalledWith('review')
+  })
+
+  it('进入工作台后空闲预取当前页签的相邻页签', () => {
+    render(wrap(<WorkspaceLayout><div>页面内容</div></WorkspaceLayout>))
+
+    expect(prefetchProjectRoutesOnIdle).toHaveBeenCalledWith(['writing'])
   })
 })
