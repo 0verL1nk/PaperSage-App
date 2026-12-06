@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { seedAuthTokens } from '../helpers'
 
 /**
  * 首屏启动兜底（HELE-112）：入口脚本下载期间必须有可见占位，
@@ -47,5 +48,23 @@ test.describe('首屏启动兜底', () => {
     await page.unroute(entryScript)
     await retry.click()
     await expect(page.getByRole('button', { name: '使用密码登录' })).toBeVisible({ timeout: 15_000 })
+  })
+
+  // 入口包能起来、但某个路由 chunk 拉不到（弱网 / 发版后旧 chunk 已删）时，
+  // 默认兜底是英文 "Something went wrong!"，用户看不懂也找不到重试。
+  test('路由 chunk 加载失败时给出中文错误态与重试', async ({ page }) => {
+    const chunk = /\/src\/views\/norms\/NormsPage\.tsx$/
+    await page.route(chunk, (route) => route.abort())
+    await seedAuthTokens(page)
+    await page.goto('/app/norms')
+
+    await expect(page.getByText('页面加载失败')).toBeVisible({ timeout: 15_000 })
+    const retry = page.getByRole('button', { name: '重新加载' })
+    await expect(retry).toBeVisible()
+
+    // 网络恢复后重试应进入页面，而不是停在错误态。
+    await page.unroute(chunk)
+    await retry.click()
+    await expect(page.getByRole('button', { name: '新增条目' })).toBeVisible({ timeout: 30_000 })
   })
 })
