@@ -216,9 +216,12 @@ func TestResourceServiceServesIndexedFileFromCache(t *testing.T) {
 	require.Equal(t, testResourceProfile, response.Header().Get("X-PaperSage-Resource-Revision"))
 	require.Equal(t, "*", response.Header().Get("Access-Control-Allow-Origin"))
 	require.Contains(t, response.Header().Get("Cache-Control"), "immutable")
+	require.Equal(t, "MISS", response.Header().Get("X-PaperSage-Cache"))
+	require.Contains(t, response.Header().Get("Access-Control-Expose-Headers"), "X-PaperSage-Cache")
 
 	again := fixture.get(t, http.MethodGet, "/texlive/"+testResourceProfile+"/resolve/xetex/26/amsmath.sty")
 	require.Equal(t, http.StatusOK, again.Code)
+	require.Equal(t, "HIT", again.Header().Get("X-PaperSage-Cache"))
 	require.Equal(t, 1, fixture.requests, "the second request must be served from the disk cache")
 	require.Positive(t, fixture.cache.Bytes())
 }

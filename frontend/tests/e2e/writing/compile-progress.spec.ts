@@ -97,7 +97,7 @@ test.describe('Compile progress view', () => {
     await expect(cancel).toBeVisible({ timeout: 60_000 })
     await expect(cancel).toBeInViewport()
     await expect(page.getByText('还没有生成预览')).toHaveCount(0)
-    await expect(page.getByText(/首次冷编译/)).toBeVisible()
+    await expect(page.getByText(/首次编译需要在本机准备 LaTeX 环境/)).toBeVisible()
     await expect(page.getByText('下载宏包与字体', { exact: true })).toBeVisible()
     await expect(page.getByText(/正在下载：ctex\.sty/)).toBeVisible()
 
@@ -121,8 +121,8 @@ test.describe('Compile progress view', () => {
     await openWriting(page)
     await startCompile(page)
 
-    await expect(page.getByText(/已命中浏览器格式缓存/)).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByText(/首次冷编译/)).toHaveCount(0)
+    await expect(page.getByText(/LaTeX 环境已就绪/)).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(/首次编译需要在本机准备 LaTeX 环境/)).toHaveCount(0)
     await page.getByTestId('preview-cancel-compile').click()
   })
 

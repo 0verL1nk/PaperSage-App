@@ -1,7 +1,11 @@
 import { create } from 'zustand'
 
 import type { CompileIssue } from '@/lib/latex/compile-log'
-import type { BrowserLatexProgress, BrowserLatexResourceEvent } from '@/lib/latex/swiftlatex-browser-compiler'
+import type {
+  BrowserCompileTimings,
+  BrowserLatexProgress,
+  BrowserLatexResourceEvent,
+} from '@/lib/latex/swiftlatex-browser-compiler'
 
 /** Where a project's browser compile stands. success/failed/cancelled are terminal. */
 export type CompilePhase = 'preparing' | 'compiling' | 'uploading' | 'success' | 'failed' | 'cancelled'
@@ -13,6 +17,14 @@ export type CompileStage = 'prepare' | BrowserLatexProgress['stage'] | 'upload'
 export type DiagnosticStatus = 'pending' | 'sent' | 'failed'
 
 export type BrowserEngineLicense = NonNullable<Extract<BrowserLatexProgress, { stage: 'convert' }>['license']>
+
+/** 完整耗时 = 引擎侧分阶段耗时 + 管理器侧的准备、任务创建与上传。 */
+export interface CompileTimings extends BrowserCompileTimings {
+  totalMs: number
+  prepareMs: number
+  jobCreateMs: number
+  uploadMs: number
+}
 
 /** A finished PDF whose server upload failed; kept so retry does not recompile. */
 export interface PendingBrowserUpload {
@@ -32,6 +44,12 @@ export interface ProjectCompileState {
   startedAt: number
   /** null=尚未走到格式阶段；false=首次冷编译；true=命中浏览器格式缓存。 */
   formatCacheHit: boolean | null
+  /** 当前排版遍数；只在 compile 阶段的引擎事件里设置。 */
+  pass: { index: number; total: number } | null
+  /** 本机上次同类编译的总耗时；仅用于「按上次估算」，没有历史时为 null。 */
+  lastCompileMs: number | null
+  /** 成功的编译才写入，供预览区折叠展示。 */
+  timings: CompileTimings | null
   license: BrowserEngineLicense | null
   resources: Record<string, BrowserLatexResourceEvent>
   /** Latest PDF compiled in this session, so the preview survives leaving the page. */
@@ -69,6 +87,9 @@ function freshCompileState(projectName: string): ProjectCompileState {
     stage: 'prepare',
     startedAt: Date.now(),
     formatCacheHit: null,
+    pass: null,
+    lastCompileMs: null,
+    timings: null,
     license: null,
     resources: {},
     pdf: null,

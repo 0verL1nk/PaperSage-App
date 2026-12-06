@@ -188,14 +188,21 @@ func (c *DiskCache) path(key string) string {
 // caches the result. A cache write failure never fails the fill: the bytes were
 // already verified upstream, and losing a cache write only costs a future fetch.
 func (c *DiskCache) LoadOrFill(key string, fill func() (DiskCacheEntry, error)) (DiskCacheEntry, error) {
+	entry, _, err := c.LoadOrFillStatus(key, fill)
+	return entry, err
+}
+
+// LoadOrFillStatus is LoadOrFill plus whether the entry was already on disk, so
+// resource handlers can report cache behavior without a second read.
+func (c *DiskCache) LoadOrFillStatus(key string, fill func() (DiskCacheEntry, error)) (DiskCacheEntry, bool, error) {
 	if entry, ok := c.Get(key); ok {
-		return entry, nil
+		return entry, true, nil
 	}
 	c.mu.Lock()
 	if flight, running := c.flights[key]; running {
 		c.mu.Unlock()
 		<-flight.done
-		return flight.entry, flight.err
+		return flight.entry, false, flight.err
 	}
 	flight := &diskCacheFlight{done: make(chan struct{})}
 	c.flights[key] = flight
@@ -210,7 +217,7 @@ func (c *DiskCache) LoadOrFill(key string, fill func() (DiskCacheEntry, error)) 
 	delete(c.flights, key)
 	close(flight.done)
 	c.mu.Unlock()
-	return entry, err
+	return entry, false, err
 }
 
 // Get returns a verified entry. A damaged entry is deleted and reported as a

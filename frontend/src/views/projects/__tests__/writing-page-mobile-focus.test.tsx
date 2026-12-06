@@ -416,7 +416,16 @@ describe('WritingPage LaTeX project import', () => {
     expect(await screen.findByText('入口 thesis.tex', undefined, { timeout: 5_000 })).toBeInTheDocument()
     vi.mocked(fetchLatexFileContent).mockResolvedValue({ path: 'main.tex', content: '\\documentclass{article}' })
     vi.mocked(createBrowserCompileJob).mockResolvedValue({ job_id: 'job-1', status: 'running' })
-    vi.mocked(compileLatexInBrowser).mockResolvedValue({ pdf: new Uint8Array([37, 80, 68, 70]), log: 'ok', synctex: null })
+    vi.mocked(compileLatexInBrowser).mockResolvedValue({
+      pdf: new Uint8Array([37, 80, 68, 70]),
+      log: 'ok',
+      synctex: null,
+      timings: {
+        engineMs: 0, formatMs: 0, formatCached: false, resourceMs: 0,
+        resources: { format: { loaded: 0, cached: 0, bytes: 0, ms: 0 }, document: { loaded: 0, cached: 0, bytes: 0, ms: 0 } },
+        passes: [], convertMs: 0, synctexMs: 0,
+      },
+    })
 
     fireEvent.click(screen.getByTestId('compile-button'))
 

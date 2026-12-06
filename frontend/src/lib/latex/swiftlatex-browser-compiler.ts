@@ -6,6 +6,8 @@ import browserEngineManifest from '@/lib/latex/browser-engine-manifest.json'
 
 export type BrowserLatexCompiler = 'pdflatex' | 'xelatex'
 export type BrowserLatexResourceLookup = { kind: 'xetex' | 'pdftex' | 'dvipdfmx'; format: string; name: string }
+/** 资源是在生成格式文件时加载的，还是排版文档正文时加载的。 */
+export type BrowserLatexResourcePhase = 'format' | 'document'
 export type BrowserLatexResourceEvent = {
   name: string
   kind: 'package' | 'font'
@@ -17,6 +19,31 @@ export type BrowserLatexResourceEvent = {
   lookup?: BrowserLatexResourceLookup
   status?: number
   error?: string
+  /** 由页面按「格式阶段 / 文档阶段」标注，worker 本身不区分。 */
+  phase?: BrowserLatexResourcePhase
+  /** worker 侧的真实时间戳，用于统计每个资源的下载耗时。 */
+  startedAt?: number
+  endedAt?: number
+}
+
+export interface BrowserLatexResourcePhaseStats {
+  loaded: number
+  cached: number
+  bytes: number
+  ms: number
+}
+
+/** 一次编译的引擎侧分阶段耗时；prepare、上传与总耗时由管理器补齐。 */
+export interface BrowserCompileTimings {
+  engineMs: number
+  formatMs: number
+  formatCached: boolean
+  resourceMs: number
+  resources: Record<BrowserLatexResourcePhase, BrowserLatexResourcePhaseStats>
+  /** 每一遍 TeX 排版各自的毫秒数。 */
+  passes: number[]
+  convertMs: number
+  synctexMs: number
 }
 
 export type BrowserLatexProgress =
@@ -36,6 +63,8 @@ export interface BrowserLatexResult {
   log: string
   /** Raw `<jobname>.synctex.gz` produced by the engine, or null when absent. */
   synctex: Uint8Array | null
+  /** 引擎侧分阶段耗时，用于展示与下一次编译的估算。 */
+  timings: BrowserCompileTimings
 }
 
 interface WorkerMessage {
@@ -59,6 +88,8 @@ interface WorkerMessage {
   package?: string
   lookup?: BrowserLatexResourceLookup
   error?: string
+  startedAt?: number
+  endedAt?: number
 }
 
 type BrowserEnginePass =
@@ -187,6 +218,8 @@ function createEngineWorker(
         lookup: data.lookup,
         status: data.status,
         error: data.error,
+        startedAt: data.startedAt,
+        endedAt: data.endedAt,
       }
       const resourceKey = `${resource.kind}\0${resource.name}`
       if (resource.state === 'loading' && !resource.cached) {
@@ -464,23 +497,26 @@ function bibtexJobName(auxiliaryPath: string): string {
 async function ensureFormat(
   engine: BrowserEngineAdapter,
   engineName: 'pdftex' | 'xetex',
+  resourceProfile: string,
   onProgress: (progress: BrowserLatexProgress) => void,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<boolean> {
   const formatId = `swiftlatex-${engineName}-format`
-  const cached = await getCachedLatexFormat(formatId, ENGINE_VERSION)
+  // 格式文件与 TeX Live profile 绑定：profile 升级后旧 .fmt 必须失效。
+  const cached = await getCachedLatexFormat(formatId, ENGINE_VERSION, resourceProfile)
   if (cached) {
     engine.writeFile(engineName === 'pdftex' ? 'swiftlatexpdftex.fmt' : 'swiftlatexxetex.fmt', cached)
     onProgress({ stage: 'format', message: '已从浏览器缓存载入 LaTeX 格式文件', cached: true })
-    return
+    return true
   }
 
   onProgress({ stage: 'format', message: '正在首次生成 LaTeX 格式文件；宏包会边下载边显示并缓存', cached: false })
   const result = await engine.runPass<WorkerMessage>({ cmd: 'compileformat', responseCmd: 'compileformat' }, signal)
   if (!result.format) throw new Error(result.log || '格式文件生成成功，但没有返回格式数据')
   const format = new Uint8Array(result.format)
-  await putCachedLatexFormat(formatId, ENGINE_VERSION, format)
+  await putCachedLatexFormat(formatId, ENGINE_VERSION, resourceProfile, format)
   onProgress({ stage: 'format', message: `LaTeX 格式文件已生成并缓存（${format.byteLength.toLocaleString()} bytes）`, cached: false })
+  return false
 }
 
 async function ensureResourceCache(): Promise<void> {
@@ -575,14 +611,58 @@ export async function compileLatexInBrowser(
   const loadedPackages = new Set<string>()
   const loadedLookups = new Map<string, BrowserLatexResourceLookup>()
   const failedResources = new Map<string, BrowserLatexResourceEvent>()
+  const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
+  // 生成格式文件时引擎也会下载宏包；这部分与正文阶段的下载分开统计。
+  let resourcePhase: BrowserLatexResourcePhase = 'format'
+  const emptyPhaseStats = (): BrowserLatexResourcePhaseStats => ({ loaded: 0, cached: 0, bytes: 0, ms: 0 })
+  const timings: BrowserCompileTimings = {
+    engineMs: 0,
+    formatMs: 0,
+    formatCached: false,
+    resourceMs: 0,
+    resources: { format: emptyPhaseStats(), document: emptyPhaseStats() },
+    passes: [],
+    convertMs: 0,
+    synctexMs: 0,
+  }
+  const resourceStartedAt = new Map<string, number>()
+  const visitedResources = new Set<string>()
+  const countResource = (resource: BrowserLatexResourceEvent, phase: BrowserLatexResourcePhase) => {
+    const key = `${resource.kind}\0${resource.name}`
+    if (visitedResources.has(key)) return
+    visitedResources.add(key)
+    const stats = timings.resources[phase]
+    stats.loaded++
+    if (resource.cached) stats.cached++
+    stats.bytes += resource.bytes ?? 0
+    const startedAt = resourceStartedAt.get(key)
+    if (startedAt !== undefined) stats.ms += Math.max(0, (resource.endedAt ?? clock()) - startedAt)
+    resourceStartedAt.delete(key)
+  }
   const reportEngineProgress = (progress: BrowserLatexProgress) => {
-    if (progress.stage === 'resource' && progress.resource.state === 'loaded') {
-      if (progress.resource.package) loadedPackages.add(progress.resource.package)
-      const lookup = progress.resource.lookup
-      if (lookup) loadedLookups.set(`${lookup.kind}\0${lookup.format}\0${lookup.name}`, lookup)
-    } else if (progress.stage === 'resource' && progress.resource.state === 'failed') {
-      const { kind, format, name } = progress.resource.lookup ?? { kind: '', format: '', name: progress.resource.name }
-      failedResources.set(`${kind}\0${format}\0${name}`, progress.resource)
+    if (progress.stage === 'resource') {
+      const resource = { ...progress.resource, phase: resourcePhase }
+      const key = `${resource.kind}\0${resource.name}`
+      if (resource.state === 'loading') {
+        resourceStartedAt.set(key, resource.startedAt ?? clock())
+      } else if (resource.state === 'loaded' || resource.state === 'cacheWarning') {
+        // 缓存写入失败的事件只是提示，同一个资源已按 loaded 计过一次。
+        if (!(resource.state === 'cacheWarning' && visitedResources.has(key))) {
+          countResource(resource, resourcePhase)
+        }
+      } else {
+        resourceStartedAt.delete(key)
+      }
+      if (resource.state === 'loaded') {
+        if (resource.package) loadedPackages.add(resource.package)
+        const lookup = resource.lookup
+        if (lookup) loadedLookups.set(`${lookup.kind}\0${lookup.format}\0${lookup.name}`, lookup)
+      } else if (resource.state === 'failed') {
+        const { kind, format, name } = resource.lookup ?? { kind: '', format: '', name: resource.name }
+        failedResources.set(`${kind}\0${format}\0${name}`, resource)
+      }
+      onProgress({ ...progress, resource })
+      return
     }
     onProgress(progress)
   }
@@ -591,9 +671,14 @@ export async function compileLatexInBrowser(
   let bibtex: BrowserEngineAdapter | null = null
   try {
     onProgress({ stage: 'engine', message: `正在启动 ${compiler === 'xelatex' ? 'XeTeX' : 'pdfTeX'} WebAssembly 引擎` })
+    const engineStartedAt = clock()
     await engine.initialize(signal)
+    timings.engineMs = clock() - engineStartedAt
     engine.send({ cmd: 'settexliveurl', url: texLiveBaseUrl })
-    await ensureFormat(engine, engineName, onProgress, signal)
+    const formatStartedAt = clock()
+    timings.formatCached = await ensureFormat(engine, engineName, resourceProfile, onProgress, signal)
+    timings.formatMs = clock() - formatStartedAt
+    resourcePhase = 'document'
     writeProjectFiles(engine, compilationFiles)
     engine.send({ cmd: 'setmainfile', url: rootFile })
 
@@ -609,6 +694,7 @@ export async function compileLatexInBrowser(
     let pdftexPackageFontMapLoaded = false
     for (let pass = 1; pass <= MAX_TEX_PASSES; pass++) {
       if (signal?.aborted) throw abortError()
+      const passStartedAt = clock()
       onProgress({ stage: 'compile', message: `正在编译（第 ${pass}/${MAX_TEX_PASSES} 遍）`, pass, totalPasses: MAX_TEX_PASSES })
       let result: WorkerMessage
       try {
@@ -634,6 +720,7 @@ export async function compileLatexInBrowser(
         pdftexPackageFontMapLoaded = true
         result = await engine.runPass<WorkerMessage>({ cmd: 'compilelatex', responseCmd: 'compile' }, signal)
       }
+      timings.passes.push(clock() - passStartedAt)
       if (result.log) logs.push(`--- ${compiler} pass ${pass} ---\n${result.log}`)
       if (!result.pdf) throw new Error(result.log || 'LaTeX 引擎没有生成输出文件')
       const bytes = new Uint8Array(result.pdf)
@@ -691,6 +778,7 @@ export async function compileLatexInBrowser(
       logs.push(`Warning: TeX auxiliary files did not stabilize within ${MAX_TEX_PASSES} passes; references may remain unresolved.`)
     }
 
+    const convertStartedAt = clock()
     if (xdv) {
       if (embeddedFonts.size === 0) {
         throw new Error('XeTeX 生成了 XDV，但没有返回本次使用的字体文件；无法交给 Dvipdfmx 转换')
@@ -750,12 +838,14 @@ export async function compileLatexInBrowser(
       if (!converted.pdf) throw new Error(converted.log || 'xdvipdfmx 没有生成 PDF')
       pdf = new Uint8Array(converted.pdf)
     }
+    timings.convertMs = clock() - convertStartedAt
 
     if (!pdf || pdf.byteLength < 5 || new TextDecoder().decode(pdf.subarray(0, 5)) !== '%PDF-') {
       throw new Error('浏览器引擎输出不是有效的 PDF 文件')
     }
     let synctex: Uint8Array | null = null
     let synctexTimer: number | undefined
+    const synctexStartedAt = clock()
     try {
       // The PDF is already finished; a stuck worker must not hold it hostage
       // for the full compile command budget.
@@ -773,9 +863,11 @@ export async function compileLatexInBrowser(
     } catch (error) {
       logs.push(`SyncTeX: 定位数据读取失败：${error instanceof Error ? error.message : String(error)}`)
     } finally {
+      timings.synctexMs = clock() - synctexStartedAt
       if (synctexTimer !== undefined) window.clearTimeout(synctexTimer)
     }
-    return { pdf, log: logs.join('\n'), synctex }
+    timings.resourceMs = timings.resources.format.ms + timings.resources.document.ms
+    return { pdf, log: logs.join('\n'), synctex, timings }
   } catch (error) {
     if (failedResources.size === 0) throw error
     const details = [...failedResources.values()].map((resource) => {

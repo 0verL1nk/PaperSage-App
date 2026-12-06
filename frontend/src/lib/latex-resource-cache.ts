@@ -172,6 +172,8 @@ export async function getCachedLatexResource(resourceId: string): Promise<Blob |
 interface CachedFormat {
   id: string
   engineVersion: string
+  /** TeX Live 资源目录版本：格式文件与它绑定，升级后必须重新生成。 */
+  profile: string
   bytes: ArrayBuffer
   sha256: string
   savedAt: number
@@ -235,9 +237,18 @@ async function readVerifiedResource(resourceId: string, expected?: LatexResource
   return cached
 }
 
-export async function getCachedLatexFormat(id: string, engineVersion: string): Promise<Uint8Array | null> {
+/** 格式文件只在同一引擎版本、同一资源 profile 下可复用。 */
+export function isCachedFormatReusable(
+  cached: Pick<CachedFormat, 'engineVersion' | 'profile'> | undefined,
+  engineVersion: string,
+  profile: string,
+): boolean {
+  return cached !== undefined && cached.engineVersion === engineVersion && cached.profile === profile
+}
+
+export async function getCachedLatexFormat(id: string, engineVersion: string, profile: string): Promise<Uint8Array | null> {
   const cached = await requestValue<CachedFormat | undefined>('formats', 'readonly', (store) => store.get(id))
-  if (!cached || cached.engineVersion !== engineVersion) return null
+  if (!cached || !isCachedFormatReusable(cached, engineVersion, profile)) return null
   if (!(cached.bytes instanceof ArrayBuffer) || typeof cached.sha256 !== 'string') {
     await requestValue<undefined>('formats', 'readwrite', (store) => store.delete(id))
     return null
@@ -250,10 +261,10 @@ export async function getCachedLatexFormat(id: string, engineVersion: string): P
   return bytes
 }
 
-export async function putCachedLatexFormat(id: string, engineVersion: string, bytes: Uint8Array): Promise<void> {
+export async function putCachedLatexFormat(id: string, engineVersion: string, profile: string, bytes: Uint8Array): Promise<void> {
   const copy = bytes.slice()
   await putCacheEntry('formats', {
-    id, engineVersion, bytes: copy.buffer, sha256: sha256(copy), savedAt: Date.now(),
+    id, engineVersion, profile, bytes: copy.buffer, sha256: sha256(copy), savedAt: Date.now(),
   } satisfies CachedFormat)
 }
 
@@ -562,12 +573,24 @@ export async function pruneTexliveCacheExcept(profile: string): Promise<PrunedTe
   }
 }
 
+/** 格式文件与 profile 绑定，旧 profile 的 .fmt 不再可用，直接回收以免占配额。 */
+async function pruneFormatCacheExcept(profile: string): Promise<void> {
+  const entries = await requestValue<CachedFormat[]>('formats', 'readonly', (store) => store.getAll())
+  for (const entry of entries) {
+    if (entry.profile === profile) continue
+    await requestValue<undefined>('formats', 'readwrite', (store) => store.delete(entry.id))
+  }
+}
+
 /** Remembers the served profile and drops bytes from earlier versions. */
 export async function pruneSupersededProfileCache(profile: string): Promise<void> {
   if (typeof localStorage === 'undefined') return
   try {
     const previous = localStorage.getItem(TEXLIVE_PROFILE_KEY)
-    if (previous && previous !== profile) await pruneTexliveCacheExcept(profile)
+    if (previous !== profile) {
+      if (previous) await pruneTexliveCacheExcept(profile)
+      await pruneFormatCacheExcept(profile)
+    }
     localStorage.setItem(TEXLIVE_PROFILE_KEY, profile)
   } catch (error) {
     // Cache maintenance is an optimization; the compile itself must continue.

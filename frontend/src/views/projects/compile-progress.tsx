@@ -4,7 +4,7 @@ import { Check, ExternalLink, Loader2, Square } from 'lucide-react'
 import { StateBlock } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import type { BrowserEngineLicense, CompileStage, ProjectCompileState } from '@/store/compile-store'
+import type { BrowserEngineLicense, CompileStage, CompileTimings, ProjectCompileState } from '@/store/compile-store'
 
 /** 粗阶段：细粒度引擎事件映射到这里，避免资源事件让高亮来回跳。 */
 const STEPS: ReadonlyArray<{ label: string; stages: readonly CompileStage[] }> = [
@@ -30,6 +30,16 @@ function formatElapsed(totalSeconds: number): string {
     : `${minutes}:${paddedSeconds}`
 }
 
+function formatDurationMs(ms: number): string {
+  return ms < 1000 ? '不到 1 秒' : formatElapsed(Math.round(ms / 1000))
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 /** 引擎许可证链接：进度视图与上传横幅共用，满足第三方许可展示要求。 */
 export function EngineLicenseLinks({ license }: { license: BrowserEngineLicense | null }) {
   if (!license) return null
@@ -49,6 +59,66 @@ export function EngineLicenseLinks({ license }: { license: BrowserEngineLicense 
   )
 }
 
+/**
+ * 成功编译后的分阶段耗时。全部来自本次真实计时，用于判断首次准备的瓶颈
+ * 和安排演示前的预热，不做任何推测。
+ */
+export function CompileTimingSummary({ timings, isMobile = false }: { timings: CompileTimings | null; isMobile?: boolean }) {
+  if (!timings || timings.totalMs <= 0) return null
+  const rows: Array<{ label: string; value: string }> = []
+  const add = (label: string, ms: number) => {
+    if (ms > 0) rows.push({ label, value: formatDurationMs(ms) })
+  }
+  add('准备项目文件', timings.prepareMs)
+  add('创建编译任务', timings.jobCreateMs)
+  add('启动引擎', timings.engineMs)
+  add(`格式文件（${timings.formatCached ? '命中缓存' : '首次生成'}）`, timings.formatMs)
+  add('资源下载', timings.resourceMs)
+  if (timings.passes.length > 0) {
+    rows.push({
+      label: `排版（${timings.passes.length} 遍）`,
+      value: formatDurationMs(timings.passes.reduce((total, pass) => total + pass, 0)),
+    })
+  }
+  add('PDF 转换', timings.convertMs)
+  add('读取定位数据', timings.synctexMs)
+  add('上传保存', timings.uploadMs)
+
+  const formatPhase = timings.resources.format
+  const documentPhase = timings.resources.document
+  const phaseText = (label: string, phase: { loaded: number; bytes: number }) =>
+    phase.loaded > 0 ? `${label} ${phase.loaded} 项${phase.bytes > 0 ? `（${formatBytes(phase.bytes)}）` : ''}` : ''
+  const resourceDetail = [
+    phaseText('格式阶段', formatPhase),
+    phaseText('文档阶段', documentPhase),
+    formatPhase.cached + documentPhase.cached > 0 ? `本机缓存 ${formatPhase.cached + documentPhase.cached} 项` : '',
+  ].filter(Boolean).join('，')
+
+  return (
+    <details
+      data-testid="compile-timing-summary"
+      className="mx-auto max-w-2xl rounded-lg border border-border/50 bg-background/90 px-3 py-2 text-sm shadow-sm backdrop-blur"
+    >
+      <summary className={cn(
+        'cursor-pointer select-none text-xs text-muted-foreground transition-colors hover:text-foreground',
+        isMobile && 'flex min-h-[44px] items-center',
+      )}>
+        本次编译耗时 <span className="font-medium tabular-nums text-foreground">{formatDurationMs(timings.totalMs)}</span>
+      </summary>
+      <dl className="mt-2 space-y-1 text-[11px]">
+        {rows.map((row) => (
+          <div key={row.label} className="flex items-baseline justify-between gap-3">
+            <dt className="text-muted-foreground">{row.label}</dt>
+            <dd className="tabular-nums text-foreground">{row.value}</dd>
+          </div>
+        ))}
+        {resourceDetail && <div className="pt-1 text-muted-foreground">资源：{resourceDetail}</div>}
+      </dl>
+      <p className="mt-2 text-[10px] text-muted-foreground">数据来自本次编译的真实计时；演示前可据此预留预热时间。</p>
+    </details>
+  )
+}
+
 interface CompileProgressProps {
   state: ProjectCompileState
   /** 预览区已有旧版 PDF 时，明确告知会被本次结果替换。 */
@@ -56,7 +126,7 @@ interface CompileProgressProps {
   onCancel: () => void
 }
 
-/** 编译中的预览区：阶段进度 + 实时耗时 + 资源计数 + 取消入口。 */
+/** 编译中的预览区：真实阶段进度 + 已用时 + 本机历史估算 + 取消入口。 */
 export function CompileProgress({ state, hasPreviousPdf, onCancel }: CompileProgressProps) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -69,7 +139,13 @@ export function CompileProgress({ state, hasPreviousPdf, onCancel }: CompileProg
   const resources = Object.values(state.resources)
   const loadedCount = resources.filter((resource) => resource.state === 'loaded' || resource.state === 'cacheWarning').length
   const cachedCount = resources.filter((resource) => resource.state === 'loaded' && resource.cached).length
+  const networkCount = Math.max(0, loadedCount - cachedCount)
+  const loadedBytes = resources.reduce((total, resource) => total + (resource.bytes ?? 0), 0)
   const loadingNames = resources.filter((resource) => resource.state === 'loading').map((resource) => resource.name)
+  const lastCompileSeconds = state.lastCompileMs !== null && state.lastCompileMs > 0
+    ? Math.round(state.lastCompileMs / 1000)
+    : null
+  const remainingSeconds = lastCompileSeconds !== null ? lastCompileSeconds - elapsedSeconds : null
 
   return (
     <StateBlock
@@ -99,12 +175,23 @@ export function CompileProgress({ state, hasPreviousPdf, onCancel }: CompileProg
 
       {state.formatCacheHit === false && (
         <p className="mt-4 w-full rounded-md border border-warning/25 bg-warning/5 px-3 py-2 text-left text-xs leading-5 text-warning-strong">
-          首次冷编译：正在按需下载 LaTeX 格式文件与所需宏包、字体，通常需要 1–3 分钟；完成后再编译通常几秒即可。
+          首次编译需要在本机准备 LaTeX 环境（生成格式文件），并下载这份文档用到的宏包与字体。
+          耗时取决于文档复杂度、网络与设备，可能需要数分钟到十几分钟；已下载的内容会保存在本机，之后再编译会快很多。
+          {lastCompileSeconds !== null && ` 本机上次同类编译用时 ${formatElapsed(lastCompileSeconds)}，本次是首次准备环境，可能相近或更久。`}
         </p>
       )}
       {state.formatCacheHit === true && (
         <p className="mt-4 w-full rounded-md border border-success/25 bg-success/5 px-3 py-2 text-left text-xs leading-5 text-success">
-          已命中浏览器格式缓存，启动会更快；本次新用到的宏包与字体仍会按需下载。
+          LaTeX 环境已就绪，本次只需加载新增的宏包、字体并排版。
+          {lastCompileSeconds !== null && ` 本机上次编译用时 ${formatElapsed(lastCompileSeconds)}，本次预计相近。`}
+        </p>
+      )}
+
+      {lastCompileSeconds !== null && (
+        <p className="mt-2 w-full text-left text-[11px] text-muted-foreground" role="status">
+          {remainingSeconds !== null && remainingSeconds > 0
+            ? `按本机上次编译估算，预计还需约 ${formatElapsed(remainingSeconds)}（上次共用时 ${formatElapsed(lastCompileSeconds)}）。`
+            : `本次已超过本机上次的编译用时（${formatElapsed(lastCompileSeconds)}），可能受网络或设备影响，剩余时间暂时无法准确预估。`}
         </p>
       )}
 
@@ -133,9 +220,20 @@ export function CompileProgress({ state, hasPreviousPdf, onCancel }: CompileProg
         })}
       </ol>
 
+      {state.pass && state.stage === 'compile' && (
+        <p className="mt-3 w-full text-left text-[11px] text-muted-foreground">
+          排版第 {state.pass.index}/{state.pass.total} 遍
+        </p>
+      )}
+
       {resources.length > 0 && (
         <div className="mt-4 w-full rounded-md bg-muted/40 px-3 py-2 text-left text-[11px] text-muted-foreground">
-          <p>已加载 {loadedCount} 项宏包/字体资源{cachedCount > 0 ? `，其中 ${cachedCount} 项来自缓存` : ''}</p>
+          <p>
+            已加载 {loadedCount} 项宏包/字体资源
+            {cachedCount > 0 ? `（本机缓存 ${cachedCount} 项）` : ''}
+            {networkCount > 0 ? `，网络下载 ${networkCount} 项` : ''}
+            {loadedBytes > 0 ? `，共 ${formatBytes(loadedBytes)}` : ''}
+          </p>
           {loadingNames.length > 0 && (
             <p className="mt-1 truncate">
               正在下载：{loadingNames.slice(0, 3).join('、')}

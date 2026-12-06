@@ -18,7 +18,7 @@ import {
 } from '@/lib/synctex/coordinates'
 import { EmptyPreview } from './empty-preview'
 import { PdfPreviewError } from './pdf-preview-error'
-import { CompileProgress, EngineLicenseLinks } from './compile-progress'
+import { CompileProgress, CompileTimingSummary, EngineLicenseLinks } from './compile-progress'
 import { CompileFailurePanel, CompileWarningSummary } from './compile-failure-panel'
 import { toast } from 'sonner'
 import { Events } from '@wailsio/runtime'
@@ -2290,6 +2290,11 @@ onMount={(editor) => {
                 {!compileError && compileIssues.length > 0 && (
                   <div className="mb-3">
                     <CompileWarningSummary issues={compileIssues} onSelectIssue={openFileAtLine} />
+                  </div>
+                )}
+                {!compileError && compileState?.phase === 'success' && compileState.timings && (
+                  <div className="mb-3">
+                    <CompileTimingSummary timings={compileState.timings} isMobile={isMobile} />
                   </div>
                 )}
                 {(compileWarning || (!compilerSupported && !compileError) || (isCompiling && browserProgressMessage) || (compileError && pendingBrowserResult)) && (
