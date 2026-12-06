@@ -18,14 +18,12 @@ import { saveLastRoute } from '@/lib/last-route'
 import { getDesktopService, onDesktopDeepLink } from '@/lib/desktop'
 import { GuestImportGate } from '@/components/domain/GuestImportGate'
 import { ErrorState } from '@/components/shared/state-block'
-import { hasSessionToken, hasWorkspaceSession } from '@/store/session-store'
-
-// 路由级懒加载：Monaco / PDF / DOCX 等重型页面不再进首屏入口包。
-// 首屏直接可达的登录页与项目列表保持同步引入，避免首屏多一次 chunk 往返。
 import { AuthPage } from '@/views/auth/auth-page'
-import { ProjectListPage } from '@/views/projects/ProjectListPage'
 import { MainLayout } from '@/views/layout/MainLayout'
 import { WorkspaceLayout } from '@/views/layout/WorkspaceLayout'
+import { hasSessionToken, hasWorkspaceSession } from '@/store/session-store'
+import { ProjectListPage } from '@/views/projects/ProjectListPage'
+// 除登录页与项目列表外，页面按路由拆包：Monaco / PDF / DOCX 等重包不进首屏入口包。
 const VerifyEmailPage = lazyRouteComponent(() => import('@/views/auth/verify-email-page'), 'VerifyEmailPage')
 const ForgotPasswordPage = lazyRouteComponent(() => import('@/views/auth/forgot-password-page'), 'ForgotPasswordPage')
 const ResetPasswordPage = lazyRouteComponent(() => import('@/views/auth/reset-password-page'), 'ResetPasswordPage')
