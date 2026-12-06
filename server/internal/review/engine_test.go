@@ -210,13 +210,29 @@ func TestValidateUnitReportRejectsScopeAndEvidenceViolations(t *testing.T) {
 	}
 }
 
-func TestValidateUnitReportRejectsUnknownFields(t *testing.T) {
+func TestValidateUnitReportRejectsJudgmentFields(t *testing.T) {
 	pc := testContext()
 	svc := &Service{}
 	payload := []byte(`{"dimensions":[{"key":"evidence_support","status":"checked"}],"findings":[],"verdict":"pass"}`)
 	_, err := svc.validateUnitReport(context.Background(), pc, validUnit(), payload, nil)
-	if err == nil || !strings.Contains(err.Error(), "结构不合法") {
-		t.Fatalf("err = %v, want unknown-field rejection", err)
+	if err == nil || !strings.Contains(err.Error(), "结构不合法") || !strings.Contains(err.Error(), "verdict") {
+		t.Fatalf("err = %v, want judgment-field rejection", err)
+	}
+}
+
+// 生产实测：模型给问题加了一个 note 注释字段，旧实现整份报告拒收并把单元判死。
+// 非契约字段应被忽略（不落库），只有通过判定/评分字段才拒收。
+func TestValidateUnitReportToleratesBenignExtraFields(t *testing.T) {
+	pc := testContext()
+	pc.fileByPath["body/ch1.tex"] = "\\chapter{绪论}\n本文研究样本为 120 名学生。\n样本为 80 名学生。\n"
+	payload := []byte(`{"dimensions":[{"key":"evidence_support","status":"findings","note":"维度备注"}],` +
+		`"findings":[{"id":"f1","dimension":"evidence_support","severity":"high",` +
+		`"filePath":"body/ch1.tex","quote":"本文研究样本为 120 名学生。",` +
+		`"problem":"样本量结论缺少来源","nextStep":"补充样本来源说明","claimStatus":"overclaimed",` +
+		`"note":"额外注释","basis":[{"kind":"text","ref":"body/ch1.tex","quote":"样本为 80 名学生。","note":"依据注释"}]}]}`)
+	svc := &Service{}
+	if _, err := svc.validateUnitReport(context.Background(), pc, validUnit(), payload, nil); err != nil {
+		t.Fatalf("benign extra fields must be tolerated: %v", err)
 	}
 }
 
