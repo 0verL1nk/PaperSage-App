@@ -2,7 +2,7 @@
   {
     "name": "entry chunk (index)",
     "path": "dist/assets/index-*.js",
-    "limit": "1188 KB"
+    "limit": "120 KB"
   },
   {
     "name": "all js",
