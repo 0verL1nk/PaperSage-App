@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearch } from '@tanstack/react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LoadingState, PageContainer, PageHeader } from '@/components/shared'
 import { useSettingsStore } from '@/store/settings-store'
@@ -10,9 +11,13 @@ import { AccountSettings } from './AccountSettings'
 import { AboutSettings } from './AboutSettings'
 import { AiUsageSettings } from './AiUsageSettings'
 
+const TAB_VALUES = ['ui', 'editor', 'agent', 'aiUsage', 'account', 'about'] as const
+
 export function SettingsPage() {
   const { t } = useTranslation()
   const { settings, fetchSettings, loading } = useSettingsStore()
+  const search = useSearch({ strict: false }) as { tab?: string }
+  const initialTab = TAB_VALUES.find((tab) => tab === search.tab) ?? 'ui'
 
   useEffect(() => {
     if (!settings) {
@@ -31,7 +36,7 @@ export function SettingsPage() {
   return (
     <PageContainer size="narrow" className="space-y-6">
       <PageHeader title={t('settings.pageTitle')} />
-      <Tabs defaultValue="ui" className="w-full">
+      <Tabs defaultValue={initialTab} className="w-full">
         <TabsList className="mb-4 h-auto w-full flex-wrap justify-start">
           <TabsTrigger value="ui">{t('settings.tabGeneral')}</TabsTrigger>
           <TabsTrigger value="editor">{t('settings.tabEditor')}</TabsTrigger>

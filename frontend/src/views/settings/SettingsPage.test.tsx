@@ -9,6 +9,9 @@ import { useSettingsStore } from '@/store/settings-store'
 import type { AllSettings } from '@/services/settings-api'
 import '@/i18n'
 
+const routerSearch = vi.hoisted(() => ({ current: {} as Record<string, unknown> }))
+vi.mock('@tanstack/react-router', () => ({ useSearch: () => routerSearch.current }))
+
 // Mock the store before importing the component so the component picks up the mock
 vi.mock('@/store/settings-store', async () => {
   const actual = await vi.importActual<typeof import('@/store/settings-store')>(
@@ -60,6 +63,7 @@ function installMockStore(overrides: Partial<ReturnType<typeof useSettingsStore.
 describe('SettingsPage', () => {
   beforeEach(() => {
     vi.mocked(useSettingsStore).mockReset()
+    routerSearch.current = {}
     vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('offline'))
   })
 
@@ -84,6 +88,23 @@ describe('SettingsPage', () => {
     installMockStore({ settings: null, loading: true })
     render(<SettingsPage />)
     expect(screen.getByText('正在加载设置…')).toBeInTheDocument()
+  })
+
+  it('从检查页「配置自己的模型」直达 AI 助手页签', () => {
+    installMockStore({ settings: fixtureSettings, loading: false })
+    routerSearch.current = { tab: 'agent' }
+    render(<SettingsPage />)
+
+    expect(screen.getByRole('tab', { name: 'AI 助手' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('模型服务商')).toBeInTheDocument()
+  })
+
+  it('未知页签参数回落常规页签', () => {
+    installMockStore({ settings: fixtureSettings, loading: false })
+    routerSearch.current = { tab: 'unknown-tab' }
+    render(<SettingsPage />)
+
+    expect(screen.getByRole('tab', { name: '常规' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('shows localized AI provider settings in Chinese', async () => {
