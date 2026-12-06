@@ -67,13 +67,8 @@ export function NormsPage() {
 function GuestNormsGate() {
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-[12px] p-[16px] sm:gap-4 sm:p-5">
-      <NormsPageHeader
-        action={
-          <Button className="min-h-[44px]" disabled title="登录后可新建规范包">
-            <Plus className="size-4" />新建规范包
-          </Button>
-        }
-      />
+      {/* 整页已经是登录引导，右上角再放一个置灰的「新建规范包」只会让人以为坏了。 */}
+      <NormsPageHeader />
 
       <Card className="rounded-2xl border-border/50 shadow-sm">
         <CardContent className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
@@ -91,7 +86,7 @@ function GuestNormsGate() {
   )
 }
 
-function NormsPageHeader({ action }: { action: ReactNode }) {
+function NormsPageHeader({ action }: { action?: ReactNode }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>

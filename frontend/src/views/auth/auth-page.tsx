@@ -22,6 +22,7 @@ import { FrontendApiError } from '@/services'
 import { getEmailDomains, resendVerification } from '@/services/auth-api'
 import { initializeGuestWorkspace } from '@/services/guest-local-workspace'
 import { ApiTargetToggle } from '@/components/shared/api-target-toggle'
+import { BrandMark } from '@/components/shared/brand-mark'
 import { isDesktop } from '@/lib/desktop'
 import { DesktopAppMenu, WindowControls } from '@/components/desktop/desktop-titlebar'
 import { getApiTarget } from '@/lib/env'
@@ -402,11 +403,7 @@ export function AuthPage() {
         <div className="auth-page-content mx-auto my-auto w-full max-w-[400px] px-4 py-10 sm:px-0">
           {/* 品牌：轻量 lockup，宽度与卡片对齐 */}
           <div className="mb-6 flex items-center justify-center gap-2.5">
-            <img
-              src="/app-icon.png"
-              alt=""
-              className="size-9 rounded-[10px] shadow-sm ring-1 ring-black/5 dark:ring-white/10"
-            />
+            <BrandMark className="size-9 rounded-[10px] shadow-sm" />
             <span className="text-h3 tracking-[-0.02em] text-foreground">PaperSage</span>
           </div>
 

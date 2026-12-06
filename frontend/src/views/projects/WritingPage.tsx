@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 import { placePopover } from '@/lib/popover-placement'
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
-import { useParams, useSearch } from '@tanstack/react-router'
+import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { useSaveWritingState, useWritingState } from '@/services/writing-state-api'
 import {
   Play, Download, Sparkles, Loader2, Square, History, RefreshCw,
@@ -24,7 +24,7 @@ import { toast } from 'sonner'
 import { Events } from '@wailsio/runtime'
 import { Button } from '@/components/ui/button'
 import { FileInput } from '@/components/ui/file-input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import Editor, { useMonaco } from '@monaco-editor/react'
 import type { editor as MonacoEditor } from 'monaco-editor'
 import { paragraphAt } from '@/lib/latex/paragraph'
@@ -138,6 +138,9 @@ const COMPILER_OPTIONS = [
   { value: 'xelatex', label: 'XeLaTeX', supported: true },
   { value: 'lualatex', label: 'LuaLaTeX', supported: false },
 ] as const
+
+// 编译器下拉里的「初始化浏览器 LaTeX 环境」是动作不是引擎：选中它只打开设置面板。
+const LATEX_SETUP_ITEM = '__latex-setup__'
 
 const XELATEX_PACKAGES = ['ctex', 'fontspec', 'xeCJK', 'polyglossia']
 const XELATEX_RE = new RegExp(`\\\\usepackage(?:\\[[^\\]]*\\])?\\{(?:${XELATEX_PACKAGES.join('|')})\\}`)
@@ -1621,6 +1624,10 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const compileToolbar = (
     <>
       <Select value={compiler} onValueChange={(value) => {
+        if (value === LATEX_SETUP_ITEM) {
+          setIsLatexSetupOpen(true)
+          return
+        }
         setCompiler(value)
         if (compileRoot) saveCompileRoot(projectId, { path: compileRoot, compiler: value })
       }}>
@@ -1641,6 +1648,8 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
               </span>
             </SelectItem>
           ))}
+          <SelectSeparator />
+          <SelectItem value={LATEX_SETUP_ITEM}>初始化浏览器 LaTeX 环境</SelectItem>
         </SelectContent>
       </Select>
       {compileRoot && compileRoot !== 'main.tex' && files.some((file) => file.file_path === compileRoot) && (
@@ -1651,27 +1660,32 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
           入口 {compileRoot}
         </span>
       )}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="实验数据表格与分析"
-        title="从实验数据生成 booktabs 表格与分析草稿"
-        className="rounded-md text-muted-foreground hover:text-foreground"
-        onClick={() => setIsExperimentOpen(true)}
-        disabled={!isEditable}
-      >
-        <Table2 size={14} />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="初始化浏览器 LaTeX 环境"
-        title="初始化浏览器 LaTeX 环境"
-        className="rounded-md text-muted-foreground hover:text-foreground"
-        onClick={() => setIsLatexSetupOpen(true)}
-      >
-        <HardDrive size={14} />
-      </Button>
+      {isWide ? (
+        // 宽屏才有位置放文字；再多两个字就会把文件名挤成 0 宽（1280px 下编辑器面板只有 ~486px）。
+        <Button
+          variant="ghost"
+          size="sm"
+          title="从实验数据生成 booktabs 表格与分析草稿"
+          className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => setIsExperimentOpen(true)}
+          disabled={!isEditable}
+        >
+          <Table2 size={13} />
+          <span>实验表格</span>
+        </Button>
+      ) : (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="实验数据表格与分析"
+          title="从实验数据生成 booktabs 表格与分析草稿"
+          className="rounded-md text-muted-foreground hover:text-foreground"
+          onClick={() => setIsExperimentOpen(true)}
+          disabled={!isEditable}
+        >
+          <Table2 size={14} />
+        </Button>
+      )}
       {isDesktop() && (
         <Button
           variant="ghost"
@@ -2089,12 +2103,13 @@ onMount={(editor) => {
 
               <div className={cn(
                 'flex flex-none items-center border-t border-border/40 bg-muted/10',
-                isMobile ? 'min-h-11 gap-1.5 px-2' : 'min-h-[44px] flex-wrap gap-x-2 gap-y-1 px-2 py-1',
+                isMobile ? 'min-h-11 flex-wrap gap-1.5 px-2' : 'min-h-[44px] flex-wrap gap-x-2 gap-y-1 px-2 py-1',
               )}>
                 <Button
                   variant="ghost"
                   size="sm"
                   className={cn('gap-1.5 px-2 text-[11px]', isMobile ? 'h-8' : 'min-h-[44px] sm:h-9 sm:min-h-9')}
+                  title={isGuest ? '登录后可用 AI 批注' : undefined}
                   disabled={!isEditable || isGuest || writingSuggestion.checking}
                   onClick={() => {
                     if (isWide) openComments()
@@ -2104,6 +2119,15 @@ onMount={(editor) => {
                   {writingSuggestion.checking ? <Loader2 size={14} className="animate-spin" /> : <MessageSquare size={14} />}
                   {writingSuggestion.checking ? '正在批注…' : '批注本段'}
                 </Button>
+                {/* 游客态下「批注本段」「自动批注」都是灰的，灰按钮自己说不清原因，这里给一句可点的说明。 */}
+                {isGuest && (
+                  <Link
+                    to="/auth"
+                    className="whitespace-nowrap text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  >
+                    登录后可用 AI 批注
+                  </Link>
+                )}
                 {isMobile && !isGuest && (
                   <Button
                     variant="ghost"
@@ -2120,6 +2144,7 @@ onMount={(editor) => {
                     variant="ghost"
                     size="sm"
                     className="h-8 gap-1 px-2 text-[11px]"
+                    title={isGuest ? '登录后可用 AI 批注' : undefined}
                     disabled={!isEditable || isGuest || writingSuggestion.checking}
                     onClick={() => setRewriteSheetOpen(true)}
                   >
@@ -2151,7 +2176,7 @@ onMount={(editor) => {
                       />
                     </span>
                   </TooltipTrigger>
-                  <TooltipContent>写完段落后自动生成批注</TooltipContent>
+                  <TooltipContent>{isGuest ? '登录后可用 AI 批注' : '写完段落后自动生成批注'}</TooltipContent>
                 </Tooltip>
                 </TooltipProvider>
                 <span className="sr-only" aria-live="polite">{ariaAnnouncement}</span>

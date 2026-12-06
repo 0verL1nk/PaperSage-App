@@ -78,7 +78,8 @@ describe('NormsPage', () => {
 
     expect(screen.getByRole('heading', { name: '登录后使用学术规范库' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '去登录' })).toHaveAttribute('href', '/auth')
-    expect(screen.getByRole('button', { name: /新建规范包/ })).toBeDisabled()
+    // 整页已是登录引导，右上角再挂一个永远点不动的「新建规范包」只会被当成故障。
+    expect(screen.queryByRole('button', { name: /新建规范包/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/读取失败/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
   })

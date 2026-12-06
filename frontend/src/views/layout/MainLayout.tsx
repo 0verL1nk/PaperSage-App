@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from '@/components/ui/sheet'
 import { ApiTargetToggle } from '@/components/shared/api-target-toggle'
+import { BrandMark } from '@/components/shared/brand-mark'
 import { cn } from '@/lib/utils'
 import { logout } from '@/services/auth-api'
 import { useGroups } from '@/services/projects-api'
@@ -56,7 +57,7 @@ export function MainLayout({ children }: MainLayoutProps) {
   const guestImportPending = useSessionStore((session) => session.guestImportPending)
   const { t } = useTranslation()
   const { data: me, isLoading: isMeLoading, isError: isMeError, refetch: refetchMe } = useMe()
-  const accountLabel = isGuest ? t('account.localGuest') : me?.username ?? t(isMeLoading ? 'account.loading' : 'account.unavailable')
+  const accountLabel = me?.username ?? t(isMeLoading ? 'account.loading' : 'account.unavailable')
   const location = useLocation()
   const navigate = useNavigate()
   const currentPath = location.pathname
@@ -153,9 +154,7 @@ export function MainLayout({ children }: MainLayoutProps) {
           </div>
 
           <Link to="/" className="flex items-center gap-2 px-2 hover:opacity-70 transition-opacity">
-            <div className="flex size-6 items-center justify-center rounded-md bg-primary">
-              <span className="text-sm font-bold text-primary-foreground italic">S</span>
-            </div>
+            <BrandMark className="size-6" />
             <span className="text-sm font-semibold tracking-tight hidden sm:inline">PaperSage</span>
           </Link>
           {/* 手机端顶栏只留 菜单 / 页面名 / 头像，避免图标堆砌 */}
@@ -168,58 +167,54 @@ export function MainLayout({ children }: MainLayoutProps) {
 
         {/* Right: Actions */}
         <div className="desktop-no-drag flex items-center justify-end gap-1 lg:w-64">
-          {/* 搜索与通知控件尚未接线，不放装饰性入口；游客状态收进头像菜单。 */}
-          <GuestModeChip className="rounded-full" />
-          {!isGuest && <div className="hidden md:block"><ApiTargetToggle /></div>}
-          <div className="hidden md:mx-2 md:block h-4 w-px bg-border mx-1" />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button aria-label={`${t('account.menu')}: ${accountLabel}`} className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full py-1 pl-1 pr-2 transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
-                <div aria-hidden="true" className="flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] font-bold">
-                  {isGuest ? t('account.guestAvatar') : avatarInitials(me?.username)}
-                </div>
-                <span className="max-w-36 truncate text-sm font-medium hidden lg:inline">{accountLabel}</span>
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <div className="px-3 py-2">
-                <p className="truncate text-sm font-semibold">{accountLabel}</p>
-                <p className="truncate text-xs text-muted-foreground">{isGuest ? t('account.guestStorage') : me?.email ?? (isMeLoading ? t('account.loading') : t('account.noEmail'))}</p>
-              </div>
-              <DropdownMenuSeparator />
-              {isGuest ? (
-                <DropdownMenuItem asChild>
-                  <Link to="/auth"><User className="mr-2 h-4 w-4" /><span>{t('account.loginOrRegister')}</span></Link>
-                </DropdownMenuItem>
-              ) : (
-                <>
-              <DropdownMenuItem asChild>
-                <Link to="/app/settings">
-                  <User className="mr-2 h-4 w-4" />
-                  <span>{t('account.profile')}</span>
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link to="/app/settings">
-                  <Settings className="mr-2 h-4 w-4" />
-                  <span>{t('account.settings')}</span>
-                </Link>
-              </DropdownMenuItem>
-                </>
-              )}
-              {isMeError && !isGuest && <DropdownMenuItem onSelect={() => void refetchMe()}>{t('account.retry')}</DropdownMenuItem>}
-              {!isGuest && <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive cursor-pointer"
-                onClick={() => logout()}
-              >
-                <LogOut className="mr-2 h-4 w-4" />
-                <span>{t('account.logout')}</span>
-              </DropdownMenuItem>
-              </>}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {/* 搜索与通知控件尚未接线，不放装饰性入口。
+              游客只有一个入口「游客模式 · 登录同步」，不再同时出现头像菜单里的「本机游客」。 */}
+          {isGuest ? (
+            <GuestModeChip className="rounded-full" />
+          ) : (
+            <>
+              <div className="hidden md:block"><ApiTargetToggle /></div>
+              <div className="hidden md:mx-2 md:block h-4 w-px bg-border mx-1" />
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button aria-label={`${t('account.menu')}: ${accountLabel}`} className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full py-1 pl-1 pr-2 transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+                    <div aria-hidden="true" className="flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] font-bold">
+                      {avatarInitials(me?.username)}
+                    </div>
+                    <span className="max-w-36 truncate text-sm font-medium hidden lg:inline">{accountLabel}</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <div className="px-3 py-2">
+                    <p className="truncate text-sm font-semibold">{accountLabel}</p>
+                    <p className="truncate text-xs text-muted-foreground">{me?.email ?? (isMeLoading ? t('account.loading') : t('account.noEmail'))}</p>
+                  </div>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <Link to="/app/settings">
+                      <User className="mr-2 h-4 w-4" />
+                      <span>{t('account.profile')}</span>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link to="/app/settings">
+                      <Settings className="mr-2 h-4 w-4" />
+                      <span>{t('account.settings')}</span>
+                    </Link>
+                  </DropdownMenuItem>
+                  {isMeError && <DropdownMenuItem onSelect={() => void refetchMe()}>{t('account.retry')}</DropdownMenuItem>}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive cursor-pointer"
+                    onClick={() => logout()}
+                  >
+                    <LogOut className="mr-2 h-4 w-4" />
+                    <span>{t('account.logout')}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )}
           <WindowControls className="ml-1" />
         </div>
       </header>

@@ -38,10 +38,11 @@ describe('GuestSessionBadge', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('shows a compact chip only while working as a guest', () => {
+  it('shows a single action-shaped chip only while working as a guest', () => {
     const { container, rerender } = render(<GuestModeChip />)
-    expect(screen.getByRole('link')).toHaveAttribute('href', '/auth')
-    expect(screen.getByText('本机')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '游客模式，登录后同步到云端' })).toHaveAttribute('href', '/auth')
+    // 「本机」看不出点击后是登录，改成能读出动作的文案。
+    expect(screen.getByText('游客模式 · 登录同步')).toBeInTheDocument()
 
     useSessionStore.setState({ accessToken: 'account-token', refreshToken: 'refresh', isGuest: false, guestImportPending: true, tokenType: 'Bearer', restored: true })
     rerender(<GuestModeChip />)

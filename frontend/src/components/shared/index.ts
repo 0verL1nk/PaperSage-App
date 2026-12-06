@@ -1,4 +1,5 @@
 export { TopProgressBar } from '@/components/shared/top-progress-bar'
+export { BrandMark } from '@/components/shared/brand-mark'
 export { ApiTargetToggle } from '@/components/shared/api-target-toggle'
 export { PageContainer } from '@/components/shared/page-container'
 export { PageHeader } from '@/components/shared/page-header'

@@ -4,12 +4,14 @@ import { HardDrive, UploadCloud } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { isDesktop } from '@/lib/desktop'
+import { cn } from '@/lib/utils'
 import { useSessionStore } from '@/store'
 
 export const OPEN_GUEST_IMPORT_EVENT = 'papersage:open-guest-import'
 
 // Persistent guest state belongs in the chrome, not in a full-width banner:
 // nothing is wrong and there is no action to take until the user wants an account.
+// 顶栏只留这一个游客入口：以前「本机」按钮与头像菜单里的「本机游客」并列，看不出点哪个是登录。
 export function GuestModeChip({ className }: { className?: string }) {
   const isGuest = useSessionStore((state) => state.isGuest)
   if (!isGuest) return null
@@ -18,12 +20,13 @@ export function GuestModeChip({ className }: { className?: string }) {
       asChild
       variant="ghost"
       size="sm"
-      className={className}
-      title={isDesktop() ? '内容只保存在此设备，登录后可导入云端' : '内容只保存在此浏览器，登录后可导入云端'}
+      className={cn('min-h-10 shrink-0', className)}
+      title={isDesktop() ? '内容只保存在此设备，登录后同步到云端' : '内容只保存在此浏览器，登录后同步到云端'}
     >
-      <Link to="/auth" aria-label="本机游客，登录并导入" className="gap-1.5 text-muted-foreground">
+      <Link to="/auth" aria-label="游客模式，登录后同步到云端" className="gap-1.5 text-muted-foreground">
         <HardDrive className="size-3.5" />
-        <span className="hidden text-xs sm:inline">本机</span>
+        <span className="whitespace-nowrap text-xs sm:hidden">登录同步</span>
+        <span className="hidden whitespace-nowrap text-xs sm:inline">游客模式 · 登录同步</span>
       </Link>
     </Button>
   )

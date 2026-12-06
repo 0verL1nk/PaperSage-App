@@ -13,6 +13,7 @@ import { getGuestProject } from '@/services/guest-local-workspace'
 import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { GuestModeChip, GuestSessionBadge, OPEN_GUEST_IMPORT_EVENT } from '@/components/domain/GuestSessionBadge'
+import { BrandMark } from '@/components/shared/brand-mark'
 import { UploadCloud } from 'lucide-react'
 import { useSessionStore } from '@/store'
 import { DesktopAppMenu, WindowControls } from '@/components/desktop/desktop-titlebar'
@@ -92,9 +93,7 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
             <div className="mx-1 hidden h-4 w-px bg-border/50 lg:block" />
 
             <Link to="/" className="hidden items-center gap-2 transition-all hover:scale-105 hover:opacity-70 active:scale-95 lg:flex">
-              <div className="flex size-5 items-center justify-center rounded-sm bg-foreground shadow-sm">
-                <span className="text-[10px] font-bold text-background italic">S</span>
-              </div>
+              <BrandMark className="size-5 rounded-sm shadow-sm" />
             </Link>
 
             <span className="mx-1 hidden text-muted-foreground/30 lg:inline">/</span>
