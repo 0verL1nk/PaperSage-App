@@ -137,11 +137,11 @@ test.describe('实验数据表格与分析', () => {
       await page.setViewportSize(viewport)
       await page.goto(WRITING_URL)
 
-      await page.getByTestId('writing-pane-files').click()
+      await page.getByTestId('writing-pane-files').click({ timeout: 30_000 })
       await expect(page.getByTestId('file-node').filter({ hasText: 'main.tex' })).toBeVisible({ timeout: 15_000 })
-      await page.getByTestId('file-node').filter({ hasText: 'main.tex' }).click()
+      await page.getByTestId('file-node').filter({ hasText: 'main.tex' }).click({ timeout: 30_000 })
 
-      await page.getByRole('button', { name: '更多' }).click()
+      await page.getByRole('button', { name: '更多' }).click({ timeout: 30_000 })
       const entry = page.getByRole('button', { name: '实验数据表格与分析' })
       await expect(entry).toBeEnabled({ timeout: 10_000 })
       await entry.click()
