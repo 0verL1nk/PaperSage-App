@@ -42,7 +42,7 @@ jobs:
           # Only Windows ships today. macOS needs a native Apple toolchain and
           # Linux packaging is not part of the supported desktop targets yet.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
 
