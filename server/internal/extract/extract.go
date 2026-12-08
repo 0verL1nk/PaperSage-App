@@ -97,51 +97,100 @@ func PDF(data []byte) (string, error) {
 	return pdf(context.Background(), data)
 }
 
+// PageSpan 是返回文本中一页的字节区间 [Start, End)，Page 为 1 起的物理页码。
+type PageSpan struct {
+	Page       int
+	Start, End int
+}
+
+// TextPages 与 Text 行为一致，但对 PDF 额外返回逐页字节区间，
+// 供来源分段写入物理页码；非 PDF 返回空 spans。
+func TextPages(ctx context.Context, data []byte, filename, contentType string, maxBytes int) (string, []PageSpan, error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	if maxBytes < 0 {
+		return "", nil, fmt.Errorf("maxBytes must be non-negative")
+	}
+	lower := strings.ToLower(filename)
+	if !strings.Contains(contentType, "pdf") && !strings.HasSuffix(lower, ".pdf") {
+		text, err := Text(ctx, data, filename, contentType, maxBytes)
+		return text, nil, err
+	}
+	pages, err := pdfPageTexts(ctx, data, 10*1024*1024)
+	if err != nil {
+		return "", nil, err
+	}
+	var out strings.Builder
+	spans := make([]PageSpan, 0, len(pages))
+	for i, page := range pages {
+		if i > 0 {
+			out.WriteString("\n")
+		}
+		start := out.Len()
+		out.WriteString(page)
+		spans = append(spans, PageSpan{Page: i + 1, Start: start, End: out.Len()})
+	}
+	text := out.String()
+	if maxBytes > 0 && len(text) > maxBytes {
+		return "", nil, fmt.Errorf("text exceeds %d bytes: %w", maxBytes, ErrLimitExceeded)
+	}
+	return text, spans, nil
+}
+
 func pdf(ctx context.Context, data []byte) (string, error) {
 	return pdfWithLimit(ctx, data, 10*1024*1024)
 }
 
 // The limit bounds output, not PDF decoder memory; cancellation is cooperative between pages.
-func pdfWithLimit(ctx context.Context, data []byte, limit int) (result string, err error) {
+func pdfWithLimit(ctx context.Context, data []byte, limit int) (string, error) {
+	pages, err := pdfPageTexts(ctx, data, limit)
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(pages, "\n"), nil
+}
+
+func pdfPageTexts(ctx context.Context, data []byte, limit int) (pages []string, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			result = ""
+			pages = nil
 			err = fmt.Errorf("pdf parse panic: %v", recovered)
 		}
 	}()
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return nil, err
 	}
 	r, err := pdflib.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return "", fmt.Errorf("pdf open: %w", err)
+		return nil, fmt.Errorf("pdf open: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return nil, err
 	}
-	var out strings.Builder
+	total := 0
 	for i := 1; i <= r.NumPage(); i++ {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return nil, err
 		}
 		text, err := r.Page(i).GetPlainText(nil)
 		if cancelErr := ctx.Err(); cancelErr != nil {
-			return "", cancelErr
+			return nil, cancelErr
 		}
 		if err != nil {
-			return "", fmt.Errorf("pdf extract page %d: %w", i, err)
+			return nil, fmt.Errorf("pdf extract page %d: %w", i, err)
 		}
 		separator := ""
 		if i > 1 {
 			separator = "\n"
 		}
-		if len(separator) > limit-out.Len() || len(text) > limit-out.Len()-len(separator) {
-			return "", fmt.Errorf("pdf output exceeds %d bytes: %w", limit, ErrLimitExceeded)
+		if len(separator) > limit-total || len(text) > limit-total-len(separator) {
+			return nil, fmt.Errorf("pdf output exceeds %d bytes: %w", limit, ErrLimitExceeded)
 		}
-		out.WriteString(separator)
-		out.WriteString(text)
+		total += len(separator) + len(text)
+		pages = append(pages, text)
 	}
-	return out.String(), nil
+	return pages, nil
 }
 
 // DOCX extracts derived text, not the original document bytes.

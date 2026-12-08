@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -23,7 +24,9 @@ import (
 )
 
 const (
-	extractorVersion = "text-v1"
+	// ExtractorVersion：text-v2 起按 PDF 物理页写定位；旧 v1 抽取不再被读取，
+	// 绑定来源时触发重抽。references 的证据状态查询按此版本取值。
+	ExtractorVersion = "text-v2"
 	segmentBytes     = 4096
 	maxReadBytes     = 1 << 20
 )
@@ -66,24 +69,29 @@ func (s *Service) ExtractVersion(ctx context.Context, projectID, versionID store
 	}
 	raw, err := s.Storage.Get(ctx, ver.S3Key)
 	if err != nil {
-		s.markFailed(ctx, ver.ID, err)
+		s.markFailed(ctx, ver.ID, store.ReferenceEvidenceSourceUnreadable, err)
 		return err
 	}
-	text, err := extract.Text(ctx, raw, name, contentType, 0)
+	text, spans, err := extract.TextPages(ctx, raw, name, contentType, 0)
 	if err != nil {
-		s.markFailed(ctx, ver.ID, err)
+		s.markFailed(ctx, ver.ID, store.ReferenceEvidenceExtractFailed, err)
+		return err
+	}
+	if strings.TrimSpace(text) == "" {
+		err := errors.New("来源没有可抽取的正文")
+		s.markFailed(ctx, ver.ID, store.ReferenceEvidenceNoText, err)
 		return err
 	}
 	textBytes := []byte(text)
 	textKey := ver.S3Key + ".txt"
 	if err := s.Storage.Put(ctx, textKey, textBytes); err != nil {
-		s.markFailed(ctx, ver.ID, err)
+		s.markFailed(ctx, ver.ID, store.ReferenceEvidenceExtractFailed, err)
 		return err
 	}
 	sum := sha256.Sum256(textBytes)
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		ext := store.SourceExtraction{
-			SourceVersionID: ver.ID, ExtractorVersion: extractorVersion,
+			SourceVersionID: ver.ID, ExtractorVersion: ExtractorVersion,
 			State: "ready", TextS3Key: &textKey, TextSHA256: ptr(hex.EncodeToString(sum[:])),
 			TextBytes: int64(len(textBytes)),
 		}
@@ -93,27 +101,14 @@ func (s *Service) ExtractVersion(ctx context.Context, projectID, versionID store
 		}).Create(&ext).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("source_version_id = ? AND extractor_version = ?", ver.ID, extractorVersion).
+		if err := tx.Where("source_version_id = ? AND extractor_version = ?", ver.ID, ExtractorVersion).
 			First(&ext).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("extraction_id = ?", ext.ID).Delete(&store.SourceSegment{}).Error; err != nil {
 			return err
 		}
-		segments := make([]store.SourceSegment, 0, len(textBytes)/segmentBytes+1)
-		for start := 0; start < len(textBytes); start += segmentBytes {
-			end := start + segmentBytes
-			if end > len(textBytes) {
-				end = len(textBytes)
-			}
-			for end < len(textBytes) && !utf8.RuneStart(textBytes[end]) {
-				end++
-			}
-			segments = append(segments, store.SourceSegment{
-				ExtractionID: ext.ID, Ordinal: len(segments),
-				StartByte: int64(start), EndByte: int64(end), LocatorKind: "text_range",
-			})
-		}
+		segments := buildSegments(ext.ID, textBytes, spans)
 		if len(segments) > 0 {
 			if err := tx.CreateInBatches(&segments, 200).Error; err != nil {
 				return err
@@ -123,10 +118,47 @@ func (s *Service) ExtractVersion(ctx context.Context, projectID, versionID store
 	})
 }
 
-func (s *Service) markFailed(ctx context.Context, versionID store.UUID, cause error) {
-	payload, _ := json.Marshal(map[string]string{"message": cause.Error()})
+// buildSegments 把抽取文本切成可回查片段。PDF 按物理页切并写入 physical_page；
+// 其他格式保持 text_range。单页超过 segmentBytes 时拆成多段，页码不变。
+func buildSegments(extractionID store.UUID, text []byte, spans []extract.PageSpan) []store.SourceSegment {
+	segments := make([]store.SourceSegment, 0, len(text)/segmentBytes+1)
+	appendRange := func(start, end int, kind string, page *int) {
+		for start < end {
+			chunkEnd := start + segmentBytes
+			if chunkEnd > end {
+				chunkEnd = end
+			}
+			if chunkEnd < len(text) {
+				for chunkEnd < end && !utf8.RuneStart(text[chunkEnd]) {
+					chunkEnd++
+				}
+			}
+			segments = append(segments, store.SourceSegment{
+				ExtractionID: extractionID, Ordinal: len(segments),
+				StartByte: int64(start), EndByte: int64(chunkEnd),
+				LocatorKind: kind, PhysicalPage: page,
+			})
+			start = chunkEnd
+		}
+	}
+	if len(spans) == 0 {
+		appendRange(0, len(text), "text_range", nil)
+		return segments
+	}
+	for _, span := range spans {
+		if span.Start >= span.End {
+			continue
+		}
+		page := span.Page
+		appendRange(span.Start, span.End, "page", &page)
+	}
+	return segments
+}
+
+func (s *Service) markFailed(ctx context.Context, versionID store.UUID, code string, cause error) {
+	payload, _ := json.Marshal(map[string]string{"message": cause.Error(), "code": code})
 	ext := store.SourceExtraction{
-		SourceVersionID: versionID, ExtractorVersion: extractorVersion,
+		SourceVersionID: versionID, ExtractorVersion: ExtractorVersion,
 		State: "failed", ErrorJSON: datatypes.JSON(payload),
 	}
 	_ = s.DB.WithContext(ctx).Clauses(clause.OnConflict{
@@ -158,7 +190,7 @@ func (s *Service) versionInfo(ctx context.Context, ver *store.SourceVersion) ver
 		CreatedAt: ver.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
 	}
 	var ext store.SourceExtraction
-	if err := s.DB.WithContext(ctx).Where("source_version_id = ? AND extractor_version = ?", ver.ID, extractorVersion).
+	if err := s.DB.WithContext(ctx).Where("source_version_id = ? AND extractor_version = ?", ver.ID, ExtractorVersion).
 		First(&ext).Error; err == nil {
 		e := extractionResponse{State: ext.State, TextBytes: ext.TextBytes}
 		if len(ext.ErrorJSON) > 0 {
@@ -179,7 +211,7 @@ func (s *Service) ReadText(ctx context.Context, uid, projectID, versionID store.
 		return "", 0, false, err
 	}
 	var ext store.SourceExtraction
-	if err := s.DB.WithContext(ctx).Where("source_version_id = ? AND extractor_version = ?", ver.ID, extractorVersion).
+	if err := s.DB.WithContext(ctx).Where("source_version_id = ? AND extractor_version = ?", ver.ID, ExtractorVersion).
 		First(&ext).Error; err != nil || ext.State != "ready" || ext.TextS3Key == nil {
 		return "", 0, false, httpapi.BadRequest("该来源尚未完成文本抽取")
 	}

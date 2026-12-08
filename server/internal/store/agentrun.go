@@ -186,16 +186,21 @@ func (p *AgentChangeProposal) BeforeCreate(*gorm.DB) error {
 // 不代表整个来源文档的不可变版本。source_id 是多态引用（document / latex_file /
 // wiki / chunk），DB 层不设外键，由应用层保证。
 type AgentEvidence struct {
-	ID            UUID      `gorm:"column:id;primaryKey"`
-	RunID         UUID      `gorm:"column:run_id;not null;index;uniqueIndex:uq_evidence_run_chunk_version,priority:1"`
-	SourceType    string    `gorm:"column:source_type;size:20;not null;index:ix_evidence_source,priority:1"`
-	SourceID      UUID      `gorm:"column:source_id;not null;index:ix_evidence_source,priority:2"`
-	SourceName    string    `gorm:"column:source_name;size:255;not null;default:''"`
-	SourceVersion *string   `gorm:"column:source_version;size:64;uniqueIndex:uq_evidence_run_chunk_version,priority:3"`
-	ChunkID       *string   `gorm:"column:chunk_id;size:80;uniqueIndex:uq_evidence_run_chunk_version,priority:2"`
-	Locator       *string   `gorm:"column:locator;size:255"`
-	Quote         *string   `gorm:"column:quote"`
-	CreatedAt     time.Time `gorm:"column:created_at;autoCreateTime"`
+	ID            UUID    `gorm:"column:id;primaryKey"`
+	RunID         UUID    `gorm:"column:run_id;not null;index;uniqueIndex:uq_evidence_run_chunk_version,priority:1"`
+	SourceType    string  `gorm:"column:source_type;size:20;not null;index:ix_evidence_source,priority:1"`
+	SourceID      UUID    `gorm:"column:source_id;not null;index:ix_evidence_source,priority:2"`
+	SourceName    string  `gorm:"column:source_name;size:255;not null;default:''"`
+	SourceVersion *string `gorm:"column:source_version;size:64;uniqueIndex:uq_evidence_run_chunk_version,priority:3"`
+	ChunkID       *string `gorm:"column:chunk_id;size:80;uniqueIndex:uq_evidence_run_chunk_version,priority:2"`
+	Locator       *string `gorm:"column:locator;size:255"`
+	Quote         *string `gorm:"column:quote"`
+	// 结构化文献证据（HELE-119）：source_segment_id 沿
+	// source_segments → source_extractions → source_versions → project_sources
+	// 回查页码与原文；cite_key 指向 project_references。旧行保持 NULL，不伪造。
+	SourceSegmentID *UUID     `gorm:"column:source_segment_id"`
+	CiteKey         *string   `gorm:"column:cite_key;size:64"`
+	CreatedAt       time.Time `gorm:"column:created_at;autoCreateTime"`
 }
 
 func (AgentEvidence) TableName() string { return "agent_evidence" }

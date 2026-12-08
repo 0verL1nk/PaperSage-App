@@ -429,7 +429,7 @@ func buildVersion(req entryRequest, version int, origin string, createdBy *store
 		}
 		examples = append(examples, Example{Kind: ex.Kind, Text: text, Note: strings.TrimSpace(ex.Note)})
 	}
-	sections, err := normalizeList(req.ApplicableSections, maxSectionsPerEntry, "适用章节")
+	sections, err := NormalizeSections(req.ApplicableSections)
 	if err != nil {
 		return store.NormVersion{}, err
 	}
@@ -564,6 +564,7 @@ func (s *Service) AdoptedForProject(ctx context.Context, projectID store.UUID) (
 			ID: entry.ID.String(), Code: entry.Code, Version: v.Version,
 			Title: v.Title, Rule: rule,
 			Category: entry.Category, Source: v.SourceRef, Scope: entry.Scenario,
+			Binding: entry.Binding, Sections: ResolveSections(decodeSections(v.ApplicableSections)),
 		})
 	}
 	sortEntries(out)

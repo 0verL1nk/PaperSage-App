@@ -342,6 +342,7 @@ func coreModels() []any {
 		&AIModelCall{},
 		&ReviewRun{}, &ReviewUnit{},
 		&NormPack{}, &NormEntry{}, &NormVersion{}, &NormEntryTag{}, &ProjectNormAdoption{},
+		&ProjectReference{},
 	}
 }
 
