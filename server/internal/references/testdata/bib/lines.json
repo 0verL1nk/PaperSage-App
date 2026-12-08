@@ -1,0 +1,33 @@
+{
+  "file": "lines.bib",
+  "bib": "% leading comment\n@misc{first2020,\n  title = {First}\n}\n\n@misc{second2021,\n  title = {Second}\n}\n\n@misc{third2022,\n  title = {Third}\n}\n",
+  "entries": [
+    {
+      "key": "first2020",
+      "type": "misc",
+      "line": 2,
+      "broken": false,
+      "fields": {
+        "title": "First"
+      }
+    },
+    {
+      "key": "second2021",
+      "type": "misc",
+      "line": 6,
+      "broken": false,
+      "fields": {
+        "title": "Second"
+      }
+    },
+    {
+      "key": "third2022",
+      "type": "misc",
+      "line": 10,
+      "broken": false,
+      "fields": {
+        "title": "Third"
+      }
+    }
+  ]
+}

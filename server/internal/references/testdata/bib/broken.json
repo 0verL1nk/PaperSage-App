@@ -1,0 +1,25 @@
+{
+  "file": "broken.bib",
+  "bib": "@article{ok2022,\n  title = {Fine},\n  year = {2022}\n}\n\n@article{broken2023,\n  title = {Missing brace,\n  year = {2023}\n",
+  "entries": [
+    {
+      "key": "ok2022",
+      "type": "article",
+      "line": 1,
+      "broken": false,
+      "fields": {
+        "title": "Fine",
+        "year": "2022"
+      }
+    },
+    {
+      "key": "broken2023",
+      "type": "article",
+      "line": 6,
+      "broken": true,
+      "fields": {
+        "title": "Missing brace,\n  year = {2023}"
+      }
+    }
+  ]
+}

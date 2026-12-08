@@ -1,0 +1,17 @@
+{
+  "file": "skipped.bib",
+  "bib": "@string{acm = {ACM Press}}\n\n@comment{ignored}\n\n@inproceedings{lee2021,\n  title = \"Scaling Laws for {NLP}\",\n  booktitle = {Proceedings of ACL},\n  year = 2021\n}\n\n@preamble{\"\\\\newcommand{\\\\noopsort}[1]{}\"}\n",
+  "entries": [
+    {
+      "key": "lee2021",
+      "type": "inproceedings",
+      "line": 5,
+      "broken": false,
+      "fields": {
+        "title": "Scaling Laws for {NLP}",
+        "booktitle": "Proceedings of ACL",
+        "year": "2021"
+      }
+    }
+  ]
+}
