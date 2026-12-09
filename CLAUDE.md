@@ -37,7 +37,6 @@ frontend/src/
 │   ├── lezer-latex/    # Custom CodeMirror LaTeX grammar
 │   ├── monaco-latex-lsp.ts  # Monaco editor LaTeX integration
 │   └── pdf/            # PDF rendering utilities
-├── routes/             # TanStack Router route tree (main/, project/)
 ├── services/           # API client layer (client.ts + domain APIs)
 ├── store/              # Zustand stores
 ├── types/              # Shared TypeScript types
@@ -51,7 +50,7 @@ frontend/src/
 ```
 
 **Key patterns:**
-- Routing: TanStack Router with file-based conventions in `routes/`
+- Routing: TanStack Router, route tree defined in code in `app/router.tsx`
 - State: TanStack Query (server) + Zustand (client)
 - Forms: React Hook Form + Zod validation
 - HTTP: Axios with token refresh interceptor (`services/client.ts`)

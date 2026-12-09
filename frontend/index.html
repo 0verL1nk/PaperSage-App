@@ -6,7 +6,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
     <title>PaperSage</title>
-    <!-- 入口脚本下载/解析期间的就地占位与失败兜底；内联样式保证不依赖 CSS bundle。 -->
+    <!--
+      入口脚本下载/解析期间的就地占位与失败兜底；内联样式保证不依赖 CSS bundle。
+
+      调色板门禁豁免（唯一一处）：本 <style> 里的色值不受 no-raw-palette-color 约束——
+      该规则只匹配 Tailwind 类名，且本文件不在 ESLint 的 ts/tsx 覆盖内。这里必须内联，
+      因为首屏要在 CSS bundle 之前渲染、无法引用 index.css 的 CSS 变量。
+
+      这些十六进制值不是 token 的精确换算：它们是 HELE-112 定下的独立首屏配色
+      （品牌深紫按钮 #2a2550、金色强调 #e0b33c、暖白/近黑背景），与 index.css 的
+      oklch 语义 token 各管一段、互不派生。改动品牌色时请一并同步此处亮/暗两套值，
+      否则首屏与进入应用后的主题会跳色。
+    -->
     <style>
       #boot-splash, #boot-failed, #boot-noscript {
         position: fixed;

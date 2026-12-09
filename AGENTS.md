@@ -10,7 +10,7 @@ PaperSage 是面向科研新手的论文写作辅助系统。当前主线为 Rea
 
 | 任务 | 位置 |
 |---|---|
-| 前端路由与页面 | `frontend/src/routes/`、`frontend/src/views/` |
+| 前端路由与页面 | `frontend/src/app/router.tsx`、`frontend/src/views/` |
 | 前端 API 与状态 | `frontend/src/services/`、`frontend/src/store/` |
 | Go 服务入口 | `server/cmd/papersage/` |
 | 依赖装配 | `server/internal/bootstrap/` |
