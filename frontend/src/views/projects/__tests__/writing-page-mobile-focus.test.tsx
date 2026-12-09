@@ -74,11 +74,33 @@ vi.mock('@monaco-editor/react', () => ({
   default: () => <div data-testid="monaco-editor" />,
   useMonaco: () => null,
 }))
-vi.mock('react-pdf', () => ({
-  Document: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  Page: () => null,
-  pdfjs: { GlobalWorkerOptions: {}, version: '4.0.0' },
-}))
+// 记录每次 <Document> 挂载时拿到的 PDF 字节数；用来验证重新挂载后传入的源仍然可读。
+const pdfRenders = vi.hoisted(() => ({ sizes: [] as number[] }))
+vi.mock('react-pdf', async () => {
+  const { useEffect } = await import('react')
+  return {
+    Document: ({ file, children }: { file?: unknown; children?: ReactNode }) => {
+      // 每次挂载解析一次，和 pdfjs 的 getDocument 一致：data 的底层 ArrayBuffer 会被
+      // transfer 给 worker（原 buffer 被 detach），之后同一个 buffer 只能解析出空数据；
+      // Blob 每次解析都会重新读出新的 ArrayBuffer。
+      useEffect(() => {
+        const data = (file as { data?: Uint8Array } | null)?.data
+        if (data) {
+          pdfRenders.sizes.push(data.byteLength)
+          if (data.byteLength > 0) structuredClone(data, { transfer: [data.buffer] })
+        } else if (file instanceof Blob) {
+          pdfRenders.sizes.push(file.size)
+        } else {
+          pdfRenders.sizes.push(-1)
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- 模拟一次挂载只解析一次
+      }, [])
+      return <div data-testid="pdf-document">{children}</div>
+    },
+    Page: () => null,
+    pdfjs: { GlobalWorkerOptions: {}, version: '4.0.0' },
+  }
+})
 vi.mock('@/lib/pdf/pdf-js', () => ({ pdfDocumentOptions: {} }))
 vi.mock('@/lib/monaco-latex-lsp', () => ({ registerLatexLsp: vi.fn() }))
 vi.mock('@/app/theme-context', () => ({
@@ -229,6 +251,51 @@ describe('WritingPage mobile panes', () => {
 
     await user.keyboard('{ArrowLeft}')
     expect(screen.getByTestId('writing-pane-editor')).toHaveAttribute('aria-selected', 'true')
+  })
+})
+
+describe('WritingPage mobile PDF preview', () => {
+  // %PDF-1.7；只用长度断言，避免读到被模拟 detach 后的 buffer。
+  const PDF_SIZE = 8
+  let pdfBytes: Uint8Array
+
+  beforeEach(() => {
+    window.innerWidth = 320
+    pdfBytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55])
+    pdfRenders.sizes.length = 0
+    useCompileStore.getState().reset()
+    useCompileStore.getState().begin('project-1', 'project-1')
+    useCompileStore.getState().patch('project-1', {
+      phase: 'success',
+      pdf: pdfBytes,
+      buildId: 'build-1',
+    })
+  })
+
+  afterEach(() => {
+    useCompileStore.getState().reset()
+    pdfRenders.sizes.length = 0
+  })
+
+  it('reopens the same PDF after the preview pane is unmounted and rebuilt', async () => {
+    const { unmount } = renderWritingPage()
+    try {
+      fireEvent.click(screen.getByTestId('writing-pane-preview'))
+      expect(await screen.findByTestId('pdf-document')).toBeInTheDocument()
+      expect(pdfRenders.sizes).toEqual([PDF_SIZE])
+
+      fireEvent.click(screen.getByTestId('writing-pane-editor'))
+      expect(screen.queryByTestId('pdf-document')).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByTestId('writing-pane-preview'))
+      expect(await screen.findByTestId('pdf-document')).toBeInTheDocument()
+      // 重建后的预览必须拿到一份完整可读的 PDF；修复前这里会退化成 0（buffer 已被 pdfjs detach）。
+      expect(pdfRenders.sizes).toEqual([PDF_SIZE, PDF_SIZE])
+      // 内存里的原始字节也不能被 pdfjs 消费掉，否则换标签/重进页面都救不回来。
+      expect(useCompileStore.getState().projects['project-1']?.pdf?.byteLength).toBe(PDF_SIZE)
+    } finally {
+      unmount()
+    }
   })
 })
 

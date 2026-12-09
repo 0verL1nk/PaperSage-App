@@ -14,18 +14,18 @@ export function PdfPreviewError({ onRetryCompile, onReload }: {
   return (
     <StateBlock
       title="预览没能打开"
-      description="这次生成的 PDF 没能显示在这里。多半是这次编译的结果不完整，重新编译一次通常就能看到；也可以先重试加载。"
+      description="这份 PDF 没能显示在这里，通常是预览重新载入时出了问题。先点「重试加载」；还打不开再重新编译一次。"
       icon={FileWarning}
       className="mx-auto min-h-[480px] w-full max-w-[420px] justify-center"
       action={
         <div className="flex flex-wrap justify-center gap-2">
-          <Button className="min-h-[44px] gap-1.5 px-4" onClick={onRetryCompile}>
-            <RefreshCw size={13} />
-            重新编译
-          </Button>
-          <Button variant="outline" className="min-h-[44px] gap-1.5 px-4" onClick={onReload}>
+          <Button className="min-h-[44px] gap-1.5 px-4" onClick={onReload}>
             <RotateCw size={13} />
             重试加载
+          </Button>
+          <Button variant="outline" className="min-h-[44px] gap-1.5 px-4" onClick={onRetryCompile}>
+            <RefreshCw size={13} />
+            重新编译
           </Button>
         </div>
       }
