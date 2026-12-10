@@ -110,7 +110,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-function toPdfFile(source: PdfRangeSource | { data: Uint8Array }) {
+function toPdfFile(source: PdfRangeSource | Blob) {
   return source as Parameters<typeof Document>[0]['file']
 }
 import { WritingFileTree, type FileTreeHandle } from './writing-file-tree'
@@ -763,7 +763,10 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const consumeBrowserCompileRequest = useChatStore((s) => s.consumeBrowserCompileRequest)
 
   // Derived state
-  const [pdfFileSource, setPdfFileSource] = useState<PdfRangeSource | { data: Uint8Array } | null>(null)
+  // 内存 PDF 用 Blob 保存：pdfjs 解析时会把 data 的 ArrayBuffer transfer 给 worker（原 buffer 被
+  // detach），移动端切「编辑/预览」会卸载重建预览区，直接复用已 detach 的 buffer 必然解析失败；
+  // Blob 每次解析都会重新读出新的 ArrayBuffer。
+  const [pdfFileSource, setPdfFileSource] = useState<PdfRangeSource | Blob | null>(null)
   // PDF 打不开时的「重试加载」：换 key 让 react-pdf 重新读一次源，而不是停在错误页。
   const [pdfReloadKey, setPdfReloadKey] = useState(0)
   const [pdfBuildId, setPdfBuildId] = useState<string | null>(null)
@@ -789,7 +792,8 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   useEffect(() => {
     if (!storePdf) return
     setPreviewError(null)
-    setPdfFileSource({ data: storePdf })
+    // slice() 复制一份：Blob 需要 ArrayBuffer 视图，同时避免 pdfjs 消费掉 store 里的原始字节。
+    setPdfFileSource(new Blob([storePdf.slice()], { type: 'application/pdf' }))
     setPdfBuildId(storeBuildId)
     // 高亮属于某一份构建，换 PDF 时不能保留。
     setSynctexHighlight(null)
@@ -1301,13 +1305,13 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const handleDownloadPdf = useCallback(async () => {
     if (isDownloadingPdf) return
     // Guests have no persisted build; download the PDF held in memory instead.
-    const inlinePdf = pdfFileSource && 'data' in pdfFileSource ? pdfFileSource.data : null
+    const inlinePdf = pdfFileSource instanceof Blob ? pdfFileSource : null
     if (!pdfBuildId && !inlinePdf) return
     setIsDownloadingPdf(true)
     try {
       let pdfBlob: Blob
       if (inlinePdf) {
-        pdfBlob = new Blob([inlinePdf.slice().buffer as ArrayBuffer], { type: 'application/pdf' })
+        pdfBlob = inlinePdf
       } else {
         const blob = await downloadBlob(LATEX.outputZip(projectId, pdfBuildId!))
         const zip = await JSZip.loadAsync(blob)
@@ -2288,7 +2292,7 @@ onMount={(editor) => {
                   <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="放大预览" onClick={zoomIn}><ZoomIn size={14} /></Button>
                   <div className="w-px h-3 bg-border mx-1" />
                   <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="适应宽度" onClick={resetZoom}><Maximize size={14} /></Button>
-                  {(pdfBuildId || (isGuest && pdfFileSource && 'data' in pdfFileSource)) && (
+                  {(pdfBuildId || (isGuest && pdfFileSource instanceof Blob)) && (
                     <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="下载 PDF" title="下载 PDF" onClick={handleDownloadPdf} disabled={isDownloadingPdf}>
                       {isDownloadingPdf ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
                     </Button>
