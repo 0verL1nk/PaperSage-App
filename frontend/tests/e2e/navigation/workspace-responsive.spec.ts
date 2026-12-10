@@ -74,8 +74,8 @@ test('project workspace stages, writing editor, and reference library fit phone/
     { name: 'desktop', width: 1440, height: 900 },
   ]
   const pages = [
-    { path: 'prepare', heading: '和 AI 助手一起理清思路', stage: '写作准备' },
-    { path: 'review', heading: '提交前，把容易漏的地方过一遍', stage: '检查完善' },
+    { path: 'prepare', heading: '梳理研究思路', stage: '写作准备' },
+    { path: 'review', heading: '提交前检查', stage: '检查完善' },
     { path: 'uploading', heading: '资料库', stage: '资料库' },
     { path: 'writing', heading: '文件', stage: '论文撰写' },
   ]

@@ -81,7 +81,7 @@ describe('ResearchArtifactsPanel', () => {
 
   it('shows an honest empty state', () => {
     render(<ResearchArtifactsPanel projectId="p1" />)
-    expect(screen.getByText(/还没有整理记录/)).toBeInTheDocument()
+    expect(screen.getByText(/暂无整理记录/)).toBeInTheDocument()
   })
 
   it('renders the current revision and adopts it', async () => {

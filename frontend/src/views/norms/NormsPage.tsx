@@ -92,7 +92,7 @@ function GuestNormsGate() {
           <BookMarked className="size-8 text-primary" />
           <h2 className="text-lg font-semibold">登录后使用学术规范库</h2>
           <p className="max-w-sm text-sm leading-6 text-muted-foreground">
-            规范库保存在云端账号里。登录后可以查看内置规范、创建自己的规范包，并在写作准备与检查完善中采用。
+            登录后可管理规范包，并在写作与检查中采用
           </p>
           <Button asChild className="min-h-[44px]">
             <Link to="/auth">去登录</Link>
@@ -109,7 +109,7 @@ function NormsPageHeader({ action }: { action?: ReactNode }) {
       <div>
         <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">学术规范</p>
         <h1 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">规范库</h1>
-        <p className="mt-1 text-sm text-muted-foreground">内置规范开箱可用；自建包里的条目可以自己增删改。</p>
+        <p className="mt-1 text-sm text-muted-foreground">管理内置与自建学术规范</p>
       </div>
       {action}
     </header>
@@ -301,7 +301,7 @@ function NormsLibrary() {
               </div>
             </div>
             <CardDescription>
-              {editablePack ? '自建规范包，条目可自行增删改。' : '内置规范包只读；点条目可查看出处与版本历史。'}
+              {editablePack ? '自建包可编辑条目' : '内置规范只读，点击查看详情'}
             </CardDescription>
             <div className="flex min-w-0 flex-col gap-2">
               <Input
@@ -337,10 +337,10 @@ function NormsLibrary() {
             ) : (entries.data?.items.length ?? 0) === 0 ? (
               <p className="py-8 text-center text-sm leading-6 text-muted-foreground">
                 {keyword.trim() || scenario
-                  ? '没有匹配的规范条目。换个关键词或筛选条件试试。'
+                  ? '无匹配条目，请调整筛选条件'
                   : selectedPack
-                    ? '这个包还没有条目。点「新增条目」开始添加。'
-                    : '这个库里还没有条目。'}
+                    ? '暂无条目，点击「新增条目」添加'
+                    : '暂无规范条目'}
               </p>
             ) : (
               <ul className="space-y-2">
@@ -589,7 +589,7 @@ function EntryEditor({
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editing ? '编辑规范条目' : '新增规范条目'}</DialogTitle>
-          <DialogDescription>修改后生成新版本；已采用旧版本的论文不受影响。</DialogDescription>
+          <DialogDescription>保存将生成新版本，不影响已采用项目</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <Field id="norm-entry-title" error={errors.title} label="标题" required value={draft.title} onChange={(value) => set('title', value)} />
@@ -661,7 +661,7 @@ function PackEditor({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>新建规范包</DialogTitle>
-          <DialogDescription>自建包只对你自己可见，可以放学校或实验室的补充要求。</DialogDescription>
+          <DialogDescription>仅自己可见，可存放补充规范</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <Field label="名称" required value={draft.name} onChange={(value) => onChange({ ...draft, name: value })} />

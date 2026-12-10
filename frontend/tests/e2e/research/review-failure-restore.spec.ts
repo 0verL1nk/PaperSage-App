@@ -41,6 +41,6 @@ test('刷新检查页后不丢失败态与配置模型入口', async ({ page }) 
   await expect(page.getByText('模型暂时不可用')).toBeVisible()
   await expect(page.getByRole('link', { name: '配置自己的模型' })).toHaveAttribute('href', /tab=agent/)
   // 不能把「失败过」说成「还没跑过」。
-  await expect(page.getByText(/上次检查没有生成结果/)).toBeVisible()
+  await expect(page.getByText(/上次检查未完成/)).toBeVisible()
   await expect(page.getByText(/还没跑过检查/)).toHaveCount(0)
 })

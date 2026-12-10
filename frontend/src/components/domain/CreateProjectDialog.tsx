@@ -19,7 +19,6 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { ProjectScenario } from '@/types/projects'
-import { useSessionStore } from '@/store'
 
 interface CreateProjectDialogProps {
   /** Whether the dialog is open */
@@ -33,7 +32,6 @@ interface CreateProjectDialogProps {
 const NO_GROUP = '__no_group__'
 
 export function CreateProjectDialog({ open, onOpenChange, groups }: CreateProjectDialogProps) {
-  const isGuest = useSessionStore((session) => session.isGuest)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [groupId, setGroupId] = useState<string | null>(null)
@@ -90,7 +88,7 @@ export function CreateProjectDialog({ open, onOpenChange, groups }: CreateProjec
       <DialogContent className="max-h-[90dvh] w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-border/40 bg-background p-5 shadow-strong sm:max-w-[440px] sm:p-6">
         <DialogHeader>
           <DialogTitle className="text-xl font-semibold tracking-tight text-foreground">新建项目</DialogTitle>
-          <DialogDescription className="text-sm leading-5 text-muted-foreground">填写项目名称和论文场景，之后可以在工作台继续编辑。</DialogDescription>
+          <DialogDescription className="sr-only">新建论文项目</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-5">
@@ -140,7 +138,7 @@ export function CreateProjectDialog({ open, onOpenChange, groups }: CreateProjec
               </SelectContent>
             </Select>
             <p className="text-[11px] leading-5 text-muted-foreground">
-              {profile?.summary ?? (scenariosQuery.isLoading ? '正在读取章节结构…' : '会按所选场景创建章节结构，之后可以自由调整。')}
+              {profile?.summary ?? (scenariosQuery.isLoading ? '正在读取章节结构…' : '按所选场景生成初始章节')}
             </p>
             {profile ? (
               <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-1">
@@ -163,21 +161,14 @@ export function CreateProjectDialog({ open, onOpenChange, groups }: CreateProjec
                         </li>
                       ))}
                     </ol>
-                    <p className="mt-1 text-[11px] leading-5 text-muted-foreground">创建后可以改名、增删章节，不会限制你的写法。</p>
                   </div>
                 ) : null}
               </div>
             ) : null}
             {scenariosQuery.isError ? (
-              <p className="text-[11px] leading-5 text-muted-foreground">章节结构暂时无法预览；创建后仍会按所选场景生成。</p>
+              <p className="text-[11px] leading-5 text-muted-foreground">暂无法预览，创建后自动生成</p>
             ) : null}
           </div>
-
-          {isGuest && (
-            <p className="rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
-              游客模式暂不提供项目分组管理。登录账号后可创建和整理分组；本地项目可以照常创建与编辑。
-            </p>
-          )}
 
           {groups.length > 0 && (
             <div className="space-y-2">

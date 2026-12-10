@@ -377,10 +377,10 @@ export function AuthPage() {
   const register = mode === 'register'
   const title = register ? '创建账号' : '登录'
   const subtitle = register
-    ? '使用邮箱验证码注册，并设置登录密码'
+    ? '邮箱验证并设置密码'
     : getApiTarget() === 'online'
-      ? '登录后同步你的文献、稿件与写作进度'
-      : '登录本机工作区，稿件保存在本机'
+      ? '同步文献、稿件与写作进度'
+      : '稿件仅保存在本机'
 
   const sendDisabled = cooldown > 0 || sendCodeMutation.isPending
   const sendLabel = cooldown > 0 ? `重新发送 ${cooldown}s` : '获取验证码'
@@ -647,7 +647,7 @@ export function AuthPage() {
                           </Button>
                         </div>
                         <p id="login-code-hint" className="text-caption text-muted-foreground">
-                          未注册的邮箱验证通过后会直接创建账号，无需先设密码。
+                          未注册邮箱验证后自动建号
                         </p>
                       </Field>
 
@@ -720,12 +720,11 @@ export function AuthPage() {
             </CardContent>
           </Card>
 
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-            <p className="text-caption leading-5 text-muted-foreground">
-              登录状态保存在本机浏览器，可随时退出
-            </p>
-            {!isDesktop() && <ApiTargetToggle prominent />}
-          </div>
+          {!isDesktop() && (
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+              <ApiTargetToggle prominent />
+            </div>
+          )}
         </div>
       </div>
 

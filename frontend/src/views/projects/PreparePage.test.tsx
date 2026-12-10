@@ -69,10 +69,10 @@ describe('PreparePage', () => {
   it('shows conversational preparation and derived next steps without field-by-field inputs', () => {
     render(<Wrapper><PreparePage /></Wrapper>)
     expect(screen.getByTestId('research-agent')).toHaveAttribute('data-mode', 'preparation')
-    expect(screen.getByText('和 AI 助手一起理清思路')).toBeInTheDocument()
+    expect(screen.getByText('梳理研究思路')).toBeInTheDocument()
     expect(screen.queryByText(/研究顾问/)).not.toBeInTheDocument()
     expect(screen.getByText('找到一个值得研究的问题')).toBeInTheDocument()
-    expect(screen.getByText('还没有研究蓝图。先从你感兴趣的方向聊起，不需要逐项填写表格。')).toBeInTheDocument()
+    expect(screen.getByText('暂无研究蓝图，可从右侧对话开始')).toBeInTheDocument()
     expect(screen.queryByLabelText('研究主题')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '进入资料库' })).toHaveAttribute('href', '/project/$projectId/uploading')
   })
@@ -106,7 +106,7 @@ describe('PreparePage', () => {
     expect(screen.getByText('AI 助手需要登录后使用')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '去登录' })).toHaveAttribute('href', '/auth')
     // 只在空格处断行，且「AI 模型」整体不可拆，避免断成「AI 模 / 型」。
-    const guestCopy = screen.getByText(/登录账号并配置/)
+    const guestCopy = screen.getByText(/项目仅保存在本机/)
     expect(guestCopy).toHaveClass('break-keep')
     expect(screen.getByText('AI 模型')).toHaveClass('whitespace-nowrap')
     expect(screen.queryByTestId('research-agent')).not.toBeInTheDocument()

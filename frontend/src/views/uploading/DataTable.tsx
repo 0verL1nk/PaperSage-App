@@ -115,7 +115,7 @@ export function DataTable({ data, actions, totalCount, onClearFilters, onRowSele
                   {totalCount === 0 ? (
                     // 表格比手机视口宽：sticky 让空态文案钉在可见区域左缘，不被裁掉。
                     <span className="sticky left-0 block w-[min(calc(100vw-2rem),100%)] whitespace-normal leading-6">
-                      还没有资料，点击右上角「上传」添加 {ACCEPTED_FORMATS_LABEL} 文件。
+                      暂无资料，支持 {ACCEPTED_FORMATS_LABEL}
                     </span>
                   ) : (
                     <div className="flex flex-col items-center gap-1.5">

@@ -302,7 +302,7 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
           </div>
         ) : null}
         {!isLoading && !error && filtered.length === 0 ? (
-          <p className="text-xs text-muted-foreground">还没有整理记录。可以让 AI 助手帮你整理，或手动新建章节计划。</p>
+          <p className="text-xs text-muted-foreground">暂无整理记录，可由对话生成或手动新建</p>
         ) : null}
         {filtered.map((artifact) => {
           const isOpen = expanded === artifact.id
@@ -420,7 +420,7 @@ export function ResearchArtifactsPanel({ projectId }: { projectId: string }) {
         onOpenChange={setConfirmCreate}
         tone="neutral"
         title="新建章节计划"
-        description="会立即保存一份空的章节计划（第 1 版）并打开编辑器。之后可以继续修改；用不上时可以删除这条记录。"
+        description="将新建第 1 版空白章节计划并打开编辑。"
         confirmText="新建并编辑"
         onConfirm={onCreatePlan}
         isPending={create.isPending}
