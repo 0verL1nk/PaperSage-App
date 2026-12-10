@@ -1,9 +1,9 @@
-/// <reference types="vitest/config" />
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath, URL } from 'node:url'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, loadEnv } from 'vite'
+import { configDefaults } from 'vitest/config'
 import { resolveBuildVersion } from './src/lib/build-version'
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
@@ -94,6 +94,9 @@ const config = defineConfig({
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
     css: true,
+    // tests/e2e 是 Playwright 用例（playwright.config.ts 的 testDir），
+    // 裸跑 `vitest run` 时不能被当成 Vitest 套件加载。
+    exclude: [...configDefaults.exclude, 'tests/e2e/**'],
     // Keep JSDOM/React suites from saturating CI hosts with many logical CPUs;
     // high worker counts caused otherwise trivial component tests to exceed 5s.
     maxWorkers: 4,

@@ -36,7 +36,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/components/ui/**/*.{ts,tsx}', 'src/app/router.tsx', 'src/routes/**/*.{ts,tsx}'],
+    files: ['src/components/ui/**/*.{ts,tsx}', 'src/app/router.tsx'],
     rules: {
       'react-refresh/only-export-components': 'off',
     },
@@ -70,7 +70,10 @@ export default defineConfig([
   },
   {
     // 设计系统门禁：状态色只用语义 token，表单控件只用 components/ui 原语。
-    // 不允许行内豁免；唯一例外在下面单点声明（文件类型色板、ui 原语与测试）。
+    // 不允许行内豁免；例外只在本 config 单点声明（文件类型色板、ui 原语与测试）。
+    // frontend/index.html 的首屏内联样式是唯一不在 ESLint 覆盖内的裸色值：它必须早于
+    // CSS bundle 生效、不能引用 CSS 变量，也不是 Tailwind 类名（本规则只匹配类名写法）。
+    // 豁免理由与 token 同步责任写在 index.html 的 <style> 注释里。
     files: ['src/views/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}'],
     ignores: [
       'src/components/ui/**',
