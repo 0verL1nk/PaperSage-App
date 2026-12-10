@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
     getContent: vi.fn(() => ''),
   },
   saveWritingState: { mutate: vi.fn() },
-  filesResult: { data: [] as unknown[], error: null, refetch: vi.fn() },
+  filesResult: { data: [] as unknown[], error: null, isPending: false, refetch: vi.fn() },
   createLatexFile: vi.fn(async () => ({})),
   uploadLatexFile: vi.fn(async () => ({})),
   saveLatexFile: vi.fn(async () => {}),
@@ -145,8 +145,8 @@ vi.mock('../ai-panel', () => ({ AiPanel: () => <div data-testid="ai-panel" /> })
 // AI 面板顶部的研究摘要自带 QueryClient 依赖，与分栏切换无关。
 vi.mock('@/components/domain/AdoptedResearchSummary', () => ({ AdoptedResearchSummary: () => null }))
 vi.mock('../writing-file-tree', () => ({
-  WritingFileTree: () => (
-    <div data-testid="file-tree">
+  WritingFileTree: ({ isLoading }: { isLoading?: boolean }) => (
+    <div data-testid="file-tree" data-loading={String(!!isLoading)}>
       <button type="button">文件项</button>
       <input aria-label="重命名" />
     </div>
@@ -512,6 +512,28 @@ describe('WritingPage LaTeX project import', () => {
     fireEvent.click(screen.getByTestId('compile-button'))
 
     await waitFor(() => expect(createBrowserCompileJob).toHaveBeenCalledWith('project-1', 'thesis.tex', 'xelatex'))
+  })
+})
+
+describe('WritingPage 文件列表首屏加载', () => {
+  beforeEach(() => {
+    window.innerWidth = 1024
+  })
+
+  afterEach(() => {
+    mocks.filesResult.isPending = false
+  })
+
+  it('把首屏请求的 pending 状态传给文件树，加载完成后才恢复正常状态', () => {
+    mocks.filesResult.isPending = true
+    const pending = renderWritingPage()
+    expect(screen.getByTestId('file-tree')).toHaveAttribute('data-loading', 'true')
+    pending.unmount()
+
+    mocks.filesResult.isPending = false
+    const loaded = renderWritingPage()
+    expect(screen.getByTestId('file-tree')).toHaveAttribute('data-loading', 'false')
+    loaded.unmount()
   })
 })
 
