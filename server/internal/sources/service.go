@@ -101,14 +101,17 @@ func (s *Service) ExtractVersion(ctx context.Context, projectID, versionID store
 		}).Create(&ext).Error; err != nil {
 			return err
 		}
+		// 冲突更新时数据库保留原行 ID；必须用新变量按唯一键重读，
+		// 复用 ext 会让 GORM 把新生成的 ID 拼进 WHERE，重抽取永远查不到行。
+		var saved store.SourceExtraction
 		if err := tx.Where("source_version_id = ? AND extractor_version = ?", ver.ID, ExtractorVersion).
-			First(&ext).Error; err != nil {
+			First(&saved).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("extraction_id = ?", ext.ID).Delete(&store.SourceSegment{}).Error; err != nil {
+		if err := tx.Where("extraction_id = ?", saved.ID).Delete(&store.SourceSegment{}).Error; err != nil {
 			return err
 		}
-		segments := buildSegments(ext.ID, textBytes, spans)
+		segments := buildSegments(saved.ID, textBytes, spans)
 		if len(segments) > 0 {
 			if err := tx.CreateInBatches(&segments, 200).Error; err != nil {
 				return err

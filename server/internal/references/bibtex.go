@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"unicode/utf8"
 )
 
 // BibEntry 是 .bib 中一条条目的解析结果。行号/字节区间用于删除确认与写回定位。
@@ -395,12 +394,4 @@ func EntryToJSON(entries []BibEntry) string {
 	}
 	raw, _ := json.MarshalIndent(out, "", "  ")
 	return string(raw)
-}
-
-// utf8SafeEnd 把分片末端对齐到 UTF-8 字符边界（写回与分段共用）。
-func utf8SafeEnd(text []byte, end int) int {
-	for end < len(text) && !utf8.RuneStart(text[end]) {
-		end++
-	}
-	return end
 }

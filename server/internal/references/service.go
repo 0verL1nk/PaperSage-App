@@ -658,7 +658,7 @@ func (s *Service) Patch(ctx context.Context, uid, projectID, refID store.UUID, r
 		return nil, err
 	}
 	if req.ExpectedRevision == nil {
-		return nil, httpapi.BadRequest("缺少 expectedRevision：请先读取文献当前修订号")
+		return nil, httpapi.BadRequest("缺少当前版本号：请先读取文献最新状态，再提交修改")
 	}
 	ref, err := s.loadReference(ctx, projectID, refID)
 	if err != nil {
@@ -921,7 +921,7 @@ func (s *Service) BindSource(ctx context.Context, uid, projectID, refID, sourceI
 	ref.LinkedSourceID = &sourceID
 	ref.Revision = oldRevision + 1
 
-	s.ensureExtraction(ctx, projectID, sourceID)
+	s.ensureExtraction(ctx, projectID, sourceID, false)
 	return s.evidenceDTO(ctx, projectID, ref)
 }
 
@@ -961,7 +961,7 @@ func (s *Service) Reindex(ctx context.Context, uid, projectID, refID store.UUID)
 	if ref.LinkedSourceID == nil {
 		return nil, newDataError(http.StatusConflict, "该文献还没有绑定 PDF 来源，无法重建页码索引", nil)
 	}
-	s.ensureExtraction(ctx, projectID, *ref.LinkedSourceID)
+	s.ensureExtraction(ctx, projectID, *ref.LinkedSourceID, true)
 	return s.evidenceDTO(ctx, projectID, ref)
 }
 
@@ -973,8 +973,9 @@ func (s *Service) evidenceDTO(ctx context.Context, projectID store.UUID, ref *st
 	return toReferenceDTO(ref, evidenceOf(ref, batch)), nil
 }
 
-// ensureExtraction 只在当前版本缺少 text-v2 抽取时运行，重复调用结果一致。
-func (s *Service) ensureExtraction(ctx context.Context, projectID, sourceID store.UUID) {
+// ensureExtraction 抽取当前版本。force=false 时已有 text-v2 结果直接复用；
+// Reindex 传 force=true——失败态必须能靠重抽取恢复，不能被旧失败行挡住。
+func (s *Service) ensureExtraction(ctx context.Context, projectID, sourceID store.UUID, force bool) {
 	if s.Sources == nil {
 		return
 	}
@@ -991,12 +992,14 @@ func (s *Service) ensureExtraction(ctx context.Context, projectID, sourceID stor
 		Where("source_id = ? AND revision = ?", sourceID, src.CurrentRevision).First(&version).Error; err != nil {
 		return
 	}
-	var count int64
-	_ = s.DB.WithContext(ctx).Model(&store.SourceExtraction{}).
-		Where("source_version_id = ? AND extractor_version = ?", version.ID, sources.ExtractorVersion).
-		Count(&count).Error
-	if count > 0 {
-		return
+	if !force {
+		var count int64
+		_ = s.DB.WithContext(ctx).Model(&store.SourceExtraction{}).
+			Where("source_version_id = ? AND extractor_version = ?", version.ID, sources.ExtractorVersion).
+			Count(&count).Error
+		if count > 0 {
+			return
+		}
 	}
 	// 抽取失败由证据状态机记录（failed + evidenceErrorCode），绑定本身不回滚。
 	_ = s.Sources.ExtractVersion(ctx, projectID, version.ID)

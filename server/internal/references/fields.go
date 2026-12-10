@@ -151,15 +151,6 @@ func truncate(s string, limit int) string {
 	return string(runes[:limit])
 }
 
-// entryFromReference 还原用于渲染与同步判定的 .bib 条目。
-func entryFromReference(ref *store.ProjectReference) BibEntry {
-	return BibEntry{
-		Key:    ref.CiteKey,
-		Type:   ref.EntryType,
-		Fields: referenceFields(ref),
-	}
-}
-
 // renderReference 输出该行的 .bib 文本（详情页与写盘共用同一渲染）。
 func renderReference(ref *store.ProjectReference) string {
 	return RenderEntry(ref.EntryType, ref.CiteKey, referenceFields(ref))

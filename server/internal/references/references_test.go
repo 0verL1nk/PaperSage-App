@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +25,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/latex"
 	"github.com/0verL1nk/GraduateProject/server/internal/sources"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
+	"github.com/0verL1nk/GraduateProject/server/internal/testpdf"
 	"github.com/0verL1nk/GraduateProject/server/internal/testutil"
 )
 
@@ -446,6 +449,164 @@ func TestPermissionsUnified404(t *testing.T) {
 			assert.Equal(t, 404, apiErr.Code, "%s 只能 404，不能 403", c.name)
 		})
 	}
+}
+
+// addSource 建一个带当前版本的文档来源并把内容写入存储，返回来源 ID 与对象键。
+func (fx *refFixture) addSource(t *testing.T, name, contentType string, data []byte) (store.UUID, string) {
+	t.Helper()
+	src := store.ProjectSource{ProjectID: fx.proj, Kind: "document", CurrentRevision: 1}
+	require.NoError(t, fx.db.Create(&src).Error)
+	key := "projects/" + fx.proj.String() + "/documents/" + store.MustNewUUID().String()
+	require.NoError(t, fx.db.Create(&store.Document{
+		Name: name, Type: contentType, Status: "uploaded", S3Key: key,
+		ProjectID: fx.proj, OwnerID: fx.owner, SourceID: &src.ID,
+		BaseModel: store.BaseModel{ID: store.MustNewUUID()},
+	}).Error)
+	require.NoError(t, fx.db.Create(&store.SourceVersion{
+		SourceID: src.ID, Revision: 1, S3Key: key,
+		ContentSHA256: strings.Repeat("a", 64), SizeBytes: int64(len(data)),
+	}).Error)
+	require.NoError(t, fx.svc.Sources.Storage.Put(context.Background(), key, data))
+	return src.ID, key
+}
+
+func TestReindexIdempotentAndFailureState(t *testing.T) {
+	fx := newRefFixture(t)
+	ctx := context.Background()
+
+	created, err := fx.svc.Create(ctx, fx.owner, fx.proj, createRequest{CiteKey: "evidence2024", Title: "Evidence Paper"})
+	require.NoError(t, err)
+	refID := store.UUID{UUID: uuid.MustParse(created.ID)}
+
+	sourceID, key := fx.addSource(t, "paper.pdf", "application/pdf", []byte("not a pdf"))
+	bound, err := fx.svc.BindSource(ctx, fx.owner, fx.proj, refID, sourceID)
+	require.NoError(t, err)
+	assert.Equal(t, "failed", bound.EvidenceStatus)
+	assert.Equal(t, "extract_failed", bound.EvidenceErrorCode)
+
+	// 重复 Reindex：失败态保持，抽取行只有一条（upsert，不逐次追加）。
+	for i := 0; i < 2; i++ {
+		again, err := fx.svc.Reindex(ctx, fx.owner, fx.proj, refID)
+		require.NoError(t, err)
+		assert.Equal(t, "failed", again.EvidenceStatus)
+		assert.Equal(t, "extract_failed", again.EvidenceErrorCode)
+	}
+	var rows int64
+	require.NoError(t, fx.db.Model(&store.SourceExtraction{}).
+		Where("extractor_version = ?", sources.ExtractorVersion).Count(&rows).Error)
+	assert.Equal(t, int64(1), rows)
+
+	// 源文件替换为可解析 PDF 后，Reindex 必须能从失败态恢复。
+	require.NoError(t, fx.svc.Sources.Storage.Put(ctx, key, testpdf.MakePDF(
+		"BT /F1 12 Tf (page one) Tj ET",
+		"BT /F1 12 Tf (page two) Tj ET",
+	)))
+	recovered, err := fx.svc.Reindex(ctx, fx.owner, fx.proj, refID)
+	require.NoError(t, err)
+	assert.Equal(t, "ready", recovered.EvidenceStatus)
+	assert.Empty(t, recovered.EvidenceErrorCode)
+
+	var ext store.SourceExtraction
+	require.NoError(t, fx.db.Where("extractor_version = ?", sources.ExtractorVersion).First(&ext).Error)
+	var segments int64
+	require.NoError(t, fx.db.Model(&store.SourceSegment{}).
+		Where("extraction_id = ?", ext.ID).Count(&segments).Error)
+	assert.Equal(t, int64(2), segments, "两页 PDF 应有两段物理页定位")
+
+	// 成功后再 Reindex 仍幂等：状态与段落数不变。
+	final, err := fx.svc.Reindex(ctx, fx.owner, fx.proj, refID)
+	require.NoError(t, err)
+	assert.Equal(t, "ready", final.EvidenceStatus)
+	var segmentsAgain int64
+	require.NoError(t, fx.db.Model(&store.SourceSegment{}).
+		Where("extraction_id = ?", ext.ID).Count(&segmentsAgain).Error)
+	assert.Equal(t, segments, segmentsAgain)
+}
+
+func TestSyncConcurrentExpectedRevisionOneWins(t *testing.T) {
+	fx := newRefFixture(t)
+	fx.writeBib(t, fixtureBib)
+	ctx := context.Background()
+
+	preview, err := fx.svc.Sync(ctx, fx.owner, fx.proj, syncRequest{
+		BibPath: "refs.bib", Strategy: store.ReferenceSyncMerge, DryRun: true,
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, preview.PlanToken)
+	_, _, revision, err := fx.files.GetFileRaw(ctx, fx.proj.UUID, "refs.bib", fx.owner.UUID)
+	require.NoError(t, err)
+
+	start := make(chan struct{})
+	results := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			_, err := fx.svc.Sync(ctx, fx.owner, fx.proj, syncRequest{
+				BibPath: "refs.bib", Strategy: store.ReferenceSyncMerge,
+				PlanToken: preview.PlanToken, ExpectedRevision: &revision,
+			})
+			results[i] = err
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	var okCount, conflictCount int
+	for _, err := range results {
+		if err == nil {
+			okCount++
+			continue
+		}
+		var de *dataError
+		require.ErrorAs(t, err, &de)
+		assert.Equal(t, 409, de.Status, "并发落败方必须是 409")
+		code := de.Data.(map[string]any)["code"]
+		assert.Contains(t, []string{"plan_stale", "expected_revision_conflict"}, code)
+		conflictCount++
+	}
+	assert.Equal(t, 1, okCount, "并发提交只能有一个成功")
+	assert.Equal(t, 1, conflictCount)
+	assert.Equal(t, int64(1), fx.countRefs(t), "失败方不得写入重复行")
+}
+
+func TestSyncDryRunProjectionMatchesExecute(t *testing.T) {
+	fx := newRefFixture(t)
+	fx.writeBib(t, fixtureBib)
+	ctx := context.Background()
+	req := syncRequest{BibPath: "refs.bib", Strategy: store.ReferenceSyncMerge}
+
+	preview, err := fx.svc.Sync(ctx, fx.owner, fx.proj, syncRequest{BibPath: req.BibPath, Strategy: req.Strategy, DryRun: true})
+	require.NoError(t, err)
+	req.PlanToken = preview.PlanToken
+	done, err := fx.svc.Sync(ctx, fx.owner, fx.proj, req)
+	require.NoError(t, err)
+
+	previewJSON, err := json.Marshal(preview.Actions)
+	require.NoError(t, err)
+	doneJSON, err := json.Marshal(done.Actions)
+	require.NoError(t, err)
+	assert.Equal(t, string(previewJSON), string(doneJSON), "dry-run 与执行必须返回同一份规范化投影")
+}
+
+func TestImportDryRunProjectionMatchesExecute(t *testing.T) {
+	fx := newRefFixture(t)
+	ctx := context.Background()
+	req := importRequest{Source: "bibtex", Content: fixtureBib}
+
+	preview, err := fx.svc.Import(ctx, fx.owner, fx.proj, importRequest{Source: req.Source, Content: req.Content, DryRun: true})
+	require.NoError(t, err)
+	req.PlanToken = preview.PlanToken
+	done, err := fx.svc.Import(ctx, fx.owner, fx.proj, req)
+	require.NoError(t, err)
+
+	previewJSON, err := json.Marshal(preview.Entries)
+	require.NoError(t, err)
+	doneJSON, err := json.Marshal(done.Entries)
+	require.NoError(t, err)
+	assert.Equal(t, string(previewJSON), string(doneJSON), "dry-run 与执行必须返回同一份规范化投影")
 }
 
 func actionOf(t *testing.T, actions []syncAction, key string) string {
