@@ -12,6 +12,7 @@ import {
 import type { LatexFileItem } from '@/services/latex-api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { NodeRenderer, type NodeActions } from './file-tree-node'
 import { FileTreeSearch } from './file-tree-search'
 
@@ -108,6 +109,8 @@ type PendingCreation = { type: CreationType; parentPath: string; name: string }
 
 interface FileTreeProps {
   files: LatexFileItem[]
+  /** 首次请求尚未返回：显示骨架，不能把「还没加载完」当成「没有文件」。 */
+  isLoading?: boolean
   activeFilePath: string | null
   onSelect: (filePath: string) => void
   onDeleteFile: (filePath: string) => void
@@ -121,6 +124,7 @@ interface FileTreeProps {
 
 export const WritingFileTree = forwardRef<FileTreeHandle, FileTreeProps>(function WritingFileTree({
   files,
+  isLoading = false,
   activeFilePath,
   onSelect,
   onDeleteFile,
@@ -276,7 +280,18 @@ export const WritingFileTree = forwardRef<FileTreeHandle, FileTreeProps>(functio
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       <FileTreeSearch value={searchTerm} onChange={setSearchTerm} />
-      {hasNoResults ? (
+      {isLoading ? (
+        <div
+          data-testid="file-tree-loading"
+          role="status"
+          aria-label="正在加载文件列表"
+          className="flex-1 space-y-2.5 overflow-hidden px-3 py-4"
+        >
+          {[72, 52, 84, 44, 64].map((width, index) => (
+            <Skeleton key={index} className="h-3.5" style={{ width: `${width}%` }} />
+          ))}
+        </div>
+      ) : hasNoResults ? (
         <div className="flex-1 overflow-y-auto py-3 scrollbar-none">
           <p className="text-[11px] text-muted-foreground text-center py-8">无匹配文件</p>
         </div>

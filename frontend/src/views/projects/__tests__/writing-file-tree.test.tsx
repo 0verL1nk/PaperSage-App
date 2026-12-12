@@ -35,12 +35,18 @@ const noop = {
   onExternalDrop: undefined as ((files: FileList) => void) | undefined,
 }
 
-function renderTree(overrides: Partial<typeof noop> = {}, files: LatexFileItem[], activeFilePath: string | null = null) {
+function treeElement(
+  overrides: Partial<typeof noop> = {},
+  files: LatexFileItem[],
+  activeFilePath: string | null = null,
+  isLoading = false,
+) {
   const props = { ...noop, ...overrides }
-  return render(
+  return (
     <div style={{ height: 300 }}>
       <WritingFileTree
         files={files}
+        isLoading={isLoading}
         activeFilePath={activeFilePath}
         onSelect={props.onSelect}
         onDeleteFile={props.onDeleteFile}
@@ -51,8 +57,12 @@ function renderTree(overrides: Partial<typeof noop> = {}, files: LatexFileItem[]
         onMoveFile={props.onMoveFile}
         onExternalDrop={props.onExternalDrop}
       />
-    </div>,
+    </div>
   )
+}
+
+function renderTree(overrides: Partial<typeof noop> = {}, files: LatexFileItem[], activeFilePath: string | null = null, isLoading = false) {
+  return render(treeElement(overrides, files, activeFilePath, isLoading))
 }
 
 describe('WritingFileTree', () => {
@@ -97,6 +107,29 @@ describe('WritingFileTree', () => {
 
     expect(screen.getByText('暂无文件，点击上方 + 或文件夹按钮开始')).toBeInTheDocument()
     expect(screen.getByRole('tree')).toBeInTheDocument()
+  })
+
+  it('shows a loading placeholder instead of the empty state while the first request is pending', () => {
+    const { rerender } = renderTree({}, [], null, true)
+
+    expect(screen.getByRole('status', { name: '正在加载文件列表' })).toBeInTheDocument()
+    expect(screen.queryByText('暂无文件，点击上方 + 或文件夹按钮开始')).not.toBeInTheDocument()
+
+    rerender(treeElement({}, [makeFile('main.tex')], null, false))
+
+    expect(screen.queryByTestId('file-tree-loading')).not.toBeInTheDocument()
+    expect(screen.getByText('main.tex')).toBeInTheDocument()
+  })
+
+  it('shows the empty state only after the first request succeeds with an empty list', () => {
+    const { rerender } = renderTree({}, [], null, true)
+
+    expect(screen.queryByText('暂无文件，点击上方 + 或文件夹按钮开始')).not.toBeInTheDocument()
+
+    rerender(treeElement({}, [], null, false))
+
+    expect(screen.queryByTestId('file-tree-loading')).not.toBeInTheDocument()
+    expect(screen.getByText('暂无文件，点击上方 + 或文件夹按钮开始')).toBeInTheDocument()
   })
 
   it('keeps the empty tree interactive so the toolbar can start file creation', () => {

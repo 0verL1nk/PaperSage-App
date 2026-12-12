@@ -357,7 +357,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const { closeOverflow } = useWorkspaceChrome()
 
   // Data hooks
-  const { data: files = [], error: filesError, refetch: refetchFiles } = useLatexFiles(projectId)
+  const { data: files = [], error: filesError, isPending: filesPending, refetch: refetchFiles } = useLatexFiles(projectId)
   // 引用补全的数据源：触发 \cite / \ref 时才解析快照与当前编辑内容。
   const completionSnapshot = useProjectSnapshot(projectId)
   const snapshotFilesRef = useRef<Array<{ path: string; content: string }>>([])
@@ -1939,6 +1939,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         <WritingFileTree
           ref={fileTreeRef}
           files={files}
+          isLoading={filesPending}
           activeFilePath={activeFilePath}
           onSelect={handleSelectFile}
           onDeleteFile={handleDeleteFile}
