@@ -51,7 +51,7 @@ export function NormLibraryPanel({ projectId }: { projectId: string }) {
           </div>
         ) : summary.total === 0 ? (
           <p className="text-xs leading-5 text-muted-foreground">
-            还没有采用任何学术规范。采用后，写作建议与跨章节检查会引用这些条款并标出来源。
+            暂未采用规范，采用后用于写作与检查
           </p>
         ) : (
           <>
@@ -74,7 +74,7 @@ export function NormLibraryPanel({ projectId }: { projectId: string }) {
           <SheetHeader className="p-0">
             <SheetTitle>选择本项目的学术规范</SheetTitle>
             <SheetDescription>
-              采用后会固定当前版本；规范更新不会自动改变已采用的论文。
+              采用后锁定当前版本，不受后续更新影响
             </SheetDescription>
           </SheetHeader>
           {open && <NormPicker projectId={projectId} />}

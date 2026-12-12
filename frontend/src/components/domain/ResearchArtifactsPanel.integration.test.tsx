@@ -120,7 +120,7 @@ describe('ResearchArtifactsPanel 新建章节计划先确认', () => {
     renderPanel()
     fireEvent.click(await screen.findByRole('button', { name: '新建章节计划' }))
 
-    expect(await screen.findByText(/会立即保存一份空的章节计划/)).toBeInTheDocument()
+    expect(await screen.findByText(/将新建第 1 版空白章节计划/)).toBeInTheDocument()
     expect(createCalls).toBe(0)
 
     fireEvent.click(screen.getByRole('button', { name: '新建并编辑' }))
@@ -132,7 +132,7 @@ describe('ResearchArtifactsPanel 新建章节计划先确认', () => {
     fireEvent.click(await screen.findByRole('button', { name: '新建章节计划' }))
     fireEvent.click(await screen.findByRole('button', { name: '取消' }))
 
-    await waitFor(() => expect(screen.queryByText(/会立即保存一份空的章节计划/)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText(/将新建第 1 版空白章节计划/)).not.toBeInTheDocument())
     expect(createCalls).toBe(0)
   })
 })

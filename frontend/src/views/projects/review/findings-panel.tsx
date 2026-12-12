@@ -186,14 +186,14 @@ export function FindingsPanel({
   return (
     <SectionCard
       title="检查意见"
-      description={payload ? `${formatReviewTime(reports.find((r) => r.id === selectedReportId)?.updatedAt ?? reports[0]?.updatedAt)} 的检查。点开一条可以看原文依据和修改建议。` : '还没有检查结果。'}
+      description={payload ? `最近检查：${formatReviewTime(reports.find((r) => r.id === selectedReportId)?.updatedAt ?? reports[0]?.updatedAt)}` : undefined}
       actions={actions}
       contentClassName="space-y-3"
     >
       {!payload ? (
         <EmptyState
           title="还没有检查结果"
-          description="在左边勾选章节和检查项，点「开始检查」。跑完的结果会留在这里，方便对照。"
+          description="选择左侧范围后点击「开始检查」"
           compact
         />
       ) : (
@@ -250,7 +250,7 @@ export function FindingsPanel({
                 <EmptyState
                   title={findings.length === 0 ? '这次没发现需要处理的问题' : '当前筛选下没有问题'}
                   description={findings.length === 0
-                    ? `所选范围与检查项已经跑完。这不构成通过或录用判定，交稿前仍建议自己通读一遍。`
+                    ? '未发现问题，交稿前仍请通读核对'
                     : '换个筛选条件看看。'}
                   compact
                 />

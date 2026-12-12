@@ -256,7 +256,7 @@ describe('ReviewPage 检查工作台', () => {
     expect(screen.getByText('模型暂时不可用')).toBeTruthy()
     expect(screen.getByRole('link', { name: '配置自己的模型' })).toBeTruthy()
     // 「未覆盖」不能再写成「还没跑过检查」。
-    expect(screen.getByText(/上次检查没有生成结果/)).toBeTruthy()
+    expect(screen.getByText(/上次检查未完成/)).toBeTruthy()
     expect(screen.queryByText(/还没跑过检查/)).toBeNull()
   })
 

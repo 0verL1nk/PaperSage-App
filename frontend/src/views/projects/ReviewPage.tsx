@@ -242,10 +242,10 @@ const startReview = () => {
     <div className="h-full overflow-y-auto overscroll-contain">
       <PageContainer size="wide" className="space-y-4 py-4 sm:py-6">
         <PageHeader
-          eyebrow="提交前检查"
+          eyebrow="检查完善"
           icon={ShieldCheck}
-          title="提交前，把容易漏的地方过一遍"
-          description="先按固定清单核对格式与结构，再选章节和检查项，让模型逐条审阅。"
+          title="提交前检查"
+          description="格式结构自检与 AI 逐章审阅"
           actions={(
             <Button asChild className="min-h-[44px]">
               <Link to="/project/$projectId/writing" params={{ projectId }}>
@@ -259,7 +259,7 @@ const startReview = () => {
           <>
             <SectionCard title="登录后使用提交前检查">
               <p className="text-body-sm text-muted-foreground">
-                检查会读取项目里的章节与资料，并把结果保存在项目里。登录后再回来，历史记录也会在。下面的格式与结构自检在本地就能跑。
+                登录后开启 AI 审阅；下方格式自检本地可用
               </p>
             </SectionCard>
             <SelfCheckCard
@@ -359,7 +359,7 @@ const startReview = () => {
 
                 {!modelReady && !settingsPending ? (
                   <SectionCard title="还差一个模型">
-                    <p className="text-body-sm text-muted-foreground">检查需要模型来读正文。配置一次，之后都能用。</p>
+                    <p className="text-body-sm text-muted-foreground">需配置 AI 模型后运行审阅</p>
                     <Button asChild variant="outline" className="mt-3 min-h-[44px] w-full">
                       <Link to="/app/settings" search={{ tab: 'agent' }}>去设置模型</Link>
                     </Button>
@@ -407,7 +407,7 @@ const startReview = () => {
 
         <p className="flex items-start gap-2 px-1 pb-2 text-caption leading-5 text-muted-foreground">
           <StatusBadge tone="neutral" className="mt-0.5 shrink-0">提示</StatusBadge>
-          检查意见由模型按你选的范围生成，可能出错；引用与依据请自己核对一遍，不构成通过或录用判定。
+          AI 检查意见仅供参考，请结合原文核对
         </p>
 
         <ProvenanceSheet

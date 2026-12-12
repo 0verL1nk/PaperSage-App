@@ -88,11 +88,11 @@ describe('AuthPage', () => {
     expect(screen.getByRole('button', { name: '登录或注册' })).toBeVisible()
   })
 
-  it('keeps one brand mention in the card and an honest privacy note instead of fake links', () => {
+  it('keeps one brand mention in the card and no redundant session note or fake links', () => {
     renderAuthPage()
 
     expect(screen.getAllByText('PaperSage')).toHaveLength(1)
-    expect(screen.getByText('登录状态保存在本机浏览器，可随时退出')).toBeVisible()
+    expect(screen.queryByText(/登录状态保存在本机浏览器/)).not.toBeInTheDocument()
     expect(screen.queryByText(/服务条款|隐私政策/)).not.toBeInTheDocument()
   })
 

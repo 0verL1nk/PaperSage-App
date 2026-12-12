@@ -81,7 +81,7 @@ describe('NormLibraryPanel', () => {
     projectNorms.error = null
     render(wrap(<NormLibraryPanel projectId="project-1" />))
     expect(screen.getByText('学术规范')).toBeInTheDocument()
-    expect(screen.getByText(/还没有采用任何学术规范/)).toBeInTheDocument()
+    expect(screen.getByText(/暂未采用规范/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '管理' })).toBeInTheDocument()
   })
 

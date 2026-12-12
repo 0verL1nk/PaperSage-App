@@ -162,26 +162,27 @@ export function PreparePage() {
       )}>
         <div className="px-1 py-1">
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">写作准备</p>
-          <h1 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">和 AI 助手一起理清思路</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">直接说你的想法、困惑或手头材料。AI 助手会循序追问、整理成研究蓝图；确认后才会保存。</p>
+          <h1 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">梳理研究思路</h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            {isGuest ? '登录后可用 AI 梳理蓝图，或直接撰写' : '对话整理研究蓝图，确认后保存'}
+          </p>
         </div>
 
         <Card className="rounded-2xl border-border/50 shadow-sm">
           <CardHeader className="px-4 pb-2 pt-4">
             <CardTitle className="text-sm">论文场景</CardTitle>
-            <CardDescription>决定默认的章节结构与检查项，不会限制你的写法。</CardDescription>
+            <CardDescription>决定默认章节结构与检查项</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap items-center justify-between gap-2 px-4 pb-4">
             <p className="text-sm font-medium">{currentLabel}</p>
             <Button variant="outline" size="sm" className="min-h-11" onClick={openSwitch}>切换场景</Button>
-            {isGuest ? <p className="w-full text-[11px] leading-5 text-muted-foreground">游客项目保存在此浏览器；切换场景不会删除已有内容。</p> : null}
+            {isGuest ? <p className="w-full text-[11px] leading-5 text-muted-foreground">仅保存在本机，切换不删内容</p> : null}
           </CardContent>
         </Card>
 
         <Card className="rounded-2xl border-border/50 shadow-sm">
           <CardHeader className="px-4 pb-2 pt-4">
             <CardTitle className="flex items-center gap-2 text-sm"><Sparkles className="size-4 text-primary" />研究蓝图</CardTitle>
-            <CardDescription>由你和 AI 助手的对话逐步形成</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 px-4 pb-4">
             {summary.length ? summary.map(([label, value]) => (
@@ -191,7 +192,7 @@ export function PreparePage() {
               </div>
             )) : (
               <p className="rounded-xl border border-dashed border-border px-3 py-4 text-sm leading-6 text-muted-foreground">
-                还没有研究蓝图。先从你感兴趣的方向聊起，不需要逐项填写表格。
+                {isGuest ? '暂无研究蓝图，登录后可对话生成' : '暂无研究蓝图，可从右侧对话开始'}
               </p>
             )}
             {state.requirements.length > 0 && (
@@ -222,7 +223,7 @@ export function PreparePage() {
               <ul className="space-y-2">
                 {missing.map((item) => <li key={item} className="flex gap-2 text-xs leading-5 text-muted-foreground"><span className="mt-1 size-1.5 shrink-0 rounded-full bg-warning" />{item}</li>)}
               </ul>
-            ) : <p className="flex items-center gap-2 text-xs text-success"><Check className="size-3.5" />目前没有明显缺项，可以继续完善或进入撰写。</p>}
+            ) : <p className="flex items-center gap-2 text-xs text-success"><Check className="size-3.5" />核心项已齐，可进入撰写</p>}
           </CardContent>
         </Card>
 
@@ -252,7 +253,7 @@ export function PreparePage() {
             <Sparkles className="size-8 text-primary" />
             <h2 className="mt-4 text-lg font-semibold">AI 助手需要登录后使用</h2>
             {/* break-keep 只在空格处断行；「AI 模型」整体不拆，避免断成「AI 模 / 型」。 */}
-            <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground break-keep break-words">游客项目和当前研究蓝图保存在此设备。登录账号并配置 <span className="whitespace-nowrap">AI 模型</span>后，可以继续用对话整理研究计划。</p>
+            <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground break-keep break-words">项目仅保存在本机。登录后配置 <span className="whitespace-nowrap">AI 模型</span>即可使用。</p>
             <Button asChild className="mt-5 min-h-11">
               <Link to="/auth">去登录</Link>
             </Button>
@@ -265,7 +266,7 @@ export function PreparePage() {
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold tracking-tight">切换论文场景</DialogTitle>
             <DialogDescription className="text-sm leading-6 text-muted-foreground">
-              已有文件、章节计划和检查报告都会保留。检查项会按新场景执行；缺少的章节会在检查结果里列出，你可以按需补充。
+              已有内容不受影响，检查项将按新场景执行。
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
