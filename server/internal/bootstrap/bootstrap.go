@@ -30,6 +30,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/projects"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
 	"github.com/0verL1nk/GraduateProject/server/internal/recheck"
+	"github.com/0verL1nk/GraduateProject/server/internal/references"
 	"github.com/0verL1nk/GraduateProject/server/internal/research"
 	"github.com/0verL1nk/GraduateProject/server/internal/review"
 	"github.com/0verL1nk/GraduateProject/server/internal/scenario"
@@ -149,6 +150,10 @@ func Build(ctx context.Context, cfg *config.Settings) (*App, error) {
 	researchSvc := research.NewService(db)
 	recheckSvc := recheck.NewService(db)
 	sourcesSvc := sources.NewService(db, s3)
+	// 引用解析（DOI/arXiv）只建一个实例：内部带缓存与按用户限流器，
+	// 建两份会让限流形同虚设。
+	citationSvc := citations.NewService(cfg)
+	referencesSvc := references.NewService(db, latexFiles, sourcesSvc, citationSvc)
 
 	// 学术规范资源库：内置种子随二进制分发，启动时幂等写入。
 	// 种子校验不通过时启动失败——不允许无出处的规范进库。
@@ -216,11 +221,12 @@ func Build(ctx context.Context, cfg *config.Settings) (*App, error) {
 	recheck.Mount(v1, authSvc.AuthRequired(), recheckSvc)
 	sources.Mount(v1, authSvc.AuthRequired(), sourcesSvc)
 	norms.Mount(v1, authSvc.AuthRequired(), normSvc)
+	references.Mount(v1, authSvc.AuthRequired(), referencesSvc)
 	compilediag.Mount(v1, authSvc, compilediag.NewService(db, cfg.CompileDiagnosticRetentionDays))
 	aiusage.Mount(v1, authSvc, aiUsageSvc)
 	agent.Mount(v1, authSvc.AuthRequired(), agentSvc)
 	review.Mount(v1, authSvc.AuthRequired(), reviewSvc)
-	citations.Mount(v1, authSvc.AuthRequired(), citations.NewService(cfg))
+	citations.Mount(v1, authSvc.AuthRequired(), citationSvc)
 
 	return &App{API: engine, DB: db, Close: agentSvc.Close}, nil
 }

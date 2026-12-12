@@ -144,8 +144,8 @@ func toDriverDSN(dsn string) string {
 	return rest
 }
 
-// runMigrations 执行 golang-migrate up（需要真实数据库，由 CI 集成/E2E 覆盖）。
-func runMigrations(dsn, dialect string, isTiDB bool) error {
+// newMigrator 按方言装配 golang-migrate 实例（source 与 database 由返回值的 Close 关闭）。
+func newMigrator(dsn, dialect string, isTiDB bool) (*migrate.Migrate, error) {
 	var sourceFS fs.FS
 	var subdir string
 	var err error
@@ -157,13 +157,12 @@ func runMigrations(dsn, dialect string, isTiDB bool) error {
 		sourceFS, subdir, err = migrations.FSFor(dialect)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	src, err := iofs.New(sourceFS, subdir)
 	if err != nil {
-		return fmt.Errorf("migration source: %w", err)
+		return nil, fmt.Errorf("migration source: %w", err)
 	}
-	defer func() { _ = src.Close() }()
 
 	migrateDSN := dsn
 	switch {
@@ -191,8 +190,19 @@ func runMigrations(dsn, dialect string, isTiDB bool) error {
 	}
 	m, err := migrate.NewWithSourceInstance("iofs", src, migrateDSN)
 	if err != nil {
-		return fmt.Errorf("migrate init: %w", err)
+		_ = src.Close()
+		return nil, fmt.Errorf("migrate init: %w", err)
 	}
+	return m, nil
+}
+
+// runMigrations 执行 golang-migrate up（需要真实数据库，由 CI 集成/E2E 覆盖）。
+func runMigrations(dsn, dialect string, isTiDB bool) error {
+	m, err := newMigrator(dsn, dialect, isTiDB)
+	if err != nil {
+		return err
+	}
+	defer func() { _, _ = m.Close() }()
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
 		return fmt.Errorf("migrate up: %w", err)
 	}

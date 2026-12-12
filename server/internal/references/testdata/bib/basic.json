@@ -1,0 +1,19 @@
+{
+  "file": "basic.bib",
+  "bib": "@article{smith2020,\n  author = {Smith, John and Doe, Jane},\n  title = {A Study of {LaTeX} Parsers},\n  journal = {Journal of Testing},\n  year = {2020},\n  doi = {10.1000/xyz123}\n}\n",
+  "entries": [
+    {
+      "key": "smith2020",
+      "type": "article",
+      "line": 1,
+      "broken": false,
+      "fields": {
+        "author": "Smith, John and Doe, Jane",
+        "title": "A Study of {LaTeX} Parsers",
+        "journal": "Journal of Testing",
+        "year": "2020",
+        "doi": "10.1000/xyz123"
+      }
+    }
+  ]
+}

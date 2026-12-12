@@ -91,6 +91,38 @@ func TestMySQLMigrateUpHandover(t *testing.T) {
 	assert.Equal(t, int64(latestMigrationVersion(t, "mysql")), version, "交接后应补齐到嵌入迁移的最新版本")
 }
 
+// 回滚到空库后再 up：MySQL 方言 down/re-up 可复核验证。
+func TestMySQLMigrateUpDownUp(t *testing.T) {
+	dsn := mysqlDSN(t)
+	db, err := sql.Open("mysql", toDriverDSN(dsn))
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	schema := fmt.Sprintf("mig_downup_%d", os.Getpid())
+	_, err = db.Exec("CREATE DATABASE IF NOT EXISTS " + schema)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = db.Exec("DROP DATABASE IF EXISTS " + schema) })
+	schemaDSN := rebindMySQLDatabase(dsn, schema)
+
+	require.NoError(t, MigrateUp(context.Background(), schemaDSN))
+	migrateDown(t, schemaDSN)
+
+	var count int
+	tableCount := fmt.Sprintf("SELECT count(*) FROM information_schema.tables WHERE table_schema = '%s' AND table_name != 'schema_migrations'", schema)
+	require.NoError(t, db.QueryRow(tableCount).Scan(&count))
+	assert.Zero(t, count, "down 后业务表必须全部删除")
+
+	require.NoError(t, MigrateUp(context.Background(), schemaDSN))
+	require.NoError(t, db.QueryRow(tableCount).Scan(&count))
+	assert.Equal(t, schemaTruthTableCount(t), count, "down 后重新 up 必须重建全部业务表")
+
+	var version int64
+	var dirty bool
+	require.NoError(t, db.QueryRow(fmt.Sprintf("SELECT version, dirty FROM %s.schema_migrations", schema)).Scan(&version, &dirty))
+	assert.Equal(t, int64(latestMigrationVersion(t, "mysql")), version)
+	assert.False(t, dirty)
+}
+
 // rebindMySQLDatabase 把 DSN 的库名替换为隔离库（mysql://u:p@h:port/db?x → .../schema?x）。
 func rebindMySQLDatabase(dsn, schema string) string {
 	// 找 host:port 之后第一个 '/' 之前的部分

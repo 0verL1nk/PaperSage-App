@@ -1,0 +1,18 @@
+{
+  "file": "unicode.bib",
+  "bib": "@article{zhang2024,\n  author = {Zhang, Wei and M{\\\"u}ller, Anna},\n  title = {中文标题与 {BibTeX} 解析},\n  journal = {测试学报},\n  year = {2024}\n}\n",
+  "entries": [
+    {
+      "key": "zhang2024",
+      "type": "article",
+      "line": 1,
+      "broken": false,
+      "fields": {
+        "author": "Zhang, Wei and M{\\\"u}ller, Anna",
+        "title": "中文标题与 {BibTeX} 解析",
+        "journal": "测试学报",
+        "year": "2024"
+      }
+    }
+  ]
+}

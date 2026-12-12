@@ -17,6 +17,8 @@ CREATE TABLE `agent_evidence` (
   `chunk_id` varchar(80) DEFAULT NULL,
   `locator` varchar(255) DEFAULT NULL,
   `quote` text DEFAULT NULL,
+  `source_segment_id` char(32) DEFAULT NULL,
+  `cite_key` varchar(64) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   KEY `ix_evidence_run` (`run_id`),
   KEY `ix_evidence_source` (`source_type`,`source_id`),
