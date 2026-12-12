@@ -59,7 +59,7 @@ export function RecheckMarksPanel({ projectId }: { projectId: string }) {
           <ShieldQuestion className="size-4 text-warning-strong" />待复查
         </CardTitle>
         <CardDescription>
-          资料更新或删除后，用到它的整理记录和检查报告会在这里提醒你复核。系统不会自动改写正文。
+          资料变更后需人工复核，系统不自动改写
         </CardDescription>
         <div role="tablist" aria-label="待复查状态" className="flex gap-1 pt-2">
           {(['open', 'resolved'] as const).map((item) => (

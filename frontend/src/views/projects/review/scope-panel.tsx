@@ -14,9 +14,9 @@ function formatSize(bytes: number): string {
 }
 
 const PLAN_HINT: Record<ReviewOptions['plan']['status'], string> = {
-  adopted: '已采用章节计划，会拿计划里的目标和结论对照正文。',
-  candidate: '章节计划还没采用，这次只按稿件自身写的目标对照。',
-  missing: '还没有章节计划，按稿件自身写的目标对照，不影响检查。',
+  adopted: '将对照已采用的章节计划审阅',
+  candidate: '未采用章节计划，仅按正文审阅',
+  missing: '暂无章节计划，仅按正文审阅',
 }
 
 /**
@@ -78,7 +78,7 @@ export function ScopePanel({
         </div>
         {options.units.length === 0 ? (
           <p className="rounded-md bg-muted/30 px-3 py-4 text-body-sm text-muted-foreground">
-            项目里还没有可检查的章节文件，先到写作页建好章节再来。
+            暂无可检查章节，请先在写作页创建
           </p>
         ) : (
           <div className="max-h-60 space-y-0.5 overflow-y-auto pr-1">
@@ -110,7 +110,7 @@ export function ScopePanel({
         <p className="mb-2 text-body-sm font-medium">检查项（{dimensionKeys.length}/{options.dimensions.length}）</p>
         {dimensionsAvailable ? null : (
           <p className="mb-2 rounded-md bg-muted/30 px-3 py-2 text-caption text-muted-foreground">
-            这些检查项要读正文，需要模型。先在设置里配置模型，之后就能勾选运行。
+            需配置 AI 模型后勾选运行
           </p>
         )}
         <div className="space-y-1">

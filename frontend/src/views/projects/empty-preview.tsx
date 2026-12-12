@@ -8,7 +8,7 @@ export function EmptyPreview({ onCompile, disabled }: { onCompile: () => void; d
   return (
     <StateBlock
       title="还没有生成预览"
-      description="点下面的按钮编译当前项目。第一次编译需要在本机准备 LaTeX 环境并下载所需宏包与字体，耗时取决于文档复杂度、网络与设备；之后编译会使用本机缓存，快很多。"
+      description="首次编译会加载排版环境，后续自动缓存加速"
       icon={FileText}
       className="mx-auto min-h-[480px] w-full max-w-[420px] justify-center"
       action={

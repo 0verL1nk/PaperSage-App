@@ -56,12 +56,12 @@ export function ReadinessOverview({
           ? '检查进行中'
           : '还没跑过检查'
   const description = hasResult && updatedAt
-    ? `${formatReviewTime(updatedAt)} 的检查结果，只统计还没处理的问题。`
+    ? `更新于 ${formatReviewTime(updatedAt)}`
     : lastRunStatus === 'failed'
-      ? '上次检查没有生成结果，可以重新检查。'
+      ? '上次检查未完成，可重新运行'
       : lastRunStatus === 'cancelled'
-        ? '上次检查已取消，没有生成结果。'
-        : '还没有检查结果。先选范围跑一次。'
+        ? '上次检查已取消'
+        : '暂无检查结果'
 
   return (
     <SectionCard

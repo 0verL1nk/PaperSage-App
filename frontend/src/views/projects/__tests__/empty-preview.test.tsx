@@ -22,8 +22,7 @@ describe('EmptyPreview', () => {
   it('sets an honest first-compile expectation instead of promising minutes', () => {
     render(<EmptyPreview onCompile={vi.fn()} disabled={false} />)
 
-    expect(screen.getByText(/第一次编译需要在本机准备 LaTeX 环境/)).toBeInTheDocument()
-    expect(screen.getByText(/耗时取决于文档复杂度、网络与设备/)).toBeInTheDocument()
+    expect(screen.getByText(/首次编译会加载排版环境，后续自动缓存加速/)).toBeInTheDocument()
     expect(screen.queryByText(/1–3 分钟/)).not.toBeInTheDocument()
     expect(screen.queryByText(/几十秒/)).not.toBeInTheDocument()
     expect(screen.queryByText(/几秒即可/)).not.toBeInTheDocument()

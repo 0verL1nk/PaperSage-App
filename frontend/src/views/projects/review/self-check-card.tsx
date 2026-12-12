@@ -72,7 +72,7 @@ export function SelfCheckCard({
   return (
     <SectionCard
       title="格式与结构自检"
-      description="按固定清单自动核对，不评价内容。"
+      description="仅核对格式与结构，非 AI 评价"
       actions={result ? <StatusBadge tone="neutral">规则核对</StatusBadge> : null}
       contentClassName="space-y-3"
     >
@@ -101,8 +101,8 @@ export function SelfCheckCard({
               : 'rounded-md bg-success/10 px-3 py-3 text-body-sm text-success'}
             >
               {hasUnchecked
-                ? '通用结构规则没有发现问题；场景结构未检查，这不代表场景结构已通过。'
-                : '结构上没发现问题。内容层面的判断要靠下面的检查。'}
+                ? '通用结构无异常；场景结构未检查'
+                : '格式与结构无异常'}
             </p>
           ) : (
             <>

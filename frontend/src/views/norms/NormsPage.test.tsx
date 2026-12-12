@@ -88,7 +88,7 @@ describe('NormsPage', () => {
     render(wrap(<NormsPage />))
     expect(screen.getByRole('heading', { name: '规范库' })).toBeInTheDocument()
     expect(screen.getByText('本科毕业论文通用学术规范（2026 版）')).toBeInTheDocument()
-    expect(screen.getByText(/内置规范包只读/)).toBeInTheDocument()
+    expect(screen.getByText(/内置规范只读/)).toBeInTheDocument()
   })
 
   it('未选包时不能新增条目，并给出原因', () => {
@@ -124,12 +124,12 @@ describe('NormsPage', () => {
   it('没有条目时给出空态而不是空白列表', () => {
     render(wrap(<NormsPage />))
     // 未选包、无筛选条件：库里就是空的，不要用「没有匹配」误导用户去改筛选。
-    expect(screen.getByText('这个库里还没有条目。')).toBeInTheDocument()
+    expect(screen.getByText('暂无规范条目')).toBeInTheDocument()
   })
 
   it('自建包为空时提示去新增条目，而不是让用户换筛选条件', () => {
     render(wrap(<NormsPage />))
     fireEvent.click(screen.getByText('实验室补充要求'))
-    expect(screen.getByText(/这个包还没有条目/)).toBeInTheDocument()
+    expect(screen.getByText(/暂无条目，点击「新增条目」添加/)).toBeInTheDocument()
   })
 })
