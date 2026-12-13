@@ -91,8 +91,11 @@ type SectionClaim struct {
 }
 
 type ChapterSection struct {
-	ID             string         `json:"id"`
-	Title          string         `json:"title"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// SectionType 是规范章节枚举（摘要/引言/相关工作/方法/实验/结论/参考文献/正文）。
+	// 可选：旧计划没有该字段时用标题别名表确定性推导，推不出归「正文」。
+	SectionType    string         `json:"sectionType,omitempty"`
 	Responsibility string         `json:"responsibility"`
 	Questions      []string       `json:"questions,omitempty"`
 	Claims         []SectionClaim `json:"claims,omitempty"`
@@ -780,10 +783,25 @@ func (s *Service) validatePayload(ctx context.Context, projectID store.UUID, kin
 			return nil, nil, httpapi.BadRequest("章节计划不能为空")
 		}
 		ids := map[string]bool{}
-		for _, sec := range p.Sections {
-			if strings.TrimSpace(sec.ID) == "" || strings.TrimSpace(sec.Title) == "" || strings.TrimSpace(sec.Responsibility) == "" {
+		for i := range p.Sections {
+			if strings.TrimSpace(p.Sections[i].ID) == "" || strings.TrimSpace(p.Sections[i].Title) == "" || strings.TrimSpace(p.Sections[i].Responsibility) == "" {
 				return nil, nil, httpapi.BadRequest("章节必须包含 ID、标题与职责")
 			}
+			// 写入侧：显式值必须落在固定枚举内（可经确定性别名映射）；
+			// 缺省时用标题别名确定性推导，仍推不出归「正文」。
+			if strings.TrimSpace(p.Sections[i].SectionType) != "" {
+				normalized, err := norms.NormalizeSections([]string{p.Sections[i].SectionType})
+				if err != nil {
+					return nil, nil, err
+				}
+				p.Sections[i].SectionType = normalized[0]
+			} else if derived := norms.DeriveSection(p.Sections[i].Title); derived != "" {
+				p.Sections[i].SectionType = derived
+			} else {
+				p.Sections[i].SectionType = norms.SectionBody
+			}
+		}
+		for _, sec := range p.Sections {
 			if ids[sec.ID] {
 				return nil, nil, httpapi.BadRequest("章节 ID 重复")
 			}
@@ -801,6 +819,12 @@ func (s *Service) validatePayload(ctx context.Context, projectID store.UUID, kin
 				}
 			}
 		}
+		// 归一化后的 sectionType 必须回写 payload，否则读取侧仍看不到。
+		normalized, err := json.Marshal(p)
+		if err != nil {
+			return nil, nil, err
+		}
+		raw = normalized
 	case store.ResearchArtifactChapterDigest:
 		var p ChapterDigest
 		if err := json.Unmarshal(raw, &p); err != nil {

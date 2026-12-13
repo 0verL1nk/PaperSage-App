@@ -261,7 +261,7 @@ func TestRewriteRunAssemblesThreeSources(t *testing.T) {
 	require.NoError(t, f.db.Where("id = ?", runID).First(&run).Error)
 	assert.Equal(t, agent.RewriteTrigger, run.Trigger)
 	assert.Equal(t, agent.RewriteAgentKey, run.AgentKey)
-	assert.Equal(t, "rewrite-v1", run.PromptVersion)
+	assert.Equal(t, "rewrite-v2", run.PromptVersion)
 
 	var conv store.AgentConversation
 	require.NoError(t, f.db.Where("id = ?", run.ConversationID).First(&conv).Error)

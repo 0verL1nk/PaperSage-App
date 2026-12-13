@@ -61,6 +61,8 @@ var toolSpecs = map[string]ToolSpec{
 	"read_latex_file":         {Risk: RiskRead},
 	"search_references":       {Risk: RiskRead},
 	"search_evidence":         {Risk: RiskRead},
+	"list_references":         {Risk: RiskRead},
+	"read_source_segment":     {Risk: RiskRead},
 	"list_adopted_norms":      {Risk: RiskRead},
 	"skip_suggestion":         {Risk: RiskRead},
 	"wiki_read":               {Risk: RiskRead},

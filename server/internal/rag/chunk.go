@@ -61,12 +61,19 @@ type Chunk struct {
 	Content string
 }
 
+// 生产分块参数。离线检索评测（cmd/evalretrieval）复用这两个常量，
+// 保证评测与线上索引同构——写成两份数字就会悄悄漂移。
+const (
+	ChunkTarget  = 1200
+	ChunkOverlap = 150
+)
+
 func SplitChunks(text string, target, overlap int) []Chunk {
 	if target <= 0 {
-		target = 1200
+		target = ChunkTarget
 	}
 	if overlap < 0 || overlap >= target {
-		overlap = 150
+		overlap = ChunkOverlap
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {

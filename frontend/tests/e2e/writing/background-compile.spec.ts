@@ -1,54 +1,13 @@
-import { readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
-import { MOCK_PROJECT, TEST_PROJECT_ID, WRITING_URL, mockWritingPageAPIs, seedAuthTokens } from '../helpers'
-
-const samplePdfPath = fileURLToPath(new URL('../fixtures/sample.pdf', import.meta.url))
-
-/** Browser engine stand-in: reports progress, then resolves (or aborts) after a delay. */
-function engineModule(pdfBase64: string, delayMs: number): string {
-  return `
-    const pdf = Uint8Array.from(atob(${JSON.stringify(pdfBase64)}), (char) => char.charCodeAt(0))
-    export async function compileLatexInBrowser(_files, _rootFile, _compiler, options = {}) {
-      options.onProgress?.({ stage: 'compile', message: 'fixture engine running', pass: 1, totalPasses: 1 })
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(resolve, ${delayMs})
-        options.signal?.addEventListener('abort', () => {
-          clearTimeout(timer)
-          reject(new DOMException('Aborted', 'AbortError'))
-        }, { once: true })
-      })
-      return { pdf, log: 'fixture log' }
-    }
-  `
-}
-
-async function installBrowserCompile(page: Page, options: {
-  delayMs: number
-  jobId: string
-  buildId?: string
-}): Promise<void> {
-  const pdfBase64 = (await readFile(samplePdfPath)).toString('base64')
-  await page.route('**/src/lib/latex/swiftlatex-browser-compiler.ts*', async (route) => {
-    await route.fulfill({ status: 200, contentType: 'application/javascript', body: engineModule(pdfBase64, options.delayMs) })
-  })
-  await page.route(`**/api/v1/projects/${TEST_PROJECT_ID}/latex/compile/browser`, async (route) => {
-    await route.fulfill({
-      status: 202,
-      contentType: 'application/json',
-      body: JSON.stringify({ code: 200, data: { job_id: options.jobId, status: 'running' } }),
-    })
-  })
-  if (!options.buildId) return
-  await page.route(`**/api/v1/projects/${TEST_PROJECT_ID}/latex/compile/${options.jobId}/browser-result`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ code: 200, data: { job_id: options.jobId, build_id: options.buildId, status: 'success' } }),
-    })
-  })
-}
+import {
+  MOCK_PROJECT,
+  TEST_PROJECT_ID,
+  WRITING_URL,
+  installBrowserCompile,
+  mockWritingPageAPIs,
+  seedAuthTokens,
+} from '../helpers'
 
 test.describe('Background browser compile', () => {
   test('keeps compiling on the prepare page, toasts on finish, and restores the PDF on return', async ({ page }) => {

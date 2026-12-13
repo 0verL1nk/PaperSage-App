@@ -266,6 +266,15 @@ func ProjectTools(db *gorm.DB, stg storage.Storage, normsProvider norms.Provider
 		return nil, err
 	}
 
+	listReferences, err := newListReferencesTool(db, projectID)
+	if err != nil {
+		return nil, err
+	}
+	readSourceSegment, err := newReadSourceSegmentTool(db, sourcesSvc, ownerID, projectID, reviewReads.record)
+	if err != nil {
+		return nil, err
+	}
+
 	listLatexFiles, err := utils.InferTool(
 		"list_latex_files",
 		"列出项目的 LaTeX 源文件树（路径/大小）。了解论文结构时调用。",
@@ -541,7 +550,8 @@ func ProjectTools(db *gorm.DB, stg storage.Storage, normsProvider norms.Provider
 	}
 
 	return []tool.BaseTool{
-		listDocuments, readDocument, readSource, listLatexFiles, readLatexFile,
+		listDocuments, readDocument, readSource, listReferences, readSourceSegment,
+		listLatexFiles, readLatexFile,
 		proposeEdit, compileProject, getWritingState, saveWritingBrief,
 		listResearch, readResearch, createResearch, addResearchRevision, reviewContext,
 	}, nil
@@ -782,6 +792,105 @@ func findLatex(ctx context.Context, db *gorm.DB, stg storage.Storage,
 		return nil, "", err
 	}
 	return &f, string(content), nil
+}
+
+// newListReferencesTool 分页读取项目结构化文献，作为 L2 轻量索引的完整数据源。
+// 只读：只给引用键与题录；带页码的原文必须再走 read_source_segment。
+func newListReferencesTool(db *gorm.DB, projectID store.UUID) (tool.BaseTool, error) {
+	return utils.InferTool(
+		"list_references",
+		"分页读取项目文献库的结构化条目（引用键/标题/作者/年份/刊物/绑定资料）。引用文献时必须使用这里返回的 citeKey；需要带页码的原文时用 read_source_segment。",
+		func(ctx context.Context, in struct {
+			Offset int `json:"offset,omitempty" jsonschema:"description=起始序号，默认 0"`
+			Limit  int `json:"limit,omitempty" jsonschema:"description=返回条数，默认 50，上限 200"`
+		}) (string, error) {
+			limit := in.Limit
+			if limit <= 0 {
+				limit = 50
+			}
+			if limit > 200 {
+				limit = 200
+			}
+			offset := in.Offset
+			if offset < 0 {
+				offset = 0
+			}
+			var total int64
+			if err := db.WithContext(ctx).Model(&store.ProjectReference{}).
+				Where("project_id = ?", projectID).Count(&total).Error; err != nil {
+				return "", err
+			}
+			var refs []store.ProjectReference
+			if err := db.WithContext(ctx).Where("project_id = ?", projectID).
+				Order("cite_key").Offset(offset).Limit(limit).Find(&refs).Error; err != nil {
+				return "", err
+			}
+			type refItem struct {
+				CiteKey        string          `json:"citeKey"`
+				Title          string          `json:"title"`
+				Authors        json.RawMessage `json:"authors,omitempty"`
+				Year           *int            `json:"year,omitempty"`
+				Venue          string          `json:"venue,omitempty"`
+				LinkedSourceID string          `json:"linkedSourceId,omitempty"`
+			}
+			items := make([]refItem, 0, len(refs))
+			for _, ref := range refs {
+				// 作者 JSON 写入时已由文献库校验，这里原样透传：只为一个 DTO 字段
+				// 反向依赖 references 包会与 testutil 形成测试导入环。
+				item := refItem{CiteKey: ref.CiteKey, Title: ref.Title, Year: ref.Year,
+					Venue: ref.Venue, Authors: json.RawMessage(ref.AuthorsJSON)}
+				if ref.LinkedSourceID != nil {
+					item.LinkedSourceID = ref.LinkedSourceID.String()
+				}
+				items = append(items, item)
+			}
+			encoded, err := json.Marshal(map[string]any{
+				"total": total, "nextOffset": offset + len(items), "items": items,
+			})
+			return string(encoded), err
+		})
+}
+
+// newReadSourceSegmentTool 按片段 ID 读取逐字原文与物理页码。
+// 归属校验与文本读取全部复用 sources.ReadText，不另起一套 S3/权限逻辑。
+func newReadSourceSegmentTool(db *gorm.DB, sourcesSvc *sources.Service, ownerID, projectID store.UUID,
+	record func(kind, ref string)) (tool.BaseTool, error) {
+	return utils.InferTool(
+		"read_source_segment",
+		"按 source_segment_id 读取资料的逐字片段与物理页码。引用页码或逐字原文前必须调用；片段必须属于本项目绑定的资料。",
+		func(ctx context.Context, in struct {
+			SourceSegmentID string `json:"source_segment_id"`
+		}) (string, error) {
+			id, err := uuid.Parse(strings.TrimSpace(in.SourceSegmentID))
+			if err != nil {
+				return "", fmt.Errorf("invalid source_segment_id")
+			}
+			var seg store.SourceSegment
+			if err := db.WithContext(ctx).Where("id = ?", store.UUID{UUID: id}).First(&seg).Error; err != nil {
+				return "", fmt.Errorf("片段不存在或已失效")
+			}
+			var ext store.SourceExtraction
+			if err := db.WithContext(ctx).Where("id = ?", seg.ExtractionID).First(&ext).Error; err != nil {
+				return "", fmt.Errorf("该片段没有可用的文本抽取")
+			}
+			text, _, _, err := sourcesSvc.ReadText(ctx, ownerID, projectID, ext.SourceVersionID,
+				seg.StartByte, int(seg.EndByte-seg.StartByte))
+			if err != nil {
+				return "", err
+			}
+			if record != nil {
+				record("source", ext.SourceVersionID.String())
+			}
+			page := 0
+			if seg.PhysicalPage != nil {
+				page = *seg.PhysicalPage
+			}
+			encoded, err := json.Marshal(map[string]any{
+				"sourceSegmentId": seg.ID.String(), "sourceVersionId": ext.SourceVersionID.String(),
+				"physicalPage": page, "locatorKind": seg.LocatorKind, "text": text,
+			})
+			return string(encoded), err
+		})
 }
 
 // ragSearchMode 如实描述当前检索能力：未配置嵌入模型时只有词袋降级，不是语义检索。

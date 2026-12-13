@@ -281,7 +281,9 @@ func TestPgStoreMethodsCancelWhileWaiting(t *testing.T) {
 		name string
 		call func(context.Context) error
 	}{
-		{"index", func(ctx context.Context) error { return pg.IndexSource(ctx, "p", "document", "s", "n", nil, nil, 1) }},
+		{"index", func(ctx context.Context) error {
+			return pg.IndexSource(ctx, "p", "document", "s", "n", nil, nil, 1, "")
+		}},
 		{"delete", func(ctx context.Context) error { return pg.DeleteSource(ctx, "p", "document", "s") }},
 		{"vector", func(ctx context.Context) error { _, err := pg.SearchVector(ctx, "p", []float32{1}, 1, 1); return err }},
 		{"bm25", func(ctx context.Context) error { _, err := pg.SearchBM25(ctx, "p", 1); return err }},
@@ -512,4 +514,28 @@ func TestDeleteProjectRemovesAllSources(t *testing.T) {
 	other, err := s.Search(ctx, otherPID, "对比学习", 3)
 	require.NoError(t, err)
 	assert.NotEmpty(t, other, "其他项目的索引不受影响")
+}
+
+func TestIndexSourceAppliesStructuredPrefix(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	pid, sid := store.MustNewUUID(), store.MustNewUUID()
+	s.PrefixFor = func(context.Context, store.UUID, string, store.UUID) string {
+		return "[vaswani2017 | Attention Is All You Need | Vaswani, 2017]"
+	}
+	_, err := s.IndexSource(ctx, pid, "document", sid, "attention.pdf", "我们采用多头注意力机制。")
+	require.NoError(t, err)
+
+	var row IndexedChunk
+	require.NoError(t, s.DB.Where("project_id = ? AND source_type = ? AND source_id = ?", pid, "document", sid).First(&row).Error)
+	require.Equal(t, "[vaswani2017 | Attention Is All You Need | Vaswani, 2017]", row.ContextPrefix)
+	require.Equal(t, ChunkVersion, row.ChunkVersion)
+	require.NotContains(t, row.Content, "vaswani2017", "落库 content 必须保持干净")
+
+	// BM25 必须扫描「前缀 + 内容」：仅前缀里出现的词也要能召回。
+	hits, err := s.Search(ctx, pid, "Vaswani", 3)
+	require.NoError(t, err)
+	require.NotEmpty(t, hits, "前缀词应能通过 BM25 召回")
+	assert.Equal(t, "structured-prefix", hits[0].IndexMode)
+	assert.NotContains(t, hits[0].Content, "vaswani2017", "返回给调用方的仍是干净内容")
 }

@@ -12,6 +12,7 @@ import {
   RevisionDiff,
   RevisionWarnings,
   SuggestionTypeLabel,
+  VerificationNote,
 } from './revision-review'
 import { proposalBasis } from './suggestion-display'
 
@@ -107,6 +108,7 @@ export function WritingCommentCard({
         )}
 
         <BasisSummary basis={basis} />
+        <VerificationNote verification={proposal.verification} reason={proposal.verificationReason} />
         <ConfidenceNote confidence={proposal.confidence} reason={proposal.confidenceReason} />
         <RevisionWarnings oldText={proposal.oldText} newText={proposal.newText} />
 

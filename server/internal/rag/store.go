@@ -26,6 +26,8 @@ type Store struct {
 	Embed      Embedder
 	Pg         *PgStore // Neon(pgvector) 后端；配置了 NEON_DATABASE_URL 时启用
 	vectorInDB bool     // TiDB：VECTOR 列库端检索；普通 MySQL 使用二进制向量 + 内存检索
+	// PrefixFor 生成确定性结构化前缀（见 ContextPrefixer）；nil = 全部按 plain 索引。
+	PrefixFor ContextPrefixer
 
 	mu      sync.RWMutex
 	vec     map[string]*vecIndex
@@ -44,6 +46,7 @@ type vecEntry struct {
 	vec     []float32
 	norm    float64 // 预归一化范数
 	content string
+	prefix  string
 	stype   string // source_type
 	sid     string // source_id
 	sname   string
@@ -89,13 +92,33 @@ type IndexedChunk struct {
 	SourceName string     `gorm:"column:source_name;size:255"`
 	ChunkIdx   int        `gorm:"column:chunk_idx"`
 	Content    string     `gorm:"column:content"`
-	Embedding  []byte     `gorm:"column:embedding"` // binary float32 小端
-	CreatedAt  time.Time  `gorm:"column:created_at;autoCreateTime"`
+	// ContextPrefix 是确定性结构化前缀（[cite_key | title | 第一作者, year | p.N]），
+	// 仅供 embedding 与 BM25 使用；返回给模型/前端的始终是干净 Content。
+	ContextPrefix string    `gorm:"column:context_prefix"`
+	ChunkVersion  string    `gorm:"column:chunk_version;size:16"`
+	Embedding     []byte    `gorm:"column:embedding"` // binary float32 小端
+	CreatedAt     time.Time `gorm:"column:created_at;autoCreateTime"`
 	// Generation 标识片段属于哪一代索引；检索只命中项目当前 active 的代次。
 	Generation int64 `gorm:"column:generation;index"`
 }
 
 func (IndexedChunk) TableName() string { return "rag_chunks" }
+
+// ChunkVersion 当前分块/前缀契约版本；v1 = 无前缀旧数据。
+const ChunkVersion = "prefix-v1"
+
+// ContextPrefixer 返回某来源的确定性结构化前缀（不调用模型）。
+// 未配置或来源未绑定结构化文献时返回空串。
+type ContextPrefixer func(ctx context.Context, projectID store.UUID, sourceType string, sourceID store.UUID) string
+
+// EmbedText 是 embedding 与 BM25 共用的索引文本：前缀 + 换行 + 干净内容。
+// 导出给检索评测（cmd/evalretrieval）复用，保证离线评测与线上索引同构。
+func EmbedText(prefix, content string) string {
+	if prefix == "" {
+		return content
+	}
+	return prefix + "\n" + content
+}
 
 // IndexSource 对一个来源重建索引：
 // 分块 → 嵌入（唯一嵌入点）→ 事务内替换旧行 → 失效内存索引。
@@ -107,7 +130,11 @@ func (s *Store) IndexSource(ctx context.Context, projectID store.UUID,
 		return 0, fmt.Errorf("no store backend")
 	}
 
-	chunks := SplitChunks(text, 1200, 150)
+	chunks := SplitChunks(text, ChunkTarget, ChunkOverlap)
+	prefix := ""
+	if s.PrefixFor != nil {
+		prefix = s.PrefixFor(ctx, projectID, sourceType, sourceID)
+	}
 	if len(chunks) == 0 {
 		// 空内容也必须清掉该来源旧行，否则旧索引会继续被检索到。
 		if s.Pg != nil {
@@ -133,7 +160,7 @@ func (s *Store) IndexSource(ctx context.Context, projectID store.UUID,
 	// 嵌入（批量；写路径唯一嵌入点）
 	texts := make([]string, len(chunks))
 	for i, c := range chunks {
-		texts[i] = c.Content
+		texts[i] = EmbedText(prefix, c.Content)
 	}
 	vecs, err := s.Embed.Embed(ctx, texts)
 	if err != nil {
@@ -147,6 +174,7 @@ func (s *Store) IndexSource(ctx context.Context, projectID store.UUID,
 			ProjectID: projectID, SourceType: sourceType,
 			SourceID: sourceID, SourceName: sourceName,
 			ChunkIdx: c.Idx, Content: c.Content,
+			ContextPrefix: prefix, ChunkVersion: ChunkVersion,
 			Embedding:  EncodeVec(vecs[i]),
 			Generation: gen,
 		}
@@ -155,7 +183,7 @@ func (s *Store) IndexSource(ctx context.Context, projectID store.UUID,
 		// Neon：chunk 与向量整体落 PG（主库不留副本，单一真相源）。
 		// hex 无横线（32 位）与主库列形态一致
 		if err := s.Pg.IndexSource(ctx, hexID(projectID), sourceType,
-			hexID(sourceID), sourceName, chunks, vecs, gen); err != nil {
+			hexID(sourceID), sourceName, chunks, vecs, gen, prefix); err != nil {
 			return 0, err
 		}
 	} else if s.vectorInDB {
@@ -230,12 +258,23 @@ type Hit struct {
 	SourceName string  `json:"sourceName"`
 	Content    string  `json:"content"`
 	Score      float64 `json:"score"`
+	// IndexMode 诚实标注本次命中使用的索引形态：structured-prefix（有确定性前缀）
+	// 或 plain（来源未绑定结构化文献）。
+	IndexMode string `json:"indexMode"`
 }
 
 // minCosineSimilarity 向量候选的最小余弦相似度。
 // 零/负相关（正交）片段不得进入候选：小库 top-k 会把 0 分条目带出来，
 // 既挤掉真实召回，也可能被当作证据落库。内存与两条库端路径共用此阈值。
 const minCosineSimilarity = 1e-6
+
+// indexModeOf 诚实标注命中使用的索引形态。
+func indexModeOf(prefix string) string {
+	if prefix != "" {
+		return "structured-prefix"
+	}
+	return "plain"
+}
 
 // Search 混合检索：向量 top-k 与 BM25 top-k，RRF 融合。
 // 查询文本嵌入是本函数唯一的嵌入调用。
@@ -292,6 +331,7 @@ func (s *Store) Search(ctx context.Context, projectID store.UUID, query string, 
 				ChunkID: r.ID, Content: r.Content,
 				SourceType: r.SourceType, SourceID: r.SourceID,
 				SourceName: r.SourceName, Score: r.Score,
+				IndexMode: indexModeOf(r.ContextPrefix),
 			}
 		}
 	} else {
@@ -313,6 +353,7 @@ func (s *Store) Search(ctx context.Context, projectID store.UUID, query string, 
 			hits[e.id] = Hit{
 				ChunkID: e.id, Content: e.content,
 				SourceType: e.stype, SourceID: e.sid, SourceName: e.sname,
+				IndexMode: indexModeOf(e.prefix),
 			}
 		}
 	}
@@ -336,15 +377,15 @@ func (s *Store) Search(ctx context.Context, projectID store.UUID, query string, 
 				return nil, fmt.Errorf("load BM25 candidates: %w", err)
 			}
 			for _, row := range rows {
-				hits[row.ID] = Hit{ChunkID: row.ID, Content: row.Content, SourceType: row.SourceType, SourceID: row.SourceID, SourceName: row.SourceName}
+				hits[row.ID] = Hit{ChunkID: row.ID, Content: row.Content, SourceType: row.SourceType, SourceID: row.SourceID, SourceName: row.SourceName, IndexMode: indexModeOf(row.ContextPrefix)}
 			}
 		} else {
 			var rows []IndexedChunk
-			if err := s.DB.WithContext(ctx).Select("id", "content", "source_type", "source_id", "source_name").Where("project_id = ? AND generation = ? AND id IN ?", projectID, gen, missing).Find(&rows).Error; err != nil {
+			if err := s.DB.WithContext(ctx).Select("id", "content", "context_prefix", "source_type", "source_id", "source_name").Where("project_id = ? AND generation = ? AND id IN ?", projectID, gen, missing).Find(&rows).Error; err != nil {
 				return nil, fmt.Errorf("load BM25 candidates: %w", err)
 			}
 			for _, row := range rows {
-				hits[row.ID] = Hit{ChunkID: row.ID, Content: row.Content, SourceType: row.SourceType, SourceID: row.SourceID.String(), SourceName: row.SourceName}
+				hits[row.ID] = Hit{ChunkID: row.ID, Content: row.Content, SourceType: row.SourceType, SourceID: row.SourceID.String(), SourceName: row.SourceName, IndexMode: indexModeOf(row.ContextPrefix)}
 			}
 		}
 		for _, id := range missing {
@@ -407,7 +448,7 @@ func (s *Store) vectorIndex(ctx context.Context, projectID store.UUID, gen int64
 
 	var rows []IndexedChunk
 	if err := s.DB.WithContext(ctx).
-		Select("id", "content", "source_type", "source_id", "source_name", "embedding").
+		Select("id", "content", "context_prefix", "source_type", "source_id", "source_name", "embedding").
 		Where("project_id = ? AND generation = ?", projectID, gen).Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -430,7 +471,7 @@ func (s *Store) vectorIndex(ctx context.Context, projectID store.UUID, gen int64
 			continue
 		}
 		idx.entries = append(idx.entries, vecEntry{
-			id: r.ID, vec: v, norm: n, content: r.Content,
+			id: r.ID, vec: v, norm: n, content: r.Content, prefix: r.ContextPrefix,
 			stype: r.SourceType, sid: r.SourceID.String(), sname: r.SourceName,
 		})
 	}
@@ -526,9 +567,9 @@ func (s *Store) bm25For(ctx context.Context, projectID store.UUID, gen int64) (*
 			return nil, err
 		}
 		for _, r := range pgRows {
-			rows = append(rows, IndexedChunk{ID: r.ID, Content: r.Content})
+			rows = append(rows, IndexedChunk{ID: r.ID, Content: r.Content, ContextPrefix: r.ContextPrefix})
 		}
-	} else if err := s.DB.WithContext(ctx).Select("id", "content").Where("project_id = ? AND generation = ?", projectID, gen).Find(&rows).Error; err != nil {
+	} else if err := s.DB.WithContext(ctx).Select("id", "content", "context_prefix").Where("project_id = ? AND generation = ?", projectID, gen).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	idx := &bm25Index{
@@ -539,7 +580,7 @@ func (s *Store) bm25For(ctx context.Context, projectID store.UUID, gen int64) (*
 	total := 0
 	for _, r := range rows {
 		idx.docs = append(idx.docs, r.ID)
-		toks := tokenize(r.Content)
+		toks := tokenize(EmbedText(r.ContextPrefix, r.Content))
 		tf := map[string]int{}
 		seen := map[string]bool{}
 		for _, t := range toks {
@@ -640,10 +681,10 @@ func DecodeVec(b []byte) []float32 {
 func (s *Store) insertVectorRows(ctx context.Context, tx *gorm.DB, rows []IndexedChunk, vecs [][]float32) error {
 	for i, r := range rows {
 		if err := tx.WithContext(ctx).Exec(
-			`INSERT INTO rag_chunks (id, project_id, source_type, source_id, source_name, chunk_idx, content, embedding, generation, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(6))`,
+			`INSERT INTO rag_chunks (id, project_id, source_type, source_id, source_name, chunk_idx, content, context_prefix, chunk_version, embedding, generation, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(6))`,
 			r.ID, r.ProjectID, r.SourceType, r.SourceID, r.SourceName,
-			r.ChunkIdx, r.Content, VecLiteral(vecs[i]), r.Generation,
+			r.ChunkIdx, r.Content, r.ContextPrefix, r.ChunkVersion, VecLiteral(vecs[i]), r.Generation,
 		).Error; err != nil {
 			return err
 		}

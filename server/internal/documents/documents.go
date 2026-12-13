@@ -48,17 +48,19 @@ func NewService(db *gorm.DB, stg storage.Storage) *Service {
 // ── 响应 DTO（ser_json_alias → camelCase 输出）──
 
 type documentResponse struct {
-	ID        uuid.UUID    `json:"id"`
-	Name      string       `json:"name"`
-	Type      string       `json:"type"`
-	Size      int64        `json:"size"`
-	Status    string       `json:"status"`
-	Duplicate bool         `json:"duplicate"`
-	ProjectID uuid.UUID    `json:"projectId"`
-	FolderID  *uuid.UUID   `json:"folderId"`
-	OwnerID   uuid.UUID    `json:"ownerId"`
-	S3Key     string       `json:"s3Key"`
-	Remark    *string      `json:"remark"`
+	ID        uuid.UUID  `json:"id"`
+	Name      string     `json:"name"`
+	Type      string     `json:"type"`
+	Size      int64      `json:"size"`
+	Status    string     `json:"status"`
+	Duplicate bool       `json:"duplicate"`
+	ProjectID uuid.UUID  `json:"projectId"`
+	FolderID  *uuid.UUID `json:"folderId"`
+	OwnerID   uuid.UUID  `json:"ownerId"`
+	S3Key     string     `json:"s3Key"`
+	Remark    *string    `json:"remark"`
+	// 资料对应项目来源的 id：文献绑定 PDF 时要用它，没有来源（例如还没索引）则为 null。
+	SourceID  *uuid.UUID   `json:"sourceId"`
 	CreatedAt dto.JSONTime `json:"createdAt"`
 	UpdatedAt dto.JSONTime `json:"updatedAt"`
 }
@@ -84,6 +86,10 @@ func toDocumentResponse(d *store.Document) documentResponse {
 	if d.FolderID != nil {
 		id := d.FolderID.UUID
 		resp.FolderID = &id
+	}
+	if d.SourceID != nil {
+		id := d.SourceID.UUID
+		resp.SourceID = &id
 	}
 	return resp
 }

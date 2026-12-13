@@ -27,12 +27,33 @@ describe('translateBackendInfo', () => {
     ['Adopted norm not found', '该规范尚未被采用或已移除'],
     ['Resource not found', '请求的内容不存在或已被删除'],
     ['Username already exists', '该账号已被注册，请换一个账号名'],
+    // 浏览器编译结果上传失败（latex/compile.go 的 503 info）：E2E 断言的就是这条中文
+    ['Unable to save the browser PDF to object storage; retry the upload', '编译结果保存失败，请重试'],
   ] as const)('translates %s', (raw, zh) => {
     expect(translateBackendInfo(raw)).toBe(zh)
   })
 
   it('passes through Chinese messages unchanged', () => {
     expect(translateBackendInfo('请求参数验证失败，请检查输入')).toBe('请求参数验证失败，请检查输入')
+  })
+
+  // 机器串/英文栈信息一律不外泄：任意未登记的字符串都必须换成中文兜底。
+  it.each([
+    'field validation failed',
+    'plan_stale',
+    'expected_revision_conflict',
+    'dangling_anchor',
+    'upstream_unavailable',
+    'internal_error',
+    'reference_in_use',
+    'cite_key_conflict',
+    "KeyError: 'items'",
+    'sql: no rows in result set',
+    'ECONNREFUSED 127.0.0.1:5432',
+  ])('never renders unmapped machine string %s', (raw) => {
+    const zh = translateBackendInfo(raw)
+    expect(zh).toBe('操作失败，请稍后重试。')
+    expect(zh).toMatch(/[一-鿿]/)
   })
 })
 
@@ -74,5 +95,9 @@ describe('createBackendEnvelopeError', () => {
 describe('friendlyErrorMessage', () => {
   it('turns English transport messages into actionable Chinese', () => {
     expect(friendlyErrorMessage(new Error('Network request failed.'))).toBe('网络连接失败，请检查网络后重试。')
+  })
+
+  it('uses a Chinese fallback for unmapped English errors', () => {
+    expect(friendlyErrorMessage(new Error('Something exploded'))).toBe('操作失败，请稍后重试。')
   })
 })

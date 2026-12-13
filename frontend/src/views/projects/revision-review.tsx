@@ -90,6 +90,7 @@ export function BasisSummary({ basis }: { basis?: ProposalBasis[] }) {
 /** 依据详情：默认折叠；只有 uncertain 才显示「依据存疑」。 */
 export function BasisDetails({ basis }: { basis?: ProposalBasis[] }) {
   const [open, setOpen] = useState(false)
+  const [openPageNotes, setOpenPageNotes] = useState<Record<number, boolean>>({})
   if (!basis?.length) return null
   return (
     <div className="rounded-md border border-border/40">
@@ -110,7 +111,17 @@ export function BasisDetails({ basis }: { basis?: ProposalBasis[] }) {
                 {item.type === 'plan'
                   ? `章节计划 · ${item.sectionTitle ?? item.sectionId ?? ''}`
                   : item.type === 'evidence'
-                    ? `材料 · ${item.sourceName || '项目资料'}`
+                    ? (
+                      <>
+                        {item.citeTitle || item.sourceName || '项目资料'}
+                        {(item.citeAuthors || item.citeYear) && (
+                          <span className="font-normal">
+                            （{[item.citeAuthors, item.citeYear].filter(Boolean).join('，')}）
+                          </span>
+                        )}
+                        {item.citeVenue && <span className="font-normal"> · {item.citeVenue}</span>}
+                      </>
+                    )
                     : item.type === 'paragraph'
                       ? '段落原文'
                       : `规范 · [${item.cite}] ${item.normTitle ?? ''}`}
@@ -118,10 +129,34 @@ export function BasisDetails({ basis }: { basis?: ProposalBasis[] }) {
                   <span className="ml-1.5 rounded bg-warning/10 px-1 py-0.5 text-[10px] text-warning-strong">依据存疑</span>
                 )}
               </p>
+              {item.type === 'evidence' && item.citeKey && (
+                <p className="flex flex-wrap items-baseline gap-1">
+                  <span>引用键</span>
+                  <code className="break-all font-mono text-[12px] text-foreground">{item.citeKey}</code>
+                </p>
+              )}
               {item.note && <p>{item.note}</p>}
               {item.quote && (
                 <blockquote className="whitespace-pre-wrap break-words border-l-2 border-primary/30 pl-2">{item.quote}</blockquote>
               )}
+              {item.type === 'evidence' && item.physicalPage ? (
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>第 {item.physicalPage} 页</span>
+                    <button
+                      type="button"
+                      className="min-h-11 underline decoration-dotted underline-offset-2 sm:min-h-0"
+                      aria-expanded={Boolean(openPageNotes[index])}
+                      onClick={() => setOpenPageNotes((value) => ({ ...value, [index]: !value[index] }))}
+                    >
+                      页码说明
+                    </button>
+                  </div>
+                  {openPageNotes[index] ? (
+                    <p>页码由 PDF 文本抽取定位，复杂版面可能与版面页相差一页。</p>
+                  ) : null}
+                </div>
+              ) : null}
               {item.type === 'norm' && item.normRule && <p>{item.normRule}</p>}
               {item.type === 'plan' && item.gap && <p>计划缺口：{item.gap}</p>}
             </li>
@@ -138,6 +173,33 @@ export function ConfidenceNote({ confidence, reason }: { confidence?: string; re
   return (
     <p className="text-[11px] text-warning-strong">
       依据存疑{reason ? `：${reason}` : ''}
+    </p>
+  )
+}
+
+// 核查结论的中文标签。unverified 不在表里：它显示服务端给的原因，而原因本身
+// 已经以「证据核查不可用」开头，直接展示不会重复。
+const VERIFICATION_LABELS: Record<string, string> = {
+  supported: '依据核查：支持',
+  partial: '依据核查：部分支持',
+  unsupported: '依据核查：与依据不符',
+  insufficient: '依据核查：依据不足',
+}
+
+/**
+ * 独立核查结论。空值 = 这条建议没跑过核查（例如用户主动要求的改写），
+ * 不显示任何核查文案；unverified = 核查没做成，必须让用户看见「证据核查不可用」。
+ */
+export function VerificationNote({ verification, reason }: { verification?: string; reason?: string }) {
+  if (!verification) return null
+  const label = VERIFICATION_LABELS[verification]
+  if (!label) {
+    return <p className="text-[11px] text-warning-strong">{reason || '证据核查不可用'}</p>
+  }
+  return (
+    <p className={cn('text-[11px]', verification === 'supported' ? 'text-muted-foreground' : 'text-warning-strong')}>
+      {label}
+      {reason ? `（${reason}）` : ''}
     </p>
   )
 }

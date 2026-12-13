@@ -173,6 +173,8 @@ export function translateBackendInfo(info: string | undefined): string | undefin
       return zh + (rest.startsWith(' ') ? '' : ' ') + rest
     }
   }
+  // 未映射的英文/机器契约串（如 plan_stale）不得原样进 DOM；中文文案原样保留。
+  if (!/[一-鿿]/.test(info)) return '操作失败，请稍后重试。'
   return info
 }
 
@@ -188,7 +190,7 @@ export function friendlyErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error ?? '')
   if (/[一-鿿]/.test(raw)) return raw
   if (/network|fetch|timeout|econn|socket/i.test(raw)) return '网络连接失败，请检查网络后重试。'
-  return '暂时无法读取数据，请稍后重试。'
+  return '操作失败，请稍后重试。'
 }
 
 /** 后端没给 info/detail 时的兜底文案，避免把 axios 的英文错误直接甩给用户。 */

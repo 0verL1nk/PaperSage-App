@@ -199,7 +199,8 @@ test.describe('Browser compilation recovery', () => {
     await page.route(`**/api/v1/projects/${TEST_PROJECT_ID}/latex/compile/browser-job-1/browser-result`, async (route) => {
       uploadAttempts++
       if (uploadAttempts === 1) {
-        await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, info: 'temporary object storage failure' }) })
+        // 与 server/internal/latex/compile.go 的真实 503 info 一致，别再编文案。
+        await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, info: 'Unable to save the browser PDF to object storage; retry the upload' }) })
         return
       }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { job_id: 'browser-job-1', build_id: 'browser-build-1', status: 'success' } }) })
@@ -214,7 +215,8 @@ test.describe('Browser compilation recovery', () => {
     await page.goto(WRITING_URL)
     await page.getByTestId('compile-button').click()
     await expect(page.getByTestId('retry-browser-upload')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByText(/临时对象存储失败|temporary object storage failure/)).toBeVisible()
+    // 后端英文 info 由 errors.ts 翻译成中文后再进 DOM（不允许英文契约串外泄）。
+    await expect(page.getByText('编译结果保存失败，请重试')).toBeVisible()
     await page.getByTestId('retry-browser-upload').click()
     await expect.poll(() => uploadAttempts).toBe(2)
     await expect(page.getByTestId('retry-browser-upload')).toHaveCount(0)

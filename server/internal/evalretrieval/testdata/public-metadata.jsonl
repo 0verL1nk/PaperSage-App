@@ -1,0 +1,14 @@
+{"type":"document","id":"d1","bibRef":"vaswani2017attention","title":"Attention Is All You Need","authors":[{"family":"Vaswani","given":"A"}],"year":2017,"text":"本文研究序列建模中的长距离依赖问题，提出完全基于自注意力机制的编码解码结构，抛弃循环与卷积，从而显著缩短训练时间并提升并行度。"}
+{"type":"document","id":"d2","bibRef":"devlin2019bert","title":"BERT: Pre-training of Deep Bidirectional Transformers","authors":[{"family":"Devlin","given":"J"}],"year":2019,"text":"本文提出一种双向预训练语言表示方法，通过在大规模无标注语料上联合建模左右上下文，再针对下游任务微调，在多项理解任务上取得显著效果。"}
+{"type":"document","id":"d3","bibRef":"hu2021lora","title":"LoRA: Low-Rank Adaptation of Large Language Models","authors":[{"family":"Hu","given":"E"}],"year":2021,"text":"本文提出一种低秩适配方法，冻结预训练权重，只在旁路注入可训练的低秩矩阵，从而把下游任务的额外参数与显存占用压到极低水平。"}
+{"type":"document","id":"d4","bibRef":"lewis2020rag","title":"Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks","authors":[{"family":"Lewis","given":"P"}],"year":2020,"text":"本文提出把外部检索与生成结合的方法：系统先用 retrieval 模块从知识库取回相关段落，再交给生成器作答，从而降低事实错误；实验在多项 knowledge-intensive 任务上取得提升。"}
+{"type":"document","id":"d5","bibRef":"he2016resnet","title":"Deep Residual Learning for Image Recognition","authors":[{"family":"He","given":"K"}],"year":2016,"text":"本文针对深层网络难以训练的问题，引入残差连接让信息跨层直通，使超深网络也能稳定收敛，并在图像分类任务上把错误率降到新的水平。"}
+{"type":"document","id":"d6","bibRef":"kingma2015adam","title":"Adam: A Method for Stochastic Optimization","authors":[{"family":"Kingma","given":"D"}],"year":2015,"text":"本文提出一种自适应步长的梯度优化方法，利用一阶矩与二阶矩的滑动估计为每个参数单独调整学习率，实现简单、计算开销小。"}
+{"type":"document","id":"d7","bibRef":"hochreiter1997lstm","title":"Long Short-Term Memory","authors":[{"family":"Hochreiter","given":"S"}],"year":1997,"text":"本文提出一种带门控的循环单元结构，通过输入门、遗忘门与输出门控制信息的写入与保留，缓解梯度消失，从而学习较长跨度的依赖。"}
+{"type":"document","id":"d8","bibRef":"brown2020gpt3","title":"Language Models are Few-Shot Learners","authors":[{"family":"Brown","given":"T"}],"year":2020,"text":"本文扩大模型规模与训练语料后发现，无需更新参数，仅在提示中给出少量示例，模型就能完成多种任务，呈现明显的规模效应。"}
+{"type":"query","id":"q1","text":"attention is all you need","relevant":["d1"]}
+{"type":"query","id":"q2","text":"lora low-rank adaptation","relevant":["d3"]}
+{"type":"query","id":"q3","text":"retrieval augmented generation knowledge-intensive","relevant":["d4"]}
+{"type":"query","id":"q4","text":"bert pre-training deep bidirectional transformers","relevant":["d2"]}
+{"type":"query","id":"q5","text":"deep residual learning image recognition","relevant":["d5"]}
+{"type":"query","id":"q6","text":"long short-term memory","relevant":["d7"]}

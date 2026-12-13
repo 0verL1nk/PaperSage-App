@@ -22,6 +22,8 @@ export const documentSchema = z.object({
   projectId: z.string().optional(),
   folderId: z.string().nullable().optional(),
   remark: z.string().nullable().optional(),
+  // 资料被索引后的来源 id；只有它存在时，文献才能绑定这份资料取页码。
+  sourceId: z.string().nullable().optional(),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
 })

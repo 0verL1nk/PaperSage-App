@@ -10,6 +10,11 @@ CREATE TABLE `rag_chunks` (
   `source_name` varchar(255) NOT NULL DEFAULT '',
   `chunk_idx` int NOT NULL DEFAULT '0',
   `content` text NOT NULL,
+  -- 确定性结构化前缀（[cite_key | title | 第一作者, year | p.N]），供 embedding 与
+  -- BM25 使用；返回给模型/前端的仍是干净 content（HELE-119 竖切 2）。
+  `context_prefix` text NOT NULL,
+  -- 分块/前缀契约版本；v1=无前缀旧数据，便于代次重建判定。
+  `chunk_version` varchar(16) NOT NULL DEFAULT 'v1',
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   -- 索引代次：片段归属哪一代；检索只命中项目当前 active 的代次。
   -- 见 docs/project/12-ai-writing-design.md §6.3（建新代次—校验—切换活动代次）。

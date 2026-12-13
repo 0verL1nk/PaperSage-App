@@ -169,6 +169,7 @@ func TestProjectToolsHasNoWriteTool(t *testing.T) {
 	allowed := map[string]bool{
 		"list_documents": true, "read_document": true, "read_source_version": true,
 		"list_latex_files": true, "read_latex_file": true,
+		"list_references": true, "read_source_segment": true,
 		"propose_edit": true, "compile_project": true,
 		"get_writing_state": true, "save_writing_preparation": true,
 		"list_research_artifacts": true, "read_research_artifact": true,
