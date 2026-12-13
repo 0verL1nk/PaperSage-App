@@ -79,6 +79,14 @@ const INDEX_POLL_LIMIT_MS = 120_000
 
 type EntryPanel = 'doi' | 'bibtex' | 'create' | 'pdf'
 
+// 游客点哪个入口，就说清登录后那个入口能做什么；四条都写同一句会让人以为别的入口不可用。
+const GUEST_PANEL_COPY: Record<EntryPanel, string> = {
+  doi: '登录后可以从 DOI 或 arXiv 导入文献。',
+  bibtex: '登录后可以从 .bib 文件导入文献，并逐条处理与文献库的冲突。',
+  create: '登录后可以手动新建文献条目，写清标题、作者和年份。',
+  pdf: '登录后可以上传 PDF 并绑定到已有文献，自动建立页码索引。',
+}
+
 const ACTION_LABEL: Record<string, string> = {
   create: '新文献，导入后会写进文献库',
   unchanged: '文献库里已有这一篇',
@@ -279,7 +287,8 @@ export function ReferenceWorkbench({
 }) {
   const isGuest = useSessionStore((state) => state.isGuest)
   const queryClient = useQueryClient()
-  const references = useReferences(projectId, open)
+  // 游客没有会话，文献库请求只会拿到 401：不请求，直接把右侧换成登录门禁。
+  const references = useReferences(projectId, open && !isGuest)
   const { data: allDocuments = [] } = useDocuments(projectId, null, true)
   const uploadDocument = useUploadDocument(projectId, null)
 
@@ -784,7 +793,7 @@ export function ReferenceWorkbench({
 
             {isGuest ? (
               <div className="rounded-lg border border-border/60 bg-muted/30 p-4 text-body-sm">
-                <p className="text-muted-foreground">登录后可以从 DOI 或 arXiv 导入文献。</p>
+                <p className="text-muted-foreground">{GUEST_PANEL_COPY[panel]}</p>
                 <Button asChild variant="outline" className="mt-3 min-h-12 sm:min-h-11 w-full">
                   <Link to="/auth">去登录</Link>
                 </Button>
@@ -1075,29 +1084,35 @@ export function ReferenceWorkbench({
           <section className="min-w-0 space-y-2 lg:flex lg:min-h-0 lg:flex-col lg:overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">
-                {showDeleted
-                  ? '最近删除'
-                  : `已有文献（${references.isPending || references.error ? '—' : references.data?.total ?? 0}）`}
+                {isGuest
+                  ? '已有文献'
+                  : showDeleted
+                    ? '最近删除'
+                    : `已有文献（${references.isPending || references.error ? '—' : references.data?.total ?? 0}）`}
               </h3>
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="min-h-12 shrink-0 text-xs sm:min-h-9"
-                  onClick={() => { setShowDeleted((value) => !value); setRestoreError('') }}
-                >
-                  {showDeleted ? '返回文献列表' : '最近删除'}
-                </Button>
-                {showDeleted ? null : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-h-12 shrink-0 text-xs sm:min-h-9"
-                    onClick={() => void handleSync()}
-                    disabled={isGuest || busy !== null || items.length === 0}
-                  >
-                    {busy === 'sync' ? '正在同步…' : `同步到 ${bibTarget}`}
-                  </Button>
+                {isGuest ? null : (
+                  <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="min-h-12 shrink-0 text-xs sm:min-h-9"
+                      onClick={() => { setShowDeleted((value) => !value); setRestoreError('') }}
+                    >
+                      {showDeleted ? '返回文献列表' : '最近删除'}
+                    </Button>
+                    {showDeleted ? null : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-12 shrink-0 text-xs sm:min-h-9"
+                        onClick={() => void handleSync()}
+                        disabled={busy !== null || items.length === 0}
+                      >
+                        {busy === 'sync' ? '正在同步…' : `同步到 ${bibTarget}`}
+                      </Button>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -1245,7 +1260,11 @@ export function ReferenceWorkbench({
               </div>
             ) : null}
 
-            {showDeleted ? (
+            {isGuest ? (
+              <p className="text-caption text-muted-foreground">
+                登录后这里会列出项目里的文献，并可一键同步到 .bib 文件。
+              </p>
+            ) : showDeleted ? (
               <div className="space-y-2">
                 <p className="text-caption text-muted-foreground">
                   文献的删除记录保留在资料库中，可随时恢复。
@@ -1360,8 +1379,7 @@ export function ReferenceWorkbench({
                       </Button>
                     </div>
 
-                    {isGuest ? null : (
-                      <div className="space-y-1.5">
+                    <div className="space-y-1.5">
                         <p className="text-caption text-muted-foreground">
                           {evidenceCopy(item, documentName(item.linkedSourceId))}
                         </p>
@@ -1445,7 +1463,6 @@ export function ReferenceWorkbench({
                           </div>
                         )}
                       </div>
-                    )}
                   </li>
                 ))}
               </ul>

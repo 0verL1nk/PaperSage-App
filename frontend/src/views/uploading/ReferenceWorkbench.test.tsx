@@ -7,6 +7,8 @@ import { useRef, useState, type ReactNode } from 'react'
 import { FrontendApiError } from '@/services/errors'
 
 const mocks = vi.hoisted(() => ({
+  isGuest: false,
+  useReferencesCalls: [] as unknown[][],
   list: {
     data: { items: [] as Array<Record<string, unknown>>, total: 0, page: 1, pageSize: 200 },
     isPending: false,
@@ -45,7 +47,10 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/services/references-api', async (importOriginal) => ({
   // 文案表用真实现，避免测试自己复制一份措辞。
   ...(await importOriginal<typeof import('@/services/references-api')>()),
-  useReferences: () => mocks.list,
+  useReferences: (...args: unknown[]) => {
+    mocks.useReferencesCalls.push(args)
+    return mocks.list
+  },
   previewImport: (...args: unknown[]) => mocks.previewImport(...args),
   confirmImport: (...args: unknown[]) => mocks.confirmImport(...args),
   previewSync: (...args: unknown[]) => mocks.previewSync(...args),
@@ -70,7 +75,7 @@ vi.mock('@/services/latex-api', () => ({
 }))
 vi.mock('@/services/review-api', () => ({ reviewKeys: { options: () => ['review-options'] } }))
 vi.mock('@/store', () => ({
-  useSessionStore: (selector: (state: { isGuest: boolean }) => unknown) => selector({ isGuest: false }),
+  useSessionStore: (selector: (state: { isGuest: boolean }) => unknown) => selector({ isGuest: mocks.isGuest }),
 }))
 vi.mock('sonner', () => ({
   toast: {
@@ -222,6 +227,8 @@ function FocusHarness() {
 }
 
 beforeEach(() => {
+  mocks.isGuest = false
+  mocks.useReferencesCalls.length = 0
   mocks.list.data = { items: [EXISTING], total: 1, page: 1, pageSize: 200 }
   mocks.list.isPending = false
   mocks.list.error = null
@@ -343,6 +350,37 @@ describe('ReferenceWorkbench', () => {
     expect(screen.getByRole('heading', { name: '已有文献（—）' })).toBeInTheDocument()
     expect(screen.queryByText('已有文献（0）')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /重试/ })).toBeInTheDocument()
+  })
+
+  it('游客打开文献库不请求列表，右侧直接给登录门禁', async () => {
+    mocks.isGuest = true
+    // 即使 hook 被调用并返回失败态，游客也不该看到「网络或服务不可用」这条死路。
+    mocks.list.error = new Error('401')
+    mocks.list.data = undefined as unknown as typeof mocks.list.data
+    renderWorkbench()
+
+    expect(
+      await screen.findByText('登录后这里会列出项目里的文献，并可一键同步到 .bib 文件。'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '已有文献' })).toBeInTheDocument()
+    expect(screen.queryByText(/文献库没有读出来/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /重试/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '最近删除' })).not.toBeInTheDocument()
+    expect(mocks.useReferencesCalls).toContainEqual(['project-1', false])
+  })
+
+  it('游客切换添加方式时，门禁文案跟着入口变', async () => {
+    mocks.isGuest = true
+    renderWorkbench()
+
+    expect(await screen.findByText('登录后可以从 DOI 或 arXiv 导入文献。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '从 .bib 导入' }))
+    expect(screen.getByText('登录后可以从 .bib 文件导入文献，并逐条处理与文献库的冲突。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '新建文献' }))
+    expect(screen.getByText('登录后可以手动新建文献条目，写清标题、作者和年份。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '上传 PDF 并绑定' }))
+    expect(screen.getByText('登录后可以上传 PDF 并绑定到已有文献，自动建立页码索引。')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '去登录' })).toBeInTheDocument()
   })
 
   it('Esc 关闭文献库后焦点回到「打开文献库」', async () => {
