@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { TEST_PROJECT_ID, seedAuthTokens } from '../helpers'
+import {
+  TEST_PROJECT_ID,
+  WRITING_URL,
+  installBrowserCompile,
+  mockWritingPageAPIs,
+  seedAuthTokens,
+} from '../helpers'
 
 /**
  * 文献工作台：DOI 导入（预览 → 确认 → .bib 同步）、去重、错误态与窄屏布局。
@@ -8,6 +14,10 @@ import { TEST_PROJECT_ID, seedAuthTokens } from '../helpers'
  * 全部走 route mock，不依赖真实 Crossref / arXiv；服务端契约见
  * server/internal/references/routes.go（/projects/:id/references/import|sync）。
  */
+
+// 资料库/写作页在本机 dev server 上首次渲染较慢（Monaco + 大列表），放宽动作等待；
+// 与 tests/e2e/writing/suggestions.spec.ts 的同一口径。
+test.use({ navigationTimeout: 90_000, actionTimeout: 30_000 })
 
 const PROJECT_ID = TEST_PROJECT_ID
 const UPLOADING_URL = `/project/${PROJECT_ID}/uploading`
@@ -471,5 +481,179 @@ test.describe('文献库', () => {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       expect(overflow, `${width}px must not overflow horizontally`).toBeLessThanOrEqual(0)
     }
+  })
+})
+
+/**
+ * 验收 #7：一条链路跑完「导入 DOI → 绑定 PDF → 写入 .bib → 引言带页码引用 → 编译通过」。
+ *
+ * 编译用 fixture 浏览器引擎（`helpers.installBrowserCompile`）：CI 里 `LATEX_CLSI_ENABLED=false`，
+ * 换掉引擎后仍能走到真实的成功终态（PDF 预览 + 下载 PDF），与 `writing-happy-path.spec.ts` 同一先例。
+ */
+
+const EVIDENCE_QUOTE = '人工智能在科研写作中的价值已有多项实证研究支持。'
+const PAGE_NOTE_COPY = '页码由 PDF 文本抽取定位，复杂版面可能与版面页相差一页。'
+
+const EVIDENCE_PROPOSAL = {
+  id: 'proposal-1',
+  filePath: 'main.tex',
+  oldText: '引言段落原文。',
+  newText: '引言段落原文。已有研究指出这一点，见引用。',
+  reason: '这一段提出了论断却没有文献支撑，建议引用已绑定的资料并带上页码。',
+  suggestionKind: 'citation',
+  confidence: 'high',
+  sectionPath: '绪论 / 引言',
+  origin: 'manual',
+  createdAt: '2026-12-13T00:00:00Z',
+  basis: [
+    {
+      type: 'evidence',
+      stance: 'supports',
+      citeKey: RESOLVED.citeKey,
+      citeTitle: 'A Large Study of Things',
+      citeAuthors: 'Zhang, San 等',
+      citeYear: 2023,
+      citeVenue: 'Journal of Testing',
+      physicalPage: 7,
+      sourceSegmentId: 'seg-1',
+      quote: EVIDENCE_QUOTE,
+    },
+  ],
+}
+
+/** 写作页侧 mock：带页码证据的批注 + 采纳端点 + fixture 浏览器编译。 */
+async function mockWritingLoop(page: Page) {
+  let status = 'pending'
+  await mockWritingPageAPIs(page)
+  await installBrowserCompile(page, { delayMs: 300, jobId: 'loop-job', buildId: 'loop-build' })
+  // 稿件正文必须含 oldText，批注才定位得到、「采纳」才可点（同 writing/suggestions.spec.ts）。
+  await page.route(`**/api/v1/projects/${PROJECT_ID}/latex-files/main.tex`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 200,
+        data: { path: 'main.tex', content: `${EVIDENCE_PROPOSAL.oldText}\n\n\\section{绪论}\n正文。\n` },
+      }),
+    }),
+  )
+  await page.route(`**/api/v1/projects/${PROJECT_ID}/agent/proposals**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: envelope([{ ...EVIDENCE_PROPOSAL, status }]),
+    }),
+  )
+  await page.route('**/api/v1/agent/change-proposals/proposal-1/apply', (route) => {
+    status = 'applied'
+    return route.fulfill({ status: 200, contentType: 'application/json', body: envelope({ status: 'applied' }) })
+  })
+}
+
+/** 文献库侧：DOI 导入并写入 .bib，然后把已绑定的 PDF 接到这条引用上。 */
+async function importAndBindDocument(page: Page, state: MockState) {
+  // 弹窗一打开就会盖住这个触发器，命中检测会让普通 click 反复重试；这里用 force 跳过命中检测，
+  // 真正的断言在后面：对话框标题与内容必须出现。
+  await page.getByRole('button', { name: '打开文献库' }).click({ force: true })
+  await expect(page.getByRole('heading', { name: '文献库' })).toBeVisible()
+
+  await page.getByLabel('DOI 或 arXiv 编号').fill('10.1000/xyz123')
+  await page.getByRole('button', { name: '查找文献' }).click()
+  await expect(page.getByRole('heading', { name: '确认要导入的文献' })).toBeVisible()
+  await page.getByRole('button', { name: '导入并写入 .bib' }).click()
+  await expect(page.getByText(`已导入 ${RESOLVED.citeKey}，并写入 references.bib。`)).toBeVisible()
+  expect(state.bibContent).toContain(`@article{${RESOLVED.citeKey}`)
+
+  await page.getByRole('button', { name: '绑定 PDF', exact: true }).click()
+  await page.getByRole('combobox', { name: /绑定哪份 PDF/ }).click()
+  await page.getByRole('option', { name: 'my-paper.pdf' }).click()
+  await page.getByRole('button', { name: '绑定这份 PDF' }).click()
+  await expect(page.getByText('已绑定 《my-paper.pdf》，引用会带上页码。')).toBeVisible()
+  expect(state.bindCalls).toBe(1)
+}
+
+/** 写作页侧：批注卡展示标题/引用键/原句/第 7 页，并能展开页码局限说明。 */
+async function expectPageCitedEvidence(page: Page, narrow: boolean) {
+  const commentsTab = page.getByTestId('writing-pane-comments')
+  if (narrow && (await commentsTab.count()) > 0) await commentsTab.click()
+
+  await expect(page.getByText(EVIDENCE_PROPOSAL.reason)).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('材料《A Large Study of Things》')).toBeVisible()
+
+  // 依据详情默认折叠在「查看修改」之下（writing-comment-card.tsx:125）。
+  await page.getByRole('button', { name: '查看修改' }).click()
+  await page.getByRole('button', { name: '参考依据' }).click()
+  await expect(page.getByText('引用键')).toBeVisible()
+  await expect(page.getByText(RESOLVED.citeKey)).toBeVisible()
+  await expect(page.getByText(EVIDENCE_QUOTE)).toBeVisible()
+  await expect(page.getByText('第 7 页')).toBeVisible()
+
+  await page.getByRole('button', { name: '页码说明' }).click()
+  await expect(page.getByText(PAGE_NOTE_COPY)).toBeVisible()
+}
+
+/** 点编译，断言走到成功终态：不再停在「编译中」、没有失败提示、出现下载 PDF 入口。 */
+async function compileAndExpectSuccess(page: Page) {
+  const button = page.getByTestId('compile-button').first()
+  await expect(button).toBeVisible({ timeout: 15_000 })
+  await button.click()
+  await expect.poll(() => button.getAttribute('aria-label'), { timeout: 60_000 }).toBe('编译')
+  await expect(page.getByText('编译失败')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '下载 PDF' })).toBeVisible({ timeout: 60_000 })
+}
+
+/** 空库起步：导入后只剩一条引用，绑定按钮不会撞车。 */
+function loopState(): MockState {
+  const state = initialReferenceState()
+  state.references = []
+  state.bibContent = '% 尚未写入 .bib\n'
+  state.documents = [PDF_DOCUMENT]
+  return state
+}
+
+test.describe('验收 #7 文献回环', () => {
+  test('桌面 1440×900：导入 DOI → 绑定 PDF → 写入 .bib → 引言带页码引用 → 编译通过', async ({ page }) => {
+    test.setTimeout(180_000)
+    const state = loopState()
+    await mockUploadingPage(page, state)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(UPLOADING_URL)
+
+    await importAndBindDocument(page, state)
+
+    await mockWritingLoop(page)
+    await page.goto(WRITING_URL)
+    // 桌面端这里是 Monaco，本机加载常超过 30s（手机端是 CodeMirror，快得多）。
+    await expect(page.getByRole('button', { name: '批注本段' })).toBeVisible({ timeout: 90_000 })
+    await expectPageCitedEvidence(page, false)
+
+    await page.getByRole('button', { name: '采纳' }).click()
+    await expect(page.getByText('已采纳')).toBeVisible()
+
+    await compileAndExpectSuccess(page)
+  })
+
+  test('手机 320×568：同一条链路可走通，且不横向溢出', async ({ page }) => {
+    test.setTimeout(180_000)
+    const state = loopState()
+    await mockUploadingPage(page, state)
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.goto(UPLOADING_URL)
+
+    await importAndBindDocument(page, state)
+
+    await mockWritingLoop(page)
+    await page.goto(WRITING_URL)
+    // 桌面端这里是 Monaco，本机加载常超过 30s（手机端是 CodeMirror，快得多）。
+    await expect(page.getByRole('button', { name: '批注本段' })).toBeVisible({ timeout: 90_000 })
+    await expectPageCitedEvidence(page, true)
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow, '320px must not overflow horizontally').toBeLessThanOrEqual(0)
+
+    await page.getByRole('button', { name: '采纳' }).click()
+    await expect(page.getByText('已采纳')).toBeVisible()
+
+    await compileAndExpectSuccess(page)
   })
 })
