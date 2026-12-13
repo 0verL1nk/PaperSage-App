@@ -5,7 +5,7 @@
  * 前端不再解析或拼接 BibTeX。冲突一律由用户逐条选，前端只把选择原样回传，
  * 预览与执行带同一份 resolve，因此预览里看到的动作就是执行时发生的事。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { BookMarked, Copy, RotateCw } from 'lucide-react'
@@ -269,10 +269,13 @@ export function ReferenceWorkbench({
   open,
   onOpenChange,
   projectId,
+  returnFocusRef,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   projectId: string
+  /** 「打开文献库」按钮：受控弹窗没有 DialogTrigger，关闭后手动把焦点还给它。 */
+  returnFocusRef?: RefObject<HTMLElement | null>
 }) {
   const isGuest = useSessionStore((state) => state.isGuest)
   const queryClient = useQueryClient()
@@ -748,7 +751,16 @@ export function ReferenceWorkbench({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col gap-4 overflow-hidden p-4 sm:max-h-[80dvh] sm:max-w-[720px] sm:p-6 lg:max-w-[880px]">
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          // Radix 只在有 DialogTrigger 时才归还焦点；这里是受控弹窗，手动还原。
+          const target = returnFocusRef?.current
+          if (!target) return
+          event.preventDefault()
+          target.focus()
+        }}
+        className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col gap-4 overflow-hidden p-4 sm:max-h-[80dvh] sm:max-w-[720px] sm:p-6 lg:max-w-[880px]"
+      >
         <DialogHeader className="shrink-0 pr-8">
           <DialogTitle className="flex items-center gap-2 text-base font-semibold">
             <BookMarked className="size-4" /> 文献库
@@ -763,17 +775,17 @@ export function ReferenceWorkbench({
             <div className="space-y-2">
               <h3 className="text-sm font-semibold">添加文献</h3>
               <div role="group" aria-label="添加文献的方式" className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" variant={panel === 'doi' ? 'default' : 'outline'} className="min-h-10 text-xs" onClick={() => setPanel('doi')}>DOI / arXiv</Button>
-                <Button type="button" size="sm" variant={panel === 'bibtex' ? 'default' : 'outline'} className="min-h-10 text-xs" onClick={() => setPanel('bibtex')}>从 .bib 导入</Button>
-                <Button type="button" size="sm" variant={panel === 'create' ? 'default' : 'outline'} className="min-h-10 text-xs" onClick={() => setPanel('create')}>新建文献</Button>
-                <Button type="button" size="sm" variant={panel === 'pdf' ? 'default' : 'outline'} className="min-h-10 text-xs" onClick={() => setPanel('pdf')}>上传 PDF 并绑定</Button>
+                <Button type="button" size="sm" variant={panel === 'doi' ? 'default' : 'outline'} className="min-h-12 text-xs sm:min-h-10" onClick={() => setPanel('doi')}>DOI / arXiv</Button>
+                <Button type="button" size="sm" variant={panel === 'bibtex' ? 'default' : 'outline'} className="min-h-12 text-xs sm:min-h-10" onClick={() => setPanel('bibtex')}>从 .bib 导入</Button>
+                <Button type="button" size="sm" variant={panel === 'create' ? 'default' : 'outline'} className="min-h-12 text-xs sm:min-h-10" onClick={() => setPanel('create')}>新建文献</Button>
+                <Button type="button" size="sm" variant={panel === 'pdf' ? 'default' : 'outline'} className="min-h-12 text-xs sm:min-h-10" onClick={() => setPanel('pdf')}>上传 PDF 并绑定</Button>
               </div>
             </div>
 
             {isGuest ? (
               <div className="rounded-lg border border-border/60 bg-muted/30 p-4 text-body-sm">
                 <p className="text-muted-foreground">登录后可以从 DOI 或 arXiv 导入文献。</p>
-                <Button asChild variant="outline" className="mt-3 min-h-11 w-full">
+                <Button asChild variant="outline" className="mt-3 min-h-12 sm:min-h-11 w-full">
                   <Link to="/auth">去登录</Link>
                 </Button>
               </div>
@@ -804,14 +816,14 @@ export function ReferenceWorkbench({
                       placeholder="例如 10.1000/xyz123 或 2301.12345"
                       aria-invalid={Boolean(inputError)}
                       aria-describedby={inputError ? 'reference-identifier-error' : 'reference-identifier-help'}
-                      className="min-h-11"
+                      className="min-h-12 sm:min-h-11"
                       autoFocus
                     />
                     <Button
                       type="button"
                       onClick={() => void handlePreview()}
                       disabled={busy !== null}
-                      className="min-h-11 shrink-0"
+                      className="min-h-12 sm:min-h-11 shrink-0"
                     >
                       {busy === 'preview' ? '正在查找…' : '查找文献'}
                     </Button>
@@ -840,7 +852,7 @@ export function ReferenceWorkbench({
                     <div className="space-y-1.5">
                       <Label className="text-caption">写入文件</Label>
                       <Select value={bibTarget} onValueChange={setTarget}>
-                        <SelectTrigger className="min-h-11 w-full"><SelectValue /></SelectTrigger>
+                        <SelectTrigger className="min-h-12 sm:min-h-11 w-full"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {[...new Set([...bibOptions, DEFAULT_BIB])].map((file) => (
                             <SelectItem key={file} value={file}>{file}</SelectItem>
@@ -854,7 +866,7 @@ export function ReferenceWorkbench({
                         type="button"
                         onClick={() => void handleConfirm()}
                         disabled={busy !== null || entry.action === 'error'}
-                        className="min-h-11 flex-1"
+                        className="min-h-12 sm:min-h-11 flex-1"
                       >
                         {busy === 'save' ? '正在导入…' : entry.action === 'unchanged' ? '写入 .bib' : '导入并写入 .bib'}
                       </Button>
@@ -863,7 +875,7 @@ export function ReferenceWorkbench({
                         variant="ghost"
                         onClick={() => { setPreview(null); setError('') }}
                         disabled={busy !== null}
-                        className="min-h-11"
+                        className="min-h-12 sm:min-h-11"
                       >
                         取消
                       </Button>
@@ -892,7 +904,7 @@ export function ReferenceWorkbench({
                       type="button"
                       onClick={() => void handleBibPreview()}
                       disabled={busy !== null || !bibtex.trim()}
-                      className="min-h-11"
+                      className="min-h-12 sm:min-h-11"
                     >
                       {busy === 'bibtex' ? '正在解析…' : '解析并预览'}
                     </Button>
@@ -915,7 +927,7 @@ export function ReferenceWorkbench({
                             type="button"
                             onClick={() => void handleBibConfirm()}
                             disabled={busy !== null || !bibPreview.planToken || !bibPreview.parseHash}
-                            className="min-h-11"
+                            className="min-h-12 sm:min-h-11"
                           >
                             {busy === 'bibtex' ? '正在导入…' : '确认导入'}
                           </Button>
@@ -924,7 +936,7 @@ export function ReferenceWorkbench({
                             variant="ghost"
                             onClick={() => setBibPreview(null)}
                             disabled={busy !== null}
-                            className="min-h-11"
+                            className="min-h-12 sm:min-h-11"
                           >
                             取消
                           </Button>
@@ -943,7 +955,7 @@ export function ReferenceWorkbench({
                         value={draft.citeKey}
                         onChange={(event) => setDraft({ ...draft, citeKey: event.target.value })}
                         placeholder="例如 zhang2024study"
-                        className="min-h-11"
+                        className="min-h-12 sm:min-h-11"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -952,7 +964,7 @@ export function ReferenceWorkbench({
                         id="draft-title"
                         value={draft.title}
                         onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-                        className="min-h-11"
+                        className="min-h-12 sm:min-h-11"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -962,7 +974,7 @@ export function ReferenceWorkbench({
                         value={draft.authors}
                         onChange={(event) => setDraft({ ...draft, authors: event.target.value })}
                         placeholder="多位作者用分号分隔，如 San Zhang; Si Li"
-                        className="min-h-11"
+                        className="min-h-12 sm:min-h-11"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-3">
@@ -973,7 +985,7 @@ export function ReferenceWorkbench({
                           inputMode="numeric"
                           value={draft.year}
                           onChange={(event) => setDraft({ ...draft, year: event.target.value.replace(/\D/g, '') })}
-                          className="min-h-11"
+                          className="min-h-12 sm:min-h-11"
                         />
                       </div>
                       <div className="space-y-1.5">
@@ -982,7 +994,7 @@ export function ReferenceWorkbench({
                           id="draft-venue"
                           value={draft.venue}
                           onChange={(event) => setDraft({ ...draft, venue: event.target.value })}
-                          className="min-h-11"
+                          className="min-h-12 sm:min-h-11"
                         />
                       </div>
                     </div>
@@ -990,7 +1002,7 @@ export function ReferenceWorkbench({
                       type="button"
                       onClick={() => void handleCreate()}
                       disabled={busy !== null}
-                      className="min-h-11"
+                      className="min-h-12 sm:min-h-11"
                     >
                       {busy === 'create' ? '正在新建…' : '创建这条文献'}
                     </Button>
@@ -1010,7 +1022,7 @@ export function ReferenceWorkbench({
                         <Button
                           type="button"
                           variant="outline"
-                          className="min-h-11"
+                          className="min-h-12 sm:min-h-11"
                           onClick={() => pdfInputRef.current?.click()}
                         >
                           {pdfFile ? '重新选择 PDF' : '选择 PDF'}
@@ -1025,7 +1037,7 @@ export function ReferenceWorkbench({
                         <p className="text-caption text-muted-foreground">
                           还没有可绑定的文献。先新建一条，再回来把 PDF 绑上去。
                         </p>
-                        <Button type="button" variant="outline" className="min-h-11" onClick={() => setPanel('create')}>
+                        <Button type="button" variant="outline" className="min-h-12 sm:min-h-11" onClick={() => setPanel('create')}>
                           去新建文献
                         </Button>
                       </div>
@@ -1034,7 +1046,7 @@ export function ReferenceWorkbench({
                         <div className="space-y-1.5">
                           <Label className="text-caption">绑定到哪条文献</Label>
                           <Select value={pdfTarget} onValueChange={setPdfTarget}>
-                            <SelectTrigger className="min-h-11 w-full" aria-label="绑定到哪条文献">
+                            <SelectTrigger className="min-h-12 sm:min-h-11 w-full" aria-label="绑定到哪条文献">
                               <SelectValue placeholder="选择一条文献" />
                             </SelectTrigger>
                             <SelectContent>
@@ -1048,7 +1060,7 @@ export function ReferenceWorkbench({
                           type="button"
                           onClick={() => void handlePdfUpload()}
                           disabled={busy !== null || !pdfFile || !pdfTarget}
-                          className="min-h-11"
+                          className="min-h-12 sm:min-h-11"
                         >
                           {busy === 'pdf' ? '正在上传…' : '上传并绑定'}
                         </Button>
@@ -1063,13 +1075,15 @@ export function ReferenceWorkbench({
           <section className="min-w-0 space-y-2 lg:flex lg:min-h-0 lg:flex-col lg:overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">
-                {showDeleted ? '最近删除' : `已有文献（${references.data?.total ?? 0}）`}
+                {showDeleted
+                  ? '最近删除'
+                  : `已有文献（${references.isPending || references.error ? '—' : references.data?.total ?? 0}）`}
               </h3>
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   variant="ghost"
-                  className="min-h-9 shrink-0 text-xs"
+                  className="min-h-12 shrink-0 text-xs sm:min-h-9"
                   onClick={() => { setShowDeleted((value) => !value); setRestoreError('') }}
                 >
                   {showDeleted ? '返回文献列表' : '最近删除'}
@@ -1078,7 +1092,7 @@ export function ReferenceWorkbench({
                   <Button
                     type="button"
                     variant="outline"
-                    className="min-h-9 shrink-0 text-xs"
+                    className="min-h-12 shrink-0 text-xs sm:min-h-9"
                     onClick={() => void handleSync()}
                     disabled={isGuest || busy !== null || items.length === 0}
                   >
@@ -1109,7 +1123,7 @@ export function ReferenceWorkbench({
                   <Button
                     type="button"
                     variant="ghost"
-                    className="min-h-9 text-xs"
+                    className="min-h-12 text-xs sm:min-h-9"
                     onClick={() => setOutcome(null)}
                   >
                     知道了
@@ -1123,7 +1137,7 @@ export function ReferenceWorkbench({
                 ) : null}
                 {outcome.entries.length > 0 ? (
                   <details className="text-caption">
-                    <summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">
+                    <summary className="min-h-12 sm:min-h-11 cursor-pointer py-2 text-muted-foreground">
                       逐条查看（{outcome.entries.length} 条）
                     </summary>
                     <ul className="max-h-[30dvh] space-y-1 overflow-y-auto pt-1">
@@ -1190,7 +1204,7 @@ export function ReferenceWorkbench({
                               size="sm"
                               variant={resolutions[action.citeKey] === option ? 'default' : 'outline'}
                               aria-pressed={resolutions[action.citeKey] === option}
-                              className="min-h-10"
+                              className="min-h-12 sm:min-h-10"
                               disabled={busy !== null}
                               onClick={() =>
                                 setResolutions((prev) => ({ ...prev, [action.citeKey]: option }))
@@ -1209,7 +1223,7 @@ export function ReferenceWorkbench({
                     type="button"
                     onClick={() => void handleResolveSync()}
                     disabled={busy !== null || unresolved.length > 0}
-                    className="min-h-11"
+                    className="min-h-12 sm:min-h-11"
                   >
                     {busy === 'sync' ? '正在执行…' : '执行'}
                   </Button>
@@ -1218,7 +1232,7 @@ export function ReferenceWorkbench({
                     variant="ghost"
                     onClick={() => { setConflicts([]); setResolutions({}) }}
                     disabled={busy !== null}
-                    className="min-h-11"
+                    className="min-h-12 sm:min-h-11"
                   >
                     这次先不同步
                   </Button>
@@ -1256,7 +1270,7 @@ export function ReferenceWorkbench({
                         <Button
                           type="button"
                           variant="outline"
-                          className="min-h-10 text-xs"
+                          className="min-h-12 text-xs sm:min-h-10"
                           aria-label={`恢复 ${item.citeKey}`}
                           onClick={() => void handleRestore(item)}
                           disabled={busy !== null}
@@ -1274,7 +1288,7 @@ export function ReferenceWorkbench({
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="搜索引用键、标题或作者"
-              className="min-h-10 shrink-0"
+              className="min-h-12 shrink-0 sm:min-h-10"
               aria-label="搜索引用键、标题或作者"
             />
 
@@ -1302,8 +1316,10 @@ export function ReferenceWorkbench({
               </div>
             ) : references.error ? (
               <div className="space-y-2">
-                <p className="text-caption text-destructive">文献库没有读出来。</p>
-                <Button type="button" variant="outline" className="min-h-9" onClick={() => void references.refetch()}>
+                <p className="text-caption text-destructive">
+                  文献库没有读出来。可能是网络或服务暂时不可用，请稍后重试。
+                </p>
+                <Button type="button" variant="outline" className="min-h-12 sm:min-h-9" onClick={() => void references.refetch()}>
                   <RotateCw className="mr-1.5 size-3.5" /> 重试
                 </Button>
               </div>
@@ -1358,7 +1374,7 @@ export function ReferenceWorkbench({
                             ) : (
                               <Select value={bindChoice} onValueChange={setBindChoice}>
                                 <SelectTrigger
-                                  className="min-h-11 w-full"
+                                  className="min-h-12 sm:min-h-11 w-full"
                                   aria-label={`给 ${item.citeKey} 绑定哪份 PDF`}
                                 >
                                   <SelectValue placeholder="选择要绑定的 PDF" />
@@ -1378,7 +1394,7 @@ export function ReferenceWorkbench({
                                   type="button"
                                   onClick={() => void handleBind(item.id)}
                                   disabled={busy !== null || !bindChoice}
-                                  className="min-h-11"
+                                  className="min-h-12 sm:min-h-11"
                                 >
                                   {busy === 'bind' ? '正在绑定…' : '绑定这份 PDF'}
                                 </Button>
@@ -1388,7 +1404,7 @@ export function ReferenceWorkbench({
                                 variant="ghost"
                                 onClick={() => { setBindFor(null); setBindChoice('') }}
                                 disabled={busy !== null}
-                                className="min-h-11"
+                                className="min-h-12 sm:min-h-11"
                               >
                                 取消
                               </Button>
@@ -1399,7 +1415,7 @@ export function ReferenceWorkbench({
                             <Button
                               type="button"
                               variant="outline"
-                              className="min-h-10 text-xs"
+                              className="min-h-12 text-xs sm:min-h-10"
                               onClick={() => { setBindFor(item.id); setBindChoice('') }}
                               disabled={busy !== null}
                             >
@@ -1409,7 +1425,7 @@ export function ReferenceWorkbench({
                               <Button
                                 type="button"
                                 variant="outline"
-                                className="min-h-10 text-xs"
+                                className="min-h-12 text-xs sm:min-h-10"
                                 onClick={() => void handleReindex(item)}
                                 disabled={busy !== null}
                               >
@@ -1419,7 +1435,7 @@ export function ReferenceWorkbench({
                             <Button
                               type="button"
                               variant="ghost"
-                              className="min-h-10 text-xs text-destructive"
+                              className="min-h-12 text-xs sm:min-h-10 text-destructive"
                               aria-label={`删除 ${item.citeKey}`}
                               onClick={() => void askDelete(item)}
                               disabled={busy !== null}

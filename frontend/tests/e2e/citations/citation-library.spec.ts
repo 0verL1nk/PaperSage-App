@@ -480,7 +480,72 @@ test.describe('文献库', () => {
       await expect(page.getByLabel('DOI 或 arXiv 编号')).toBeVisible()
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       expect(overflow, `${width}px must not overflow horizontally`).toBeLessThanOrEqual(0)
+
+      // 验收 #19：移动端触控目标 ≥44×44（四个添加入口、最近删除、同步、关闭）。
+      for (const target of [
+        page.getByRole('button', { name: 'DOI / arXiv' }),
+        page.getByRole('button', { name: '从 .bib 导入' }),
+        page.getByRole('button', { name: '新建文献' }),
+        page.getByRole('button', { name: '上传 PDF 并绑定' }),
+        page.getByRole('button', { name: '最近删除' }),
+        page.getByRole('button', { name: /同步到 references\.bib/ }),
+        page.getByRole('button', { name: '关闭' }),
+      ]) {
+        await expect
+          .poll(async () => {
+            const box = await target.boundingBox()
+            return Math.min(box?.width ?? 0, box?.height ?? 0)
+          })
+          .toBeGreaterThanOrEqual(44)
+      }
     }
+  })
+
+  test('列表加载失败：未知总数显示为 —，重试入口可点', async ({ page }) => {
+    const state = initialReferenceState()
+    await mockUploadingPage(page, state)
+    // 覆盖列表路由：模拟后端不可用（生产 404/500 时同样进入失败态）。
+    await page.route(REFERENCES_URL, (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      return route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 500, info: 'Internal server error', data: null }),
+      })
+    })
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.goto(UPLOADING_URL)
+    await page.getByRole('button', { name: '打开文献库' }).click()
+
+    await expect(
+      page.getByText(/文献库没有读出来。可能是网络或服务暂时不可用，请稍后重试。/),
+    ).toBeVisible()
+    await expect(page.getByRole('heading', { name: '已有文献（—）' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '已有文献（0）' })).toHaveCount(0)
+
+    const retry = page.getByRole('button', { name: '重试' })
+    await expect
+      .poll(async () => {
+        const box = await retry.boundingBox()
+        return Math.min(box?.width ?? 0, box?.height ?? 0)
+      })
+      .toBeGreaterThanOrEqual(44)
+  })
+
+  test('Esc 关闭文献库后焦点回到「打开文献库」', async ({ page }) => {
+    const state = initialReferenceState()
+    await mockUploadingPage(page, state)
+    await page.goto(UPLOADING_URL)
+
+    const trigger = page.getByRole('button', { name: '打开文献库' })
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { name: '文献库' })).toBeVisible()
+
+    await page.keyboard.press('Escape')
+
+    await expect(page.getByRole('heading', { name: '文献库' })).toBeHidden()
+    await expect(trigger).toBeFocused()
   })
 })
 
