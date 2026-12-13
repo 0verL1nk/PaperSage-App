@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearch } from '@tanstack/react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -19,23 +19,28 @@ export function SettingsPage() {
   const search = useSearch({ strict: false }) as { tab?: string }
   const initialTab = TAB_VALUES.find((tab) => tab === search.tab) ?? 'ui'
   // 窄屏页签行可横滑：右缘渐变提示「右侧还有页签」，滑到底自动消失。
-  const tabListRef = useRef<HTMLDivElement>(null)
+  // 首帧设置还在加载时页签行尚未挂载，用回调 ref 拿元素，挂上后再挂监听。
+  const [tabListEl, setTabListEl] = useState<HTMLDivElement | null>(null)
   const [showScrollHint, setShowScrollHint] = useState(false)
 
   const syncScrollHint = useCallback(() => {
-    const el = tabListRef.current
-    if (!el) return
-    setShowScrollHint(el.scrollWidth - el.clientWidth - el.scrollLeft > 1)
-  }, [])
+    if (!tabListEl) return
+    setShowScrollHint(tabListEl.scrollWidth - tabListEl.clientWidth - tabListEl.scrollLeft > 1)
+  }, [tabListEl])
 
   useEffect(() => {
-    const el = tabListRef.current
-    syncScrollHint()
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(syncScrollHint)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [syncScrollHint])
+    if (!tabListEl) return
+    // 窗口 resize 会改变页签行宽度，但不触发 scroll，必须显式重算。
+    // 首帧由 ResizeObserver 的回调补上（observe 时会立即回调一次），
+    // 不在 effect 里同步 setState，避免级联渲染。
+    window.addEventListener('resize', syncScrollHint)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncScrollHint)
+    observer?.observe(tabListEl)
+    return () => {
+      window.removeEventListener('resize', syncScrollHint)
+      observer?.disconnect()
+    }
+  }, [tabListEl, syncScrollHint])
 
   useEffect(() => {
     if (!settings) {
@@ -58,7 +63,7 @@ export function SettingsPage() {
         {/* 窄屏 6 个页签改为单行横滑，触控高度 ≥44px；min-h 覆盖 TabsList 基础 h-8。 */}
         <div className="relative mb-4">
           <TabsList
-            ref={tabListRef}
+            ref={setTabListEl}
             onScroll={syncScrollHint}
             className="min-h-[50px] w-full flex-nowrap justify-start overflow-x-auto sm:min-h-8 sm:w-fit"
           >

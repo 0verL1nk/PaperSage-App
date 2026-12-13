@@ -267,6 +267,25 @@ describe('WritingPage mobile panes', () => {
   })
 })
 
+describe('WritingPage 未编译态预览工具栏', () => {
+  it('没有 PDF 时禁用缩放与定位，并用中文 title 说明原因', () => {
+    window.innerWidth = 1440
+    const { unmount } = renderWritingPage()
+    try {
+      for (const name of ['缩小预览', '放大预览', '适应宽度']) {
+        const button = screen.getByRole('button', { name })
+        expect(button).toBeDisabled()
+        expect(button).toHaveAttribute('title', '编译生成 PDF 后可用')
+      }
+      const locate = screen.getByTestId('locate-in-pdf')
+      expect(locate).toBeDisabled()
+      expect(locate).toHaveAttribute('title', '编译生成 PDF 后可用')
+    } finally {
+      unmount()
+    }
+  })
+})
+
 describe('WritingPage mobile PDF preview', () => {
   // %PDF-1.7；只用长度断言，避免读到被模拟 detach 后的 buffer。
   const PDF_SIZE = 8

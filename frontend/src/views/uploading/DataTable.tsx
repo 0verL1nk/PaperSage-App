@@ -9,7 +9,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Upload } from 'lucide-react'
 import type { ProjectDocument } from '@/types/files'
 import { ACCEPTED_FORMATS_LABEL } from './constants'
 import { createColumns, type DocumentActions } from './columns'
@@ -20,13 +20,15 @@ interface DataTableProps {
   /** 当前范围内（搜索/类型筛选前）的文档总数，用于区分空库与无匹配结果。 */
   totalCount: number
   onClearFilters: () => void
+  /** 空库时的主操作：打开上传对话框（与顶栏「上传」同一入口）。 */
+  onUpload: () => void
   /** Called when row selection changes with the array of selected row IDs. */
   onRowSelectionChange?: (selectedIds: string[]) => void
 }
 
 const PAGE_SIZE = 20
 
-export function DataTable({ data, actions, totalCount, onClearFilters, onRowSelectionChange }: DataTableProps) {
+export function DataTable({ data, actions, totalCount, onClearFilters, onUpload, onRowSelectionChange }: DataTableProps) {
   const [sorting, setSorting] = useState<{ id: string; desc: boolean }[]>([])
   const [rowSelection, setRowSelection] = useState<Record<string, boolean>>({})
   const columns = createColumns(actions)
@@ -113,10 +115,15 @@ export function DataTable({ data, actions, totalCount, onClearFilters, onRowSele
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground">
                   {totalCount === 0 ? (
-                    // 表格比手机视口宽：sticky 让空态文案钉在可见区域左缘，不被裁掉。
-                    <span className="sticky left-0 block w-[min(calc(100vw-2rem),100%)] whitespace-normal leading-6">
-                      暂无资料，支持 {ACCEPTED_FORMATS_LABEL}
-                    </span>
+                    // 表格比手机视口宽：sticky 让空态钉在可见区域左缘，不被裁掉。
+                    // 与项目列表空态一致，中央给一个真正能点的上传主按钮。
+                    <div className="sticky left-0 flex w-[min(calc(100vw-2rem),100%)] flex-col items-center gap-3 whitespace-normal leading-6">
+                      <span>暂无资料，支持 {ACCEPTED_FORMATS_LABEL}</span>
+                      <Button className="min-h-[44px] px-4" onClick={onUpload}>
+                        <Upload className="size-4" />
+                        上传第一份资料
+                      </Button>
+                    </div>
                   ) : (
                     <div className="flex flex-col items-center gap-1.5">
                       <span>没有匹配的结果</span>

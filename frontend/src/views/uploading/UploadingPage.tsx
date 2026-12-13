@@ -270,6 +270,7 @@ export function UploadingPage() {
           actions={actions}
           totalCount={documents.length}
           onClearFilters={clearFilters}
+          onUpload={() => setUploadOpen(true)}
           onRowSelectionChange={handleRowSelectionChange}
         />
       </div>

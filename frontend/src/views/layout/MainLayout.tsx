@@ -170,7 +170,7 @@ export function MainLayout({ children }: MainLayoutProps) {
             </Sheet>
           </div>
 
-          <Link to="/" className="flex items-center gap-2 px-2 hover:opacity-70 transition-opacity">
+          <Link to="/" aria-label={t('nav.backToProjects')} className="flex items-center gap-2 px-2 hover:opacity-70 transition-opacity">
             <BrandMark className="size-6" />
             <span className="text-sm font-semibold tracking-tight hidden sm:inline">PaperSage</span>
           </Link>

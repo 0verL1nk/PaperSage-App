@@ -1607,6 +1607,10 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
       setDisplayScale((previewContainerRef.current.clientWidth - 100) / 600)
     }
   }
+  // 还没有生成预览时，缩放/适应宽度/定位这些只对 PDF 生效的按钮必须显式禁用；
+  // 灰掉的按钮自己说不清原因，所以补中文 title。
+  const noPreviewHint = '编译生成 PDF 后可用'
+  const hasPdfPreview = Boolean(pdfFileSource)
 
   const compilerLabel = COMPILER_OPTIONS.find((c) => c.value === compiler)?.label ?? compiler
   const compilerSupported = compiler === 'pdflatex' || compiler === 'xelatex'
@@ -1772,10 +1776,10 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         size="icon-sm"
         data-testid="locate-in-pdf"
         aria-label="在 PDF 中定位当前行"
-        title="在 PDF 中定位当前行（Ctrl+Alt+J）"
+        title={hasPdfPreview ? '在 PDF 中定位当前行（Ctrl+Alt+J）' : noPreviewHint}
         className="rounded-md text-muted-foreground hover:text-foreground"
         onClick={() => void handleLocateInPdf()}
-        disabled={isSynctexBusy}
+        disabled={isSynctexBusy || !hasPdfPreview}
       >
         {isSynctexBusy ? <Loader2 size={14} className="animate-spin" /> : <Crosshair size={14} />}
       </Button>
@@ -2348,11 +2352,11 @@ onMount={(editor) => {
                       )}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="缩小预览" onClick={zoomOut}><ZoomOut size={14} /></Button>
-                  <span className="text-[10px] font-bold text-muted-foreground w-10 text-center">{Math.round(displayScale * 100)}%</span>
-                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="放大预览" onClick={zoomIn}><ZoomIn size={14} /></Button>
+                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="缩小预览" title={hasPdfPreview ? '缩小预览' : noPreviewHint} disabled={!hasPdfPreview} onClick={zoomOut}><ZoomOut size={14} /></Button>
+                  <span className="text-[10px] font-bold text-muted-foreground w-10 text-center">{hasPdfPreview ? `${Math.round(displayScale * 100)}%` : '—'}</span>
+                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="放大预览" title={hasPdfPreview ? '放大预览' : noPreviewHint} disabled={!hasPdfPreview} onClick={zoomIn}><ZoomIn size={14} /></Button>
                   <div className="w-px h-3 bg-border mx-1" />
-                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="适应宽度" onClick={resetZoom}><Maximize size={14} /></Button>
+                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="适应宽度" title={hasPdfPreview ? '适应宽度' : noPreviewHint} disabled={!hasPdfPreview} onClick={resetZoom}><Maximize size={14} /></Button>
                   {(pdfBuildId || (isGuest && pdfFileSource instanceof Blob)) && (
                     <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="下载 PDF" title="下载 PDF" onClick={handleDownloadPdf} disabled={isDownloadingPdf}>
                       {isDownloadingPdf ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}

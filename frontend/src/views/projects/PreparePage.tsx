@@ -255,10 +255,10 @@ export function PreparePage() {
             {/* break-keep 只在空格处断行；「AI 模型」整体不拆，避免断成「AI 模 / 型」。 */}
             <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground break-keep break-words">项目仅保存在本机。登录后配置 <span className="whitespace-nowrap">AI 模型</span>即可使用。</p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
-              <Button asChild className="min-h-11">
+              <Button asChild className="min-h-[44px]">
                 <Link to="/auth" search={{ redirect: `/project/${projectId}/prepare` }}>去登录</Link>
               </Button>
-              <Button asChild variant="outline" className="min-h-11">
+              <Button asChild variant="outline" className="min-h-[44px]">
                 <Link to="/project/$projectId/writing" params={{ projectId }}>先去论文撰写</Link>
               </Button>
             </div>

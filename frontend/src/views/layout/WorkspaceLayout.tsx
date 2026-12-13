@@ -105,7 +105,7 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
 
             <div className="mx-1 hidden h-4 w-px bg-border/50 lg:block" />
 
-            <Link to="/" className="hidden items-center gap-2 transition-all hover:scale-105 hover:opacity-70 active:scale-95 lg:flex">
+            <Link to="/" aria-label={t('nav.backToProjects')} className="hidden items-center gap-2 transition-all hover:scale-105 hover:opacity-70 active:scale-95 lg:flex">
               <BrandMark className="size-5 rounded-sm shadow-sm" />
             </Link>
 
