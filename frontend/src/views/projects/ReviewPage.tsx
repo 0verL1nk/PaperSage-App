@@ -261,6 +261,9 @@ const startReview = () => {
               <p className="text-body-sm text-muted-foreground">
                 登录后开启 AI 审阅；下方格式自检本地可用
               </p>
+              <Button asChild className="mt-3 min-h-[44px]">
+                <Link to="/auth" search={{ redirect: `/project/${projectId}/review` }}>去登录</Link>
+              </Button>
             </SectionCard>
             <SelfCheckCard
               result={guestPreflight}

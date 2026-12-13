@@ -242,6 +242,10 @@ const authVerifyRoute = createRoute({
 const authRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/auth',
+  // 登录后回跳：只接受站内路径，AuthPage 会再校验一次。
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
+    redirect: typeof search.redirect === 'string' ? search.redirect : undefined,
+  }),
   beforeLoad: () => {
     if (hasSessionToken()) {
       throw redirect({ to: '/app/projects' })

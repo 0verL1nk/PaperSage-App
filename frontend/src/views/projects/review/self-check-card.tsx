@@ -66,6 +66,8 @@ export function SelfCheckCard({
 }) {
   const issues = result?.issues ?? []
   const count = (severity: PreflightIssue['severity']) => issues.filter((issue) => issue.severity === severity).length
+  const blockingCount = count('blocking')
+  const seriousCount = count('serious')
   const preview = issues.slice(0, 5)
   const hasUnchecked = result?.checks?.some((check) => check.status === 'unchecked') ?? false
 
@@ -84,8 +86,8 @@ export function SelfCheckCard({
         <>
           {issues.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2 text-caption">
-              <StatusBadge tone="danger">{count('blocking')} 个阻断</StatusBadge>
-              <StatusBadge tone="warning">{count('serious')} 个严重</StatusBadge>
+              <StatusBadge tone={blockingCount > 0 ? 'danger' : 'neutral'}>{blockingCount} 个阻断</StatusBadge>
+              <StatusBadge tone={seriousCount > 0 ? 'warning' : 'neutral'}>{seriousCount} 个严重</StatusBadge>
               <StatusBadge tone="neutral">{count('suggestion')} 个建议</StatusBadge>
               <span className="text-muted-foreground">已核对 {result.checkedFiles} 个文件</span>
             </div>

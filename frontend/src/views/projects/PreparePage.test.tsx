@@ -29,7 +29,9 @@ const state = {
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({ projectId: 'project-1' }),
-  Link: ({ children, to, ...props }: { children: ReactNode; to: string; [key: string]: unknown }) => <a href={to} {...props}>{children}</a>,
+  Link: ({ children, to, search, ...props }: { children: ReactNode; to: string; search?: unknown; [key: string]: unknown }) => (
+    <a href={to} data-search={JSON.stringify(search ?? {})} {...props}>{children}</a>
+  ),
 }))
 vi.mock('@/services/files-api', () => ({ useDocuments: () => ({ data: [] }) }))
 // 规范面板会读项目已采用的规范；本用例只关心准备页本身，给空集合即可。
@@ -72,6 +74,7 @@ describe('PreparePage', () => {
     expect(screen.getByText('梳理研究思路')).toBeInTheDocument()
     expect(screen.queryByText(/研究顾问/)).not.toBeInTheDocument()
     expect(screen.getByText('找到一个值得研究的问题')).toBeInTheDocument()
+    expect(screen.getByText('接下来可以聊')).toBeInTheDocument()
     expect(screen.getByText('暂无研究蓝图，可从右侧对话开始')).toBeInTheDocument()
     expect(screen.queryByLabelText('研究主题')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '进入资料库' })).toHaveAttribute('href', '/project/$projectId/uploading')
@@ -105,6 +108,12 @@ describe('PreparePage', () => {
     render(<Wrapper><PreparePage /></Wrapper>)
     expect(screen.getByText('AI 助手需要登录后使用')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '去登录' })).toHaveAttribute('href', '/auth')
+    expect(screen.getByRole('link', { name: '去登录' }).getAttribute('data-search')).toContain('"redirect":"/project/project-1/prepare"')
+    // 游客不能对话，左侧不能出现「接下来可以聊」这类引导。
+    expect(screen.queryByText('接下来可以聊')).not.toBeInTheDocument()
+    expect(screen.getByText('蓝图待补内容')).toBeInTheDocument()
+    // 登录不是唯一出路：游客可以先用本地编辑与编译。
+    expect(screen.getByRole('link', { name: '先去论文撰写' })).toHaveAttribute('href', '/project/$projectId/writing')
     // 只在空格处断行，且「AI 模型」整体不可拆，避免断成「AI 模 / 型」。
     const guestCopy = screen.getByText(/项目仅保存在本机/)
     expect(guestCopy).toHaveClass('break-keep')
