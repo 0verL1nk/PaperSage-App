@@ -1,7 +1,7 @@
 /** 结构化文献库：列表、DOI/arXiv 导入（先预览后确认）与 .bib 同步。 */
 import { useQuery } from '@tanstack/react-query'
 
-import { get, PAGE_QUERY_TIMEOUT_MS, post, put } from '@/services'
+import { deleteFetch, get, PAGE_QUERY_TIMEOUT_MS, post, put } from '@/services'
 import { REFERENCES } from '@/services/api-routes'
 
 export type ReferenceAuthor = {
@@ -73,6 +73,8 @@ export type ImportResponse = {
   bibPath?: string
   planToken?: string
   snapshotHash?: string
+  /** BibTeX 导入的解析快照哈希；确认时原样回传，服务端校验内容没变。 */
+  parseHash?: string
   resolved?: ResolvedReference
   summary: {
     created: number
@@ -220,4 +222,100 @@ export function confirmSync(
 /** 把一条文献绑定到项目里某份资料的索引来源，之后引用就能带页码。 */
 export function bindReferenceSource(projectId: string, referenceId: string, sourceId: string) {
   return put<Reference>(REFERENCES.source(projectId, referenceId), { sourceId }, CONFIG)
+}
+
+/** 最近删除（软删墓碑）。与活跃列表同一份 DTO，state 为 `deleted`。 */
+export function useDeletedReferences(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: [...referenceKeys.list(projectId), 'deleted'],
+    enabled: Boolean(projectId) && enabled,
+    queryFn: async () => {
+      // shortcut: 与活跃列表同口径只取前 200 条；超过后改用服务端分页。
+      return get<ReferenceList>(`${REFERENCES.list(projectId)}?pageSize=200&state=deleted`, {
+        timeout: PAGE_QUERY_TIMEOUT_MS,
+      })
+    },
+  })
+}
+
+export type CiteLocation = { file: string; line: number }
+
+export type UsageItem = {
+  citeKey: string
+  referenceId?: string
+  title?: string
+  locations: CiteLocation[]
+}
+
+/** 哪些正文引用了这篇文献；纯语法扫描的确定性事实，删除前用它提示悬空引用。 */
+export type UsageResponse = {
+  cited: UsageItem[]
+  uncited: UsageItem[]
+  dangling: UsageItem[]
+}
+
+export function referenceUsage(projectId: string, referenceId: string) {
+  return get<UsageResponse>(
+    `${REFERENCES.usage(projectId)}?referenceId=${encodeURIComponent(referenceId)}`,
+    CONFIG,
+  )
+}
+
+/** force=true 时才允许删掉仍被 \cite 引用的文献；返回 deleted 布尔值用于确认。 */
+export function deleteReference(projectId: string, referenceId: string, force = false) {
+  const url = `${REFERENCES.reference(projectId, referenceId)}${force ? '?force=true' : ''}`
+  return deleteFetch<{ deleted: boolean }>(url, CONFIG)
+}
+
+export function restoreReference(projectId: string, referenceId: string) {
+  return post<Reference>(REFERENCES.restore(projectId, referenceId), {}, CONFIG)
+}
+
+/** 重试失败/超时的页码索引；服务端幂等，已有抽取不会重复排队。 */
+export function reindexReference(projectId: string, referenceId: string) {
+  return post<Reference>(REFERENCES.reindex(projectId, referenceId), {}, CONFIG)
+}
+
+export type ReferenceDraft = {
+  citeKey: string
+  entryType: string
+  title: string
+  authors: ReferenceAuthor[]
+  year?: number | null
+  venue?: string
+  doi?: string
+  arxivId?: string
+  bibPath?: string
+}
+
+/** 手动新建一条文献（没有 DOI/arXiv 的场景）。 */
+export function createReference(projectId: string, draft: ReferenceDraft) {
+  return post<Reference>(REFERENCES.list(projectId), draft, CONFIG)
+}
+
+/** 从 .bib 文本导入：先 dryRun 拿 planToken + parseHash，确认时原样回放。 */
+export function previewBibtexImport(projectId: string, content: string, bibPath: string) {
+  return post<ImportResponse>(
+    REFERENCES.import(projectId),
+    { source: 'bibtex', content, bibPath, dryRun: true },
+    CONFIG,
+  )
+}
+
+export function confirmBibtexImport(
+  projectId: string,
+  input: { content: string; bibPath: string; planToken: string; parseHash: string },
+) {
+  return post<ImportResponse>(
+    REFERENCES.import(projectId),
+    {
+      source: 'bibtex',
+      content: input.content,
+      bibPath: input.bibPath,
+      dryRun: false,
+      planToken: input.planToken,
+      snapshotHash: input.parseHash,
+    },
+    CONFIG,
+  )
 }

@@ -172,6 +172,13 @@ export const REFERENCES = {
   list: (projectId: string) => `${V1}/projects/${projectId}/references`,
   import: (projectId: string) => `${V1}/projects/${projectId}/references/import`,
   sync: (projectId: string) => `${V1}/projects/${projectId}/references/sync`,
+  usage: (projectId: string) => `${V1}/projects/${projectId}/references/usage`,
+  reference: (projectId: string, referenceId: string) =>
+    `${V1}/projects/${projectId}/references/${referenceId}`,
+  restore: (projectId: string, referenceId: string) =>
+    `${V1}/projects/${projectId}/references/${referenceId}/restore`,
+  reindex: (projectId: string, referenceId: string) =>
+    `${V1}/projects/${projectId}/references/${referenceId}/source/reindex`,
   source: (projectId: string, referenceId: string) =>
     `${V1}/projects/${projectId}/references/${referenceId}/source`,
 } as const

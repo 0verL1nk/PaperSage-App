@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -13,6 +13,12 @@ const mocks = vi.hoisted(() => ({
     error: null as Error | null,
     refetch: vi.fn(),
   },
+  deleted: {
+    data: { items: [] as Array<Record<string, unknown>>, total: 0, page: 1, pageSize: 200 },
+    isPending: false,
+    error: null as Error | null,
+    refetch: vi.fn(),
+  },
   documents: [] as Array<Record<string, unknown>>,
   previewImport: vi.fn(),
   confirmImport: vi.fn(),
@@ -20,6 +26,14 @@ const mocks = vi.hoisted(() => ({
   confirmSync: vi.fn(),
   bindSource: vi.fn(),
   createFile: vi.fn(),
+  uploadDocument: vi.fn(),
+  usage: vi.fn(),
+  remove: vi.fn(),
+  restore: vi.fn(),
+  reindex: vi.fn(),
+  create: vi.fn(),
+  previewBibtex: vi.fn(),
+  confirmBibtex: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }))
@@ -36,9 +50,18 @@ vi.mock('@/services/references-api', async (importOriginal) => ({
   previewSync: (...args: unknown[]) => mocks.previewSync(...args),
   confirmSync: (...args: unknown[]) => mocks.confirmSync(...args),
   bindReferenceSource: (...args: unknown[]) => mocks.bindSource(...args),
+  useDeletedReferences: () => mocks.deleted,
+  referenceUsage: (...args: unknown[]) => mocks.usage(...args),
+  deleteReference: (...args: unknown[]) => mocks.remove(...args),
+  restoreReference: (...args: unknown[]) => mocks.restore(...args),
+  reindexReference: (...args: unknown[]) => mocks.reindex(...args),
+  createReference: (...args: unknown[]) => mocks.create(...args),
+  previewBibtexImport: (...args: unknown[]) => mocks.previewBibtex(...args),
+  confirmBibtexImport: (...args: unknown[]) => mocks.confirmBibtex(...args),
 }))
 vi.mock('@/services/files-api', () => ({
   useDocuments: () => ({ data: mocks.documents }),
+  useUploadDocument: () => ({ mutateAsync: (...args: unknown[]) => mocks.uploadDocument(...args) }),
 }))
 vi.mock('@/services/latex-api', () => ({
   createLatexFile: (...args: unknown[]) => mocks.createFile(...args),
@@ -55,6 +78,18 @@ vi.mock('sonner', () => ({
 }))
 
 import { ReferenceWorkbench } from './ReferenceWorkbench'
+
+/** 一路 Tab 到目标按钮：证明这条路径真的能纯键盘走通，而不是靠 query 直接点到。 */
+async function tabTo(user: ReturnType<typeof userEvent.setup>, label: string, limit = 80) {
+  for (let step = 0; step < limit; step += 1) {
+    await user.tab()
+    const active = document.activeElement as HTMLElement | null
+    if (!active) continue
+    if (active.getAttribute('aria-label') === label) return active
+    if (active.textContent?.trim() === label) return active
+  }
+  throw new Error(`Tab 了 ${limit} 次也没走到「${label}」`)
+}
 
 const PREVIEW = {
   source: 'doi',
@@ -129,19 +164,39 @@ const EXISTING = {
   updatedAt: '2026-12-13T00:00:00Z',
 }
 
-function renderWorkbench() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={client}>
+const BIB_PREVIEW = {
+  source: 'bibtex',
+  dryRun: true,
+  bibPath: 'references.bib',
+  planToken: 'bib-plan-1',
+  parseHash: 'bib-hash-1',
+  summary: { created: 1, updated: 0, unchanged: 0, restored: 0, skipped: 0, errors: 0 },
+  entries: [{ citeKey: 'new2024key', entryType: 'article', title: 'Bib Imported Paper', year: 2024, action: 'create' }],
+}
+
+let queryClient: QueryClient
+
+// 同一个 client 贯穿 render/rerender，后面的用例改 mocks.list.data 再 rerender 就能验证状态迁移。
+function BenchTree() {
+  return (
+    <QueryClientProvider client={queryClient}>
       <ReferenceWorkbench open onOpenChange={() => {}} projectId="project-1" />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
+}
+
+function renderWorkbench() {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<BenchTree />)
 }
 
 beforeEach(() => {
   mocks.list.data = { items: [EXISTING], total: 1, page: 1, pageSize: 200 }
   mocks.list.isPending = false
   mocks.list.error = null
+  mocks.deleted.data = { items: [], total: 0, page: 1, pageSize: 200 }
+  mocks.deleted.isPending = false
+  mocks.deleted.error = null
   mocks.documents = [{ id: 'doc-1', name: 'my-paper.pdf', sourceId: 'src-1' }]
   mocks.previewImport.mockReset()
   mocks.confirmImport.mockReset()
@@ -149,12 +204,29 @@ beforeEach(() => {
   mocks.confirmSync.mockReset()
   mocks.bindSource.mockReset()
   mocks.createFile.mockReset()
+  mocks.uploadDocument.mockReset()
+  mocks.usage.mockReset()
+  mocks.remove.mockReset()
+  mocks.restore.mockReset()
+  mocks.reindex.mockReset()
+  mocks.create.mockReset()
+  mocks.previewBibtex.mockReset()
+  mocks.confirmBibtex.mockReset()
   mocks.toastSuccess.mockReset()
   mocks.toastError.mockReset()
   mocks.confirmImport.mockResolvedValue({})
   mocks.confirmSync.mockResolvedValue({})
   mocks.bindSource.mockResolvedValue({})
   mocks.createFile.mockResolvedValue({})
+  mocks.usage.mockResolvedValue({ cited: [], uncited: [], dangling: [] })
+  mocks.remove.mockResolvedValue({})
+  mocks.restore.mockResolvedValue({})
+  mocks.reindex.mockResolvedValue({})
+  mocks.create.mockResolvedValue({})
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('ReferenceWorkbench', () => {
@@ -234,11 +306,313 @@ describe('ReferenceWorkbench', () => {
     expect(await screen.findByText('文献库没有读出来。')).toBeInTheDocument()
   })
 
-  it('空库时提示导入第一篇', async () => {
+  it('空库时四种添加方式都能走通', async () => {
+    const user = userEvent.setup()
     mocks.list.data = { items: [], total: 0, page: 1, pageSize: 200 }
     renderWorkbench()
 
-    expect(await screen.findByText('还没有文献。导入第一篇后，这里会显示它。')).toBeInTheDocument()
+    expect(await screen.findByText(/还没有文献。在左边选一种方式添加第一条/)).toBeInTheDocument()
+    for (const entry of ['DOI / arXiv', '从 .bib 导入', '新建文献', '上传 PDF 并绑定']) {
+      expect(screen.getByRole('button', { name: entry })).toBeInTheDocument()
+    }
+
+    await user.click(screen.getByRole('button', { name: '从 .bib 导入' }))
+    expect(screen.getByLabelText('BibTeX 内容')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '新建文献' }))
+    expect(screen.getByLabelText('引用键')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '上传 PDF 并绑定' }))
+    expect(screen.getByText(/还没有可绑定的文献/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '去新建文献' })).toBeInTheDocument()
+  })
+
+  it('粘贴 .bib 条目先解析预览，确认后才导入', async () => {
+    const user = userEvent.setup()
+    mocks.previewBibtex.mockResolvedValue(BIB_PREVIEW)
+    mocks.confirmBibtex.mockResolvedValue({})
+    renderWorkbench()
+
+    await user.click(screen.getByRole('button', { name: '从 .bib 导入' }))
+    fireEvent.change(screen.getByLabelText('BibTeX 内容'), {
+      target: { value: '@article{new2024key, title = {Bib Imported Paper}}' },
+    })
+    await user.click(screen.getByRole('button', { name: '解析并预览' }))
+
+    expect(await screen.findByText(/将新建 1 条/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '确认导入' }))
+
+    await waitFor(() => expect(mocks.confirmBibtex).toHaveBeenCalledWith('project-1', {
+      content: '@article{new2024key, title = {Bib Imported Paper}}',
+      bibPath: 'references.bib',
+      planToken: 'bib-plan-1',
+      parseHash: 'bib-hash-1',
+    }))
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已从 .bib 导入 1 条新文献，文献库已更新。')
+  })
+
+  it('手动新建文献时引用键和标题缺一不可', async () => {
+    const user = userEvent.setup()
+    renderWorkbench()
+
+    await user.click(screen.getByRole('button', { name: '新建文献' }))
+    await user.click(screen.getByRole('button', { name: '创建这条文献' }))
+
+    expect(await screen.findByText('引用键和标题都要填，才能新建文献。')).toBeInTheDocument()
+    expect(mocks.create).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('引用键'), { target: { value: 'li2024draft' } })
+    fireEvent.change(screen.getByLabelText('标题'), { target: { value: 'A Draft Paper' } })
+    fireEvent.change(screen.getByLabelText('作者'), { target: { value: 'San Zhang; Si Li' } })
+    await user.click(screen.getByRole('button', { name: '创建这条文献' }))
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledWith('project-1', {
+      citeKey: 'li2024draft',
+      entryType: 'article',
+      title: 'A Draft Paper',
+      authors: [{ given: 'San', family: 'Zhang' }, { given: 'Si', family: 'Li' }],
+      year: null,
+      venue: '',
+      bibPath: 'references.bib',
+    }))
+  })
+
+  it('新建时引用键撞车，提示换一个键而不是说导入冲突', async () => {
+    const user = userEvent.setup()
+    mocks.create.mockRejectedValue(new FrontendApiError('冲突', { kind: 'backend', status: 409 }))
+    renderWorkbench()
+
+    await user.click(screen.getByRole('button', { name: '新建文献' }))
+    fireEvent.change(screen.getByLabelText('引用键'), { target: { value: 'dupkey' } })
+    fireEvent.change(screen.getByLabelText('标题'), { target: { value: 'Duplicated' } })
+    await user.click(screen.getByRole('button', { name: '创建这条文献' }))
+
+    expect(
+      await screen.findByText('引用键 dupkey 已经被文献库里的另一条文献占用，换一个引用键再试。'),
+    ).toBeInTheDocument()
+  })
+
+  it('上传 PDF 并绑定成功时提示索引会在稍后可用', async () => {
+    const user = userEvent.setup()
+    mocks.uploadDocument.mockResolvedValue({ id: 'doc-9', name: 'fresh.pdf', sourceId: 'src-9' })
+    renderWorkbench()
+
+    await user.click(screen.getByRole('button', { name: '上传 PDF 并绑定' }))
+    const file = new File(['%PDF-1.4'], 'fresh.pdf', { type: 'application/pdf' })
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [file] } })
+    await user.click(screen.getByRole('combobox', { name: '绑定到哪条文献' }))
+    await user.click(await screen.findByRole('option', { name: 'wang2020existing' }))
+    await user.click(screen.getByRole('button', { name: '上传并绑定' }))
+
+    await waitFor(() => expect(mocks.bindSource).toHaveBeenCalledWith('project-1', 'ref-1', 'src-9'))
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已上传并绑定这份 PDF，页码会在索引完成后可用。')
+  })
+
+  it('索引进行中会自动刷新，就绪后文案改成页码可用', async () => {
+    // 只伪造计时器与 Date：React 的调度器要靠真实的微任务/帧回调推进。
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    mocks.list.data = {
+      items: [{ ...EXISTING, linkedSourceId: 'src-1', evidenceStatus: 'extracting' }],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+    }
+    const view = renderWorkbench()
+
+    expect(screen.getByText('索引中')).toBeInTheDocument()
+    expect(screen.getByText(/正在建立页码索引，稍后引用就能带页码/)).toBeInTheDocument()
+
+    act(() => { vi.advanceTimersByTime(2_000) })
+    expect(mocks.list.refetch).toHaveBeenCalled()
+
+    mocks.list.data = {
+      items: [{ ...EXISTING, linkedSourceId: 'src-1', evidenceStatus: 'ready' }],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+    }
+    view.rerender(<BenchTree />)
+
+    expect(screen.getByText('已绑定 《my-paper.pdf》，引用会带上页码。')).toBeInTheDocument()
+    expect(screen.queryByText('索引中')).not.toBeInTheDocument()
+  })
+
+  it('索引超过两分钟只提示还在进行，不误报失败', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    mocks.list.data = {
+      items: [{ ...EXISTING, linkedSourceId: 'src-1', evidenceStatus: 'extracting' }],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+    }
+    renderWorkbench()
+
+    act(() => { vi.advanceTimersByTime(120_000) })
+
+    expect(screen.getByText(/页码索引还在进行中，已经等了两分钟/)).toBeInTheDocument()
+    expect(screen.getByText('索引中')).toBeInTheDocument()
+  })
+
+  it('索引失败时说清原因，并能重试建立索引', async () => {
+    const user = userEvent.setup()
+    mocks.list.data = {
+      items: [{ ...EXISTING, linkedSourceId: 'src-1', evidenceStatus: 'failed', evidenceErrorCode: 'no_text' }],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+    }
+    renderWorkbench()
+
+    expect(screen.getByText('页码不可用')).toBeInTheDocument()
+    expect(screen.getByText(/这份 PDF 里没有可抽取的文字，引用带不上页码/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '重试建立索引' }))
+
+    await waitFor(() => expect(mocks.reindex).toHaveBeenCalledWith('project-1', 'ref-1'))
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已重新开始建立页码索引，稍后会自动更新。')
+  })
+
+  it('删除前先摆出正文引用位置，确认后带 force 删除', async () => {
+    const user = userEvent.setup()
+    mocks.usage.mockResolvedValue({
+      cited: [{
+        citeKey: 'wang2020existing',
+        referenceId: 'ref-1',
+        title: 'An Existing Paper',
+        locations: [{ file: 'main.tex', line: 42 }],
+      }],
+      uncited: [],
+      dangling: [],
+    })
+    renderWorkbench()
+
+    await user.click(screen.getByRole('button', { name: '删除 wang2020existing' }))
+
+    expect(await screen.findByText('删除《An Existing Paper》？')).toBeInTheDocument()
+    expect(screen.getByText(/main\.tex:42/)).toBeInTheDocument()
+    expect(mocks.remove).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: '仍然删除' }))
+
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith('project-1', 'ref-1', true))
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已删除《An Existing Paper》。删除记录保留在「最近删除」里，可随时恢复。')
+  })
+
+  it('没被引用时删除是普通确认，不带 force', async () => {
+    const user = userEvent.setup()
+    renderWorkbench()
+
+    await user.click(screen.getByRole('button', { name: '删除 wang2020existing' }))
+    await user.click(await screen.findByRole('button', { name: '删除' }))
+
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith('project-1', 'ref-1', false))
+  })
+
+  it('删除失败时留在确认框里说清原因', async () => {
+    const user = userEvent.setup()
+    mocks.remove.mockRejectedValue(new FrontendApiError('还在被引用', {
+      kind: 'backend',
+      status: 409,
+      details: {
+        code: 409,
+        data: { code: 'reference_in_use', citations: [{ file: 'main.tex', line: 42 }] },
+        info: '参考文献仍被正文引用',
+      },
+    }))
+    renderWorkbench()
+
+    await user.click(screen.getByRole('button', { name: '删除 wang2020existing' }))
+    await user.click(await screen.findByRole('button', { name: '删除' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/刚刚又被正文引用/)
+    expect(screen.getByText('删除《An Existing Paper》？')).toBeInTheDocument()
+  })
+
+  it('删除确认框按 Esc 关掉且不写盘', async () => {
+    const user = userEvent.setup()
+    renderWorkbench()
+
+    await user.click(screen.getByRole('button', { name: '删除 wang2020existing' }))
+    await screen.findByText('删除《An Existing Paper》？')
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() =>
+      expect(screen.queryByText('删除《An Existing Paper》？')).not.toBeInTheDocument(),
+    )
+    expect(mocks.remove).not.toHaveBeenCalled()
+  })
+
+  it('只用键盘就能删除并恢复', async () => {
+    const user = userEvent.setup()
+    mocks.deleted.data = {
+      items: [{ ...EXISTING, state: 'deleted' }],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+    }
+    renderWorkbench()
+
+    await tabTo(user, '删除 wang2020existing')
+    await user.keyboard('{Enter}')
+    await screen.findByText('删除《An Existing Paper》？')
+    await tabTo(user, '删除')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith('project-1', 'ref-1', false))
+
+    await tabTo(user, '最近删除')
+    await user.keyboard('{Enter}')
+    await tabTo(user, '恢复 wang2020existing')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith('project-1', 'ref-1'))
+  })
+
+  it('最近删除里能看到删掉的文献并恢复', async () => {
+    const user = userEvent.setup()
+    mocks.deleted.data = {
+      items: [{ ...EXISTING, state: 'deleted' }],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+    }
+    renderWorkbench()
+
+    await user.click(screen.getByRole('button', { name: '最近删除' }))
+
+    expect(await screen.findByText('An Existing Paper')).toBeInTheDocument()
+    expect(screen.getByText(/删除记录保留在资料库中，可随时恢复/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '恢复 wang2020existing' }))
+
+    await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith('project-1', 'ref-1'))
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已恢复《An Existing Paper》。')
+  })
+
+  it('恢复撞上引用键占用时说清是谁占了', async () => {
+    const user = userEvent.setup()
+    mocks.deleted.data = {
+      items: [{ ...EXISTING, state: 'deleted' }],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+    }
+    // 服务端信封是 {code, data, info}：冲突细节在 data 里，前端必须按这个形状读。
+    mocks.restore.mockRejectedValue(new FrontendApiError('引用键冲突', {
+      kind: 'backend',
+      status: 409,
+      details: {
+        code: 409,
+        data: { code: 'cite_key_conflict', existing: { id: 'ref-9', citeKey: 'wang2020', title: 'Another Paper' } },
+        info: '同一引用键已有有效文献，恢复会撞键',
+      },
+    }))
+    renderWorkbench()
+
+    await user.click(screen.getByRole('button', { name: '最近删除' }))
+    await user.click(await screen.findByRole('button', { name: '恢复 wang2020existing' }))
+
+    expect(await screen.findByText(/引用键 wang2020 已经被《Another Paper》占用/)).toBeInTheDocument()
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 
   it('加载中显示中文占位，不白屏', () => {

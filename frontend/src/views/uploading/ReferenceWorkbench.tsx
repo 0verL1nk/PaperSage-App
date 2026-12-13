@@ -5,13 +5,14 @@
  * 前端不再解析或拼接 BibTeX。冲突一律由用户逐条选，前端只把选择原样回传，
  * 预览与执行带同一份 resolve，因此预览里看到的动作就是执行时发生的事。
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { BookMarked, Copy, RotateCw } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -19,8 +20,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { FileInput } from '@/components/ui/file-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Select,
   SelectContent,
@@ -30,18 +33,27 @@ import {
 } from '@/components/ui/select'
 import { latexKeys } from '@/lib/query-keys'
 import { friendlyErrorMessage, FrontendApiError } from '@/services/errors'
-import { useDocuments } from '@/services/files-api'
+import { useDocuments, useUploadDocument } from '@/services/files-api'
 import { createLatexFile } from '@/services/latex-api'
 import {
   bindReferenceSource,
-  conflictOptionLabel,
-  conflictReasonCopy,
+  confirmBibtexImport,
   confirmImport,
   confirmSync,
+  conflictOptionLabel,
+  conflictReasonCopy,
+  createReference,
+  deleteReference,
+  previewBibtexImport,
   previewImport,
   previewSync,
   referenceKeys,
+  referenceUsage,
+  reindexReference,
+  restoreReference,
+  useDeletedReferences,
   useReferences,
+  type CiteLocation,
   type ImportResponse,
   type Reference,
   type ReferenceImportSource,
@@ -57,6 +69,12 @@ const ARXIV_OLD_RE = /^[a-z-]+(\.[A-Z]{2})?\/\d{7}(v\d+)?$/
 const DEFAULT_BIB = 'references.bib'
 // 服务端一定会返回 conflictOptions；万一缺失，按最常见的三选一兜底，不猜原因。
 const FALLBACK_CONFLICT_OPTIONS = ['keep_db', 'use_file', 'skip']
+
+// 页码索引：每 2 秒问一次状态，最多等 2 分钟。超时只提示「还在进行」，不判失败。
+const INDEX_POLL_INTERVAL_MS = 2_000
+const INDEX_POLL_LIMIT_MS = 120_000
+
+type EntryPanel = 'doi' | 'bibtex' | 'create' | 'pdf'
 
 const ACTION_LABEL: Record<string, string> = {
   create: '新文献，导入后会写进文献库',
@@ -126,6 +144,43 @@ function importErrorCopy(error: unknown): string {
   return friendlyErrorMessage(error)
 }
 
+/** 恢复撞键时服务端会带出占用者；说清楚是谁占了，别让用户猜。 */
+function restoreErrorCopy(error: unknown): string {
+  if (error instanceof FrontendApiError && error.status === 409) {
+    // 信封形如 {code, data:{code, existing}, info}：冲突细节在 data 里。
+    const details = error.details as
+      | { data?: { code?: string; existing?: { citeKey?: string; title?: string } } }
+      | undefined
+    if (details?.data?.code === 'cite_key_conflict') {
+      const owner = details.data.existing?.title ? `《${details.data.existing.title}》` : '另一条文献'
+      return `引用键 ${details.data.existing?.citeKey ?? ''} 已经被${owner}占用。先改掉其中一条的引用键，再恢复。`
+    }
+    return '这条文献现在恢复不了：引用键可能已被占用，请刷新后再试。'
+  }
+  return importErrorCopy(error)
+}
+
+/** 删除时的 409 只有一种：确认之后正文引用又变了。不能复用导入的冲突文案。 */
+function deleteErrorCopy(error: unknown): string {
+  if (error instanceof FrontendApiError && error.status === 409) {
+    return '这篇文献可能刚刚又被正文引用了。关掉窗口重新打开文献库，看清引用位置后再删。'
+  }
+  return importErrorCopy(error)
+}
+
+/** 「San Zhang; Si Li」→ [{given:'San',family:'Zhang'}]，只有一段时当作姓氏。 */
+function parseAuthors(raw: string): { given?: string; family?: string }[] {
+  return raw
+    .split(/[;；]/)
+    .map((chunk) => chunk.trim())
+    .filter(Boolean)
+    .map((chunk) => {
+      const parts = chunk.split(/\s+/)
+      if (parts.length === 1) return { family: parts[0] }
+      return { given: parts.slice(0, -1).join(' '), family: parts[parts.length - 1] }
+    })
+}
+
 export function ReferenceWorkbench({
   open,
   onOpenChange,
@@ -139,18 +194,40 @@ export function ReferenceWorkbench({
   const queryClient = useQueryClient()
   const references = useReferences(projectId, open)
   const { data: allDocuments = [] } = useDocuments(projectId, null, true)
+  const uploadDocument = useUploadDocument(projectId, null)
 
+  const [panel, setPanel] = useState<EntryPanel>('doi')
   const [identifier, setIdentifier] = useState('')
   const [inputError, setInputError] = useState('')
   const [preview, setPreview] = useState<ImportResponse | null>(null)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState<'preview' | 'save' | 'sync' | 'bind' | null>(null)
+  const [busy, setBusy] = useState<
+    'preview' | 'save' | 'sync' | 'bind' | 'bibtex' | 'create' | 'pdf' | 'usage' | 'delete' | 'restore' | 'reindex' | null
+  >(null)
   const [search, setSearch] = useState('')
   const [target, setTarget] = useState('')
   const [conflicts, setConflicts] = useState<SyncAction[]>([])
   const [resolutions, setResolutions] = useState<ReferenceResolution>({})
   const [bindFor, setBindFor] = useState<string | null>(null)
   const [bindChoice, setBindChoice] = useState('')
+  // 从 .bib 导入
+  const [bibtex, setBibtex] = useState('')
+  const [bibPreview, setBibPreview] = useState<ImportResponse | null>(null)
+  // 新建文献
+  const [draft, setDraft] = useState({ citeKey: '', title: '', authors: '', year: '', venue: '' })
+  // 上传 PDF 并绑定
+  const [pdfFile, setPdfFile] = useState<File | null>(null)
+  const [pdfTarget, setPdfTarget] = useState('')
+  const pdfInputRef = useRef<HTMLInputElement>(null)
+  // 删除 / 最近删除
+  const [deleting, setDeleting] = useState<Reference | null>(null)
+  const [deleteCitations, setDeleteCitations] = useState<CiteLocation[]>([])
+  const [deleteError, setDeleteError] = useState('')
+  const [showDeleted, setShowDeleted] = useState(false)
+  const [restoreError, setRestoreError] = useState('')
+  // 索引轮询到 2 分钟仍未终态：只提示，不再继续打接口。
+  const [indexTimedOut, setIndexTimedOut] = useState(false)
+  const deletedReferences = useDeletedReferences(projectId, open && showDeleted)
 
   // ?? [] 每次渲染都是新数组，会让下面两个 useMemo 的依赖每轮都变。
   const items = useMemo(() => references.data?.items ?? [], [references.data])
@@ -177,6 +254,27 @@ export function ReferenceWorkbench({
         .includes(query),
     )
   }, [items, search])
+
+  const extracting = items.some((item) => item.evidenceStatus === 'extracting')
+  const refetchReferences = references.refetch
+
+  // 绑定后页码索引是异步的：每 2 秒问一次，直到 ready/failed；2 分钟还没终态就只提示。
+  useEffect(() => {
+    if (!extracting) {
+      setIndexTimedOut(false)
+      return
+    }
+    if (indexTimedOut) return
+    const startedAt = Date.now()
+    const timer = setInterval(() => {
+      if (Date.now() - startedAt >= INDEX_POLL_LIMIT_MS) {
+        setIndexTimedOut(true)
+        return
+      }
+      void refetchReferences()
+    }, INDEX_POLL_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [extracting, indexTimedOut, refetchReferences])
 
   const refreshCaches = async () => {
     await queryClient.invalidateQueries({ queryKey: referenceKeys.list(projectId) })
@@ -321,8 +419,181 @@ export function ReferenceWorkbench({
     }
   }
 
+  const handleBibPreview = async () => {
+    if (busy || !bibtex.trim()) return
+    setBusy('bibtex')
+    setError('')
+    setBibPreview(null)
+    try {
+      setBibPreview(await previewBibtexImport(projectId, bibtex, bibTarget))
+    } catch (err) {
+      setError(importErrorCopy(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleBibConfirm = async () => {
+    if (busy || !bibPreview?.planToken || !bibPreview.parseHash) return
+    setBusy('bibtex')
+    setError('')
+    try {
+      await confirmBibtexImport(projectId, {
+        content: bibtex,
+        bibPath: bibTarget,
+        planToken: bibPreview.planToken,
+        parseHash: bibPreview.parseHash,
+      })
+      toast.success(`已从 .bib 导入 ${bibPreview.summary.created} 条新文献，文献库已更新。`)
+      setBibPreview(null)
+      setBibtex('')
+      await refreshCaches()
+    } catch (err) {
+      setError(`导入没有完成：${importErrorCopy(err)}`)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleCreate = async () => {
+    if (busy) return
+    setError('')
+    const citeKey = draft.citeKey.trim()
+    const title = draft.title.trim()
+    if (!citeKey || !title) {
+      setError('引用键和标题都要填，才能新建文献。')
+      return
+    }
+    setBusy('create')
+    try {
+      await createReference(projectId, {
+        citeKey,
+        entryType: 'article',
+        title,
+        authors: parseAuthors(draft.authors),
+        year: draft.year.trim() ? Number(draft.year) : null,
+        venue: draft.venue.trim(),
+        bibPath: bibTarget,
+      })
+      toast.success(`已新建 ${citeKey}。`)
+      setDraft({ citeKey: '', title: '', authors: '', year: '', venue: '' })
+      await refreshCaches()
+    } catch (err) {
+      // 新建只会因为引用键撞车返回 409；导入的冲突文案在新建场景里会误导。
+      setError(
+        err instanceof FrontendApiError && err.status === 409
+          ? `引用键 ${citeKey} 已经被文献库里的另一条文献占用，换一个引用键再试。`
+          : importErrorCopy(err),
+      )
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handlePdfUpload = async () => {
+    if (busy || !pdfFile || !pdfTarget) return
+    setBusy('pdf')
+    setError('')
+    try {
+      const document = await uploadDocument.mutateAsync({ file: pdfFile })
+      if (document.sourceId) {
+        await bindReferenceSource(projectId, pdfTarget, document.sourceId)
+        toast.success('已上传并绑定这份 PDF，页码会在索引完成后可用。')
+      } else {
+        // 索引来源是异步建的：上传成功但暂时拿不到 sourceId，不能假装已经绑定。
+        toast.success('PDF 已上传。等页码索引建好后，回到文献库点「绑定 PDF」即可。')
+      }
+      setPdfFile(null)
+      setPdfTarget('')
+      await refreshCaches()
+    } catch (err) {
+      setError(importErrorCopy(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const askDelete = async (item: Reference) => {
+    if (busy) return
+    setBusy('usage')
+    setError('')
+    setDeleteError('')
+    try {
+      // 删除前先查正文引用：被引用时先把位置摆给用户看，再二次确认。
+      const usage = await referenceUsage(projectId, item.id)
+      setDeleteCitations(usage.cited.flatMap((entry) => entry.locations))
+      setDeleting(item)
+    } catch (err) {
+      setError(importErrorCopy(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!deleting) return
+    setBusy('delete')
+    setDeleteError('')
+    try {
+      await deleteReference(projectId, deleting.id, deleteCitations.length > 0)
+      toast.success(`已删除《${deleting.title}》。删除记录保留在「最近删除」里，可随时恢复。`)
+      setDeleting(null)
+      setDeleteCitations([])
+      await refreshCaches()
+    } catch (err) {
+      setDeleteError(deleteErrorCopy(err))
+      throw err // 让确认框保持打开并展示原因。
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleRestore = async (item: Reference) => {
+    if (busy) return
+    setBusy('restore')
+    setRestoreError('')
+    try {
+      await restoreReference(projectId, item.id)
+      toast.success(`已恢复《${item.title}》。`)
+      await refreshCaches()
+      await deletedReferences.refetch()
+    } catch (err) {
+      setRestoreError(restoreErrorCopy(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleReindex = async (item: Reference) => {
+    if (busy) return
+    setBusy('reindex')
+    setError('')
+    try {
+      await reindexReference(projectId, item.id)
+      setIndexTimedOut(false)
+      toast.success('已重新开始建立页码索引，稍后会自动更新。')
+      await refreshCaches()
+    } catch (err) {
+      setError(importErrorCopy(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const entry = preview?.entries[0]
   const resolved = preview?.resolved
+
+  // 删除是不可逆动作里最容易误伤的一步：被正文引用时先把位置摆出来，再让用户决定。
+  const deleteDescription = deleting
+    ? [
+        `引用键 ${deleting.citeKey}。删除后，正文里已经写好的引用不会自动改掉；文献的删除记录会保留在「最近删除」里，可随时恢复。`,
+        deleteCitations.length > 0
+          ? `这篇文献还在正文里被引用（${deleteCitations.map((location) => `${location.file}:${location.line}`).join('、')}）。继续删除会让这些引用指向不存在的条目，编译时可能报错。`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : ''
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -338,7 +609,15 @@ export function ReferenceWorkbench({
 
         <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto lg:grid-cols-[400px_minmax(0,1fr)] lg:overflow-hidden">
           <section className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-1">
-            <h3 className="text-sm font-semibold">导入文献</h3>
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold">添加文献</h3>
+              <div role="group" aria-label="添加文献的方式" className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant={panel === 'doi' ? 'default' : 'outline'} className="min-h-10 text-xs" onClick={() => setPanel('doi')}>DOI / arXiv</Button>
+                <Button type="button" size="sm" variant={panel === 'bibtex' ? 'default' : 'outline'} className="min-h-10 text-xs" onClick={() => setPanel('bibtex')}>从 .bib 导入</Button>
+                <Button type="button" size="sm" variant={panel === 'create' ? 'default' : 'outline'} className="min-h-10 text-xs" onClick={() => setPanel('create')}>新建文献</Button>
+                <Button type="button" size="sm" variant={panel === 'pdf' ? 'default' : 'outline'} className="min-h-10 text-xs" onClick={() => setPanel('pdf')}>上传 PDF 并绑定</Button>
+              </div>
+            </div>
 
             {isGuest ? (
               <div className="rounded-lg border border-border/60 bg-muted/30 p-4 text-body-sm">
@@ -349,6 +628,14 @@ export function ReferenceWorkbench({
               </div>
             ) : (
               <>
+                {error ? (
+                  <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-caption text-destructive">
+                    <p className="break-words">{error}</p>
+                  </div>
+                ) : null}
+
+                {panel === 'doi' ? (
+                  <>
                 <div className="space-y-1.5">
                   <Label htmlFor="reference-identifier" className="text-caption">DOI 或 arXiv 编号</Label>
                   <div className="flex flex-col gap-2 sm:flex-row">
@@ -380,12 +667,6 @@ export function ReferenceWorkbench({
                     </p>
                   )}
                 </div>
-
-                {error ? (
-                  <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-caption text-destructive">
-                    <p className="break-words">{error}</p>
-                  </div>
-                ) : null}
 
                 {resolved && entry ? (
                   <div className="space-y-3 rounded-lg border border-border/60 p-3">
@@ -432,25 +713,225 @@ export function ReferenceWorkbench({
                     </div>
                   </div>
                 ) : null}
+                  </>
+                ) : null}
+
+                {panel === 'bibtex' ? (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="bibtex-content" className="text-caption">BibTeX 内容</Label>
+                      <Textarea
+                        id="bibtex-content"
+                        value={bibtex}
+                        onChange={(event) => { setBibtex(event.target.value); setBibPreview(null) }}
+                        placeholder={'@article{key,\n  title = {标题},\n  author = {作者},\n  year = {2024}\n}'}
+                        className="min-h-32 font-mono text-[12px]"
+                      />
+                      <p className="text-caption text-muted-foreground">
+                        把 .bib 文件里的条目粘贴进来，解析后可以先核对再写入。
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => void handleBibPreview()}
+                      disabled={busy !== null || !bibtex.trim()}
+                      className="min-h-11"
+                    >
+                      {busy === 'bibtex' ? '正在解析…' : '解析并预览'}
+                    </Button>
+
+                    {bibPreview ? (
+                      <div className="space-y-2 rounded-lg border border-border/60 p-3">
+                        <p className="text-caption">
+                          将新建 {bibPreview.summary.created} 条 · 更新 {bibPreview.summary.updated} 条 · 跳过 {bibPreview.summary.skipped} 条 · 失败 {bibPreview.summary.errors} 条
+                        </p>
+                        <ul className="max-h-40 space-y-1 overflow-y-auto">
+                          {bibPreview.entries.map((item) => (
+                            <li key={item.citeKey} className="text-caption">
+                              <span className="break-all font-mono">{item.citeKey}</span>
+                              <span className="text-muted-foreground"> — {ACTION_LABEL[item.action] ?? '导入前请先核对'}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            onClick={() => void handleBibConfirm()}
+                            disabled={busy !== null || !bibPreview.planToken || !bibPreview.parseHash}
+                            className="min-h-11"
+                          >
+                            {busy === 'bibtex' ? '正在导入…' : '确认导入'}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => setBibPreview(null)}
+                            disabled={busy !== null}
+                            className="min-h-11"
+                          >
+                            取消
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {panel === 'create' ? (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="draft-citeKey" className="text-caption">引用键</Label>
+                      <Input
+                        id="draft-citeKey"
+                        value={draft.citeKey}
+                        onChange={(event) => setDraft({ ...draft, citeKey: event.target.value })}
+                        placeholder="例如 zhang2024study"
+                        className="min-h-11"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="draft-title" className="text-caption">标题</Label>
+                      <Input
+                        id="draft-title"
+                        value={draft.title}
+                        onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                        className="min-h-11"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="draft-authors" className="text-caption">作者</Label>
+                      <Input
+                        id="draft-authors"
+                        value={draft.authors}
+                        onChange={(event) => setDraft({ ...draft, authors: event.target.value })}
+                        placeholder="多位作者用分号分隔，如 San Zhang; Si Li"
+                        className="min-h-11"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="draft-year" className="text-caption">年份</Label>
+                        <Input
+                          id="draft-year"
+                          inputMode="numeric"
+                          value={draft.year}
+                          onChange={(event) => setDraft({ ...draft, year: event.target.value.replace(/\D/g, '') })}
+                          className="min-h-11"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="draft-venue" className="text-caption">期刊 / 会议</Label>
+                        <Input
+                          id="draft-venue"
+                          value={draft.venue}
+                          onChange={(event) => setDraft({ ...draft, venue: event.target.value })}
+                          className="min-h-11"
+                        />
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => void handleCreate()}
+                      disabled={busy !== null}
+                      className="min-h-11"
+                    >
+                      {busy === 'create' ? '正在新建…' : '创建这条文献'}
+                    </Button>
+                  </div>
+                ) : null}
+
+                {panel === 'pdf' ? (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-caption">PDF 文件</Label>
+                      <FileInput
+                        ref={pdfInputRef}
+                        accept="application/pdf"
+                        onChange={(event) => setPdfFile(event.target.files?.[0] ?? null)}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="min-h-11"
+                          onClick={() => pdfInputRef.current?.click()}
+                        >
+                          {pdfFile ? '重新选择 PDF' : '选择 PDF'}
+                        </Button>
+                        <span className="min-w-0 break-all text-caption text-muted-foreground">
+                          {pdfFile ? pdfFile.name : '还没有选择文件'}
+                        </span>
+                      </div>
+                    </div>
+                    {items.length === 0 ? (
+                      <div className="space-y-2">
+                        <p className="text-caption text-muted-foreground">
+                          还没有可绑定的文献。先新建一条，再回来把 PDF 绑上去。
+                        </p>
+                        <Button type="button" variant="outline" className="min-h-11" onClick={() => setPanel('create')}>
+                          去新建文献
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="space-y-1.5">
+                          <Label className="text-caption">绑定到哪条文献</Label>
+                          <Select value={pdfTarget} onValueChange={setPdfTarget}>
+                            <SelectTrigger className="min-h-11 w-full" aria-label="绑定到哪条文献">
+                              <SelectValue placeholder="选择一条文献" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {items.map((item) => (
+                                <SelectItem key={item.id} value={item.id}>{item.citeKey}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <Button
+                          type="button"
+                          onClick={() => void handlePdfUpload()}
+                          disabled={busy !== null || !pdfFile || !pdfTarget}
+                          className="min-h-11"
+                        >
+                          {busy === 'pdf' ? '正在上传…' : '上传并绑定'}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                ) : null}
               </>
             )}
           </section>
 
           <section className="min-w-0 space-y-2 lg:flex lg:min-h-0 lg:flex-col lg:overflow-hidden">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">已有文献（{references.data?.total ?? 0}）</h3>
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-9 shrink-0 text-xs"
-                onClick={() => void handleSync()}
-                disabled={isGuest || busy !== null || items.length === 0}
-              >
-                {busy === 'sync' ? '正在同步…' : `同步到 ${bibTarget}`}
-              </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">
+                {showDeleted ? '最近删除' : `已有文献（${references.data?.total ?? 0}）`}
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="min-h-9 shrink-0 text-xs"
+                  onClick={() => { setShowDeleted((value) => !value); setRestoreError('') }}
+                >
+                  {showDeleted ? '返回文献列表' : '最近删除'}
+                </Button>
+                {showDeleted ? null : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-9 shrink-0 text-xs"
+                    onClick={() => void handleSync()}
+                    disabled={isGuest || busy !== null || items.length === 0}
+                  >
+                    {busy === 'sync' ? '正在同步…' : `同步到 ${bibTarget}`}
+                  </Button>
+                )}
+              </div>
             </div>
 
-            {conflicts.length > 0 ? (
+            {!showDeleted && conflicts.length > 0 ? (
               <div className="shrink-0 space-y-2 rounded-lg border border-border/60 bg-muted/30 p-3">
                 <h4 className="text-sm font-semibold">
                   有 {conflicts.length} 条需要你先决定怎么处理
@@ -537,6 +1018,43 @@ export function ReferenceWorkbench({
               </div>
             ) : null}
 
+            {showDeleted ? (
+              <div className="space-y-2">
+                <p className="text-caption text-muted-foreground">
+                  文献的删除记录保留在资料库中，可随时恢复。
+                </p>
+                {restoreError ? (
+                  <p role="alert" className="text-caption text-destructive">{restoreError}</p>
+                ) : null}
+                {deletedReferences.isPending ? (
+                  <p className="text-caption text-muted-foreground">正在读取最近删除…</p>
+                ) : (deletedReferences.data?.items.length ?? 0) === 0 ? (
+                  <p className="text-caption text-muted-foreground">
+                    最近删除是空的。删除的文献会先放在这里，可以随时恢复。
+                  </p>
+                ) : (
+                  <ul className="min-h-0 divide-y divide-border/60 overflow-y-auto">
+                    {deletedReferences.data?.items.map((item) => (
+                      <li key={item.id} className="space-y-1.5 py-2">
+                        <p className="line-clamp-2 break-words text-body-sm font-medium">{item.title}</p>
+                        <p className="break-all font-mono text-[12px]">{item.citeKey}</p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="min-h-10 text-xs"
+                          aria-label={`恢复 ${item.citeKey}`}
+                          onClick={() => void handleRestore(item)}
+                          disabled={busy !== null}
+                        >
+                          {busy === 'restore' ? '正在恢复…' : '恢复'}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : (
+              <>
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -544,6 +1062,12 @@ export function ReferenceWorkbench({
               className="min-h-10 shrink-0"
               aria-label="搜索引用键、标题或作者"
             />
+
+            {extracting && indexTimedOut ? (
+              <p className="text-caption text-muted-foreground">
+                页码索引还在进行中，已经等了两分钟。文献现在就能编辑和引用，稍后回到文献库再看一眼状态即可。
+              </p>
+            ) : null}
 
             {references.isPending ? (
               <p className="text-caption text-muted-foreground">正在读取文献库…</p>
@@ -555,7 +1079,9 @@ export function ReferenceWorkbench({
                 </Button>
               </div>
             ) : items.length === 0 ? (
-              <p className="text-caption text-muted-foreground">还没有文献。导入第一篇后，这里会显示它。</p>
+              <p className="text-caption text-muted-foreground">
+                还没有文献。在左边选一种方式添加第一条：粘贴 DOI / arXiv 编号、导入 .bib 条目、手动新建，或上传 PDF 并绑定。
+              </p>
             ) : filtered.length === 0 ? (
               <p className="text-caption text-muted-foreground">没有找到匹配的文献。</p>
             ) : (
@@ -565,7 +1091,15 @@ export function ReferenceWorkbench({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 space-y-1">
                         <p className="line-clamp-2 break-words text-body-sm font-medium">{item.title}</p>
-                        <p className="break-all font-mono text-[12px]">{item.citeKey}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="break-all font-mono text-[12px]">{item.citeKey}</p>
+                          {item.evidenceStatus === 'extracting' ? (
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">索引中</span>
+                          ) : null}
+                          {item.evidenceStatus === 'failed' ? (
+                            <span className="rounded bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning-strong">页码不可用</span>
+                          ) : null}
+                        </div>
                         <p className="truncate text-caption text-muted-foreground">
                           {[authorLine(item.authors), item.year, item.venue].filter(Boolean).join(' · ')}
                         </p>
@@ -632,15 +1166,38 @@ export function ReferenceWorkbench({
                             </div>
                           </div>
                         ) : (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="min-h-10 text-xs"
-                            onClick={() => { setBindFor(item.id); setBindChoice('') }}
-                            disabled={busy !== null}
-                          >
-                            {item.linkedSourceId ? '改绑 PDF' : '绑定 PDF'}
-                          </Button>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="min-h-10 text-xs"
+                              onClick={() => { setBindFor(item.id); setBindChoice('') }}
+                              disabled={busy !== null}
+                            >
+                              {item.linkedSourceId ? '改绑 PDF' : '绑定 PDF'}
+                            </Button>
+                            {item.evidenceStatus === 'failed' ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="min-h-10 text-xs"
+                                onClick={() => void handleReindex(item)}
+                                disabled={busy !== null}
+                              >
+                                {busy === 'reindex' ? '正在重试…' : '重试建立索引'}
+                              </Button>
+                            ) : null}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              className="min-h-10 text-xs text-destructive"
+                              aria-label={`删除 ${item.citeKey}`}
+                              onClick={() => void askDelete(item)}
+                              disabled={busy !== null}
+                            >
+                              删除
+                            </Button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -648,12 +1205,26 @@ export function ReferenceWorkbench({
                 ))}
               </ul>
             )}
+              </>
+            )}
           </section>
         </div>
 
         <p className="shrink-0 text-caption text-muted-foreground">
           文献信息来自 Crossref 与 arXiv，导入前请自己核对标题、作者与年份。
         </p>
+
+        <ConfirmDialog
+          open={deleting !== null}
+          onOpenChange={(next) => { if (!next) { setDeleting(null); setDeleteCitations([]); setDeleteError('') } }}
+          title={deleting ? `删除《${deleting.title}》？` : '删除这条文献？'}
+          description={deleteDescription}
+          confirmText={deleteCitations.length > 0 ? '仍然删除' : '删除'}
+          cancelText="先不删"
+          onConfirm={handleDelete}
+          isPending={busy === 'delete'}
+          errorMessage={deleteError}
+        />
       </DialogContent>
     </Dialog>
   )
