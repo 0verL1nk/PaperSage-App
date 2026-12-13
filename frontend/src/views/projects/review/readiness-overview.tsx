@@ -40,6 +40,9 @@ export function ReadinessOverview({
 }) {
   const count = (severity: ReviewFinding['severity']) =>
     findings.filter((finding) => finding.severity === severity).length
+  const high = count('high')
+  const medium = count('medium')
+  const low = count('low')
   const uncovered = dimensions.filter(
     (dimension) => dimension.status !== 'checked' && dimension.status !== 'findings',
   ).length
@@ -70,9 +73,9 @@ export function ReadinessOverview({
       actions={<StatusBadge tone="neutral">不作通过判定</StatusBadge>}
       contentClassName="grid grid-cols-2 gap-3 xl:grid-cols-4"
     >
-      <Stat label="阻断" value={value(count('high'))} hint="会让评审直接卡住的问题" tone="danger" />
-      <Stat label="严重" value={value(count('medium'))} hint="结论或依据站不住" tone="warning" />
-      <Stat label="建议" value={value(count('low'))} hint="能改更好，不改也能交" tone="neutral" />
+      <Stat label="阻断" value={value(high)} hint="会让评审直接卡住的问题" tone={hasResult && high > 0 ? 'danger' : 'neutral'} />
+      <Stat label="严重" value={value(medium)} hint="结论或依据站不住" tone={hasResult && medium > 0 ? 'warning' : 'neutral'} />
+      <Stat label="建议" value={value(low)} hint="能改更好，不改也能交" tone="neutral" />
       <Stat label="未覆盖" value={hasResult ? uncovered : '—'} hint={uncoveredHint} tone="neutral" />
     </SectionCard>
   )

@@ -9,6 +9,7 @@ import { AuthPage } from '@/views/auth/auth-page'
 import { setSessionTokens, useSessionStore } from '@/store'
 
 const navigateMock = vi.fn()
+const searchState: { current: { redirect?: unknown } } = { current: {} }
 const toastSuccessMock = vi.fn()
 const toastWarningMock = vi.fn()
 
@@ -36,6 +37,7 @@ vi.mock('@tanstack/react-router', async () => {
   return {
     ...actual,
     useNavigate: () => navigateMock,
+    useSearch: () => searchState.current,
     Link: ({ to, children, ...props }: { to: string; children: React.ReactNode; className?: string }) => (
       <a href={to} {...props}>{children}</a>
     ),
@@ -60,6 +62,7 @@ function renderAuthPage() {
 describe('AuthPage', () => {
   beforeEach(() => {
     navigateMock.mockReset()
+    searchState.current = {}
     toastSuccessMock.mockReset()
     toastWarningMock.mockReset()
     vi.mocked(loginWithPassword).mockReset()
@@ -340,6 +343,41 @@ describe('AuthPage', () => {
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/app/projects',
     })
+  })
+
+  it('returns to the page that asked for login', async () => {
+    const user = userEvent.setup()
+    searchState.current = { redirect: '/project/p1/review' }
+    vi.mocked(loginWithPassword).mockResolvedValue({
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
+    })
+
+    renderAuthPage()
+    await user.click(screen.getByRole('button', { name: '使用密码登录' }))
+    await user.type(screen.getByLabelText('邮箱或用户名'), 'alice')
+    await user.type(screen.getByLabelText('密码'), 'Pass1234')
+    await user.click(screen.getByRole('button', { name: '登录' }))
+
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: '/project/p1/review' }))
+    expect(navigateMock).not.toHaveBeenCalledWith({ to: '/app/projects' })
+  })
+
+  it('ignores redirect targets outside the site', async () => {
+    const user = userEvent.setup()
+    searchState.current = { redirect: '//evil.example.com' }
+    vi.mocked(loginWithPassword).mockResolvedValue({
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
+    })
+
+    renderAuthPage()
+    await user.click(screen.getByRole('button', { name: '使用密码登录' }))
+    await user.type(screen.getByLabelText('邮箱或用户名'), 'alice')
+    await user.type(screen.getByLabelText('密码'), 'Pass1234')
+    await user.click(screen.getByRole('button', { name: '登录' }))
+
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: '/app/projects' }))
   })
 
   it('toggles password visibility with a labeled control', async () => {

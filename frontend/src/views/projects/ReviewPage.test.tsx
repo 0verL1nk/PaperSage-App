@@ -216,6 +216,10 @@ describe('ReviewPage 检查工作台', () => {
 
     expect(screen.getByText('登录后使用提交前检查')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /开始检查/ })).toBeNull()
+    const loginLink = screen.getByRole('link', { name: '去登录' })
+    expect(loginLink.getAttribute('data-to')).toBe('/auth')
+    // 登录后回到当前检查页，而不是把所有游客都丢到项目列表。
+    expect(loginLink.getAttribute('data-search')).toContain('"redirect":"/project/project-1/review"')
   })
 
   it('模型额度用尽时说清是模型不可用，并给出配置模型入口', () => {

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useState, type ChangeEvent, type ReactNode } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { CircleAlert, Eye, EyeOff, HardDrive } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -169,6 +169,13 @@ function Field({
 
 export function AuthPage() {
   const navigate = useNavigate()
+  const search = useSearch({ strict: false }) as { redirect?: unknown }
+  // 只接受站内路径，避免登录后被带去外部地址。
+  const afterAuthPath = typeof search.redirect === 'string'
+    && search.redirect.startsWith('/')
+    && !search.redirect.startsWith('//')
+    ? search.redirect
+    : '/app/projects'
   const accessToken = useSessionStore((state) => state.accessToken)
   const loginMutation = useLoginMutation()
   const sendCodeMutation = useSendEmailCodeMutation()
@@ -201,9 +208,9 @@ export function AuthPage() {
 
   useEffect(() => {
     if (accessToken && !savingPassword) {
-      navigate({ to: '/app/projects' })
+      navigate({ to: afterAuthPath })
     }
-  }, [accessToken, savingPassword, navigate])
+  }, [accessToken, savingPassword, navigate, afterAuthPath])
 
   const loginForm = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -222,7 +229,7 @@ export function AuthPage() {
       const tokens = await loginMutation.mutateAsync(values)
       setSessionTokens(tokens)
       toast.success('登录成功', { description: '欢迎回来。' })
-      await navigate({ to: '/app/projects' })
+      await navigate({ to: afterAuthPath })
     } catch (error) {
       setFormError(getErrorMessage(error))
       setNeedsVerify(isVerifyRequired(error))
@@ -242,7 +249,7 @@ export function AuthPage() {
           ? '已为你创建 PaperSage 账号。可随时在「设置 → 账号与安全」中设置登录密码。'
           : '欢迎回来。',
       })
-      await navigate({ to: '/app/projects' })
+      await navigate({ to: afterAuthPath })
     } catch (error) {
       setFormError(getErrorMessage(error))
     }
@@ -276,7 +283,7 @@ export function AuthPage() {
       } finally {
         setSavingPassword(false)
       }
-      await navigate({ to: '/app/projects' })
+      await navigate({ to: afterAuthPath })
     } catch (error) {
       setFormError(getErrorMessage(error))
     }

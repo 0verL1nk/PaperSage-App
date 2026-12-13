@@ -214,7 +214,7 @@ export function PreparePage() {
         <Card className="rounded-2xl border-border/50 shadow-sm">
           <CardHeader className="px-4 pb-2 pt-4">
             <div className="flex items-center justify-between gap-2">
-              <CardTitle className="text-sm">接下来可以聊</CardTitle>
+              <CardTitle className="text-sm">{isGuest ? '蓝图待补内容' : '接下来可以聊'}</CardTitle>
               <Badge variant="outline" className="font-normal">{missing.length ? `${missing.length} 个待探索方向` : '蓝图已较完整'}</Badge>
             </div>
           </CardHeader>
@@ -254,9 +254,14 @@ export function PreparePage() {
             <h2 className="mt-4 text-lg font-semibold">AI 助手需要登录后使用</h2>
             {/* break-keep 只在空格处断行；「AI 模型」整体不拆，避免断成「AI 模 / 型」。 */}
             <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground break-keep break-words">项目仅保存在本机。登录后配置 <span className="whitespace-nowrap">AI 模型</span>即可使用。</p>
-            <Button asChild className="mt-5 min-h-11">
-              <Link to="/auth">去登录</Link>
-            </Button>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button asChild className="min-h-11">
+                <Link to="/auth" search={{ redirect: `/project/${projectId}/prepare` }}>去登录</Link>
+              </Button>
+              <Button asChild variant="outline" className="min-h-11">
+                <Link to="/project/$projectId/writing" params={{ projectId }}>先去论文撰写</Link>
+              </Button>
+            </div>
           </div>
         ) : <AiPanel projectId={projectId} mode="preparation" />}
       </section>
