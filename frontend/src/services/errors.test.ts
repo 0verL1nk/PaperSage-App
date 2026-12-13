@@ -37,12 +37,24 @@ describe('translateBackendInfo', () => {
     expect(translateBackendInfo('请求参数验证失败，请检查输入')).toBe('请求参数验证失败，请检查输入')
   })
 
-  it.each(['field validation failed', 'plan_stale', 'expected_revision_conflict'])(
-    'never renders unmapped machine string %s',
-    (raw) => {
-      expect(translateBackendInfo(raw)).toBe('操作失败，请稍后重试。')
-    },
-  )
+  // 机器串/英文栈信息一律不外泄：任意未登记的字符串都必须换成中文兜底。
+  it.each([
+    'field validation failed',
+    'plan_stale',
+    'expected_revision_conflict',
+    'dangling_anchor',
+    'upstream_unavailable',
+    'internal_error',
+    'reference_in_use',
+    'cite_key_conflict',
+    "KeyError: 'items'",
+    'sql: no rows in result set',
+    'ECONNREFUSED 127.0.0.1:5432',
+  ])('never renders unmapped machine string %s', (raw) => {
+    const zh = translateBackendInfo(raw)
+    expect(zh).toBe('操作失败，请稍后重试。')
+    expect(zh).toMatch(/[一-鿿]/)
+  })
 })
 
 describe('normalizeApiError', () => {

@@ -23,6 +23,7 @@ import {
 import { FileInput } from '@/components/ui/file-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import {
   Select,
@@ -32,9 +33,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { latexKeys } from '@/lib/query-keys'
+import { PAGE_QUERY_TIMEOUT_MS } from '@/services'
 import { friendlyErrorMessage, FrontendApiError } from '@/services/errors'
 import { useDocuments, useUploadDocument } from '@/services/files-api'
-import { createLatexFile } from '@/services/latex-api'
+import { createLatexFile, fetchLatexFiles } from '@/services/latex-api'
 import {
   bindReferenceSource,
   confirmBibtexImport,
@@ -59,6 +61,7 @@ import {
   type ReferenceImportSource,
   type ReferenceResolution,
   type SyncAction,
+  type SyncResponse,
 } from '@/services/references-api'
 import { reviewKeys } from '@/services/review-api'
 import { useSessionStore } from '@/store'
@@ -83,6 +86,87 @@ const ACTION_LABEL: Record<string, string> = {
   restore: '这条文献在回收站，导入后会恢复',
   skip: '这条文献已存在，不会重复导入',
   error: '这条文献暂时无法导入',
+}
+
+/** 结果汇总里的逐条状态；与预览用的 ACTION_LABEL 分开，避免「会导入」的时态出现在结果里。 */
+const OUTCOME_ACTION_LABEL: Record<string, string> = {
+  create: '新建',
+  update: '更新',
+  unchanged: '重复，未改动',
+  restore: '恢复',
+  skip: '跳过',
+  error: '失败',
+  clean: '一致',
+  delete: '已从 .bib 移除',
+  conflict: '未解决',
+}
+
+// 请求超过 2 秒还没回来，才补一条进度说明，短请求不闪烁。
+const SLOW_PROGRESS_DELAY_MS = 2_000
+const BIB_ENTRY_LINE_RE = /^\s*@[A-Za-z]+\s*[{(]/
+
+type OutcomeEntry = { citeKey: string; action: string; message?: string }
+
+/** 一次导入/同步走完后给用户看的结果；wrote 为 false 时不能声称 .bib 已写入。 */
+type ReferenceOutcome = {
+  created: number
+  updated: number
+  unchanged: number
+  conflict: number
+  failed: number
+  restored: number
+  deleted: number
+  wrote: boolean
+  revision: number | null
+  bibPath: string
+  entries: OutcomeEntry[]
+}
+
+type ApplySyncResult =
+  | { status: 'applied'; response: SyncResponse; wrote: boolean }
+  | { status: 'conflict'; count: number }
+
+function countBibEntries(text: string): number {
+  return text.split(/\r?\n/).filter((line) => BIB_ENTRY_LINE_RE.test(line)).length
+}
+
+function importOutcome(result: ImportResponse, bibPath: string): ReferenceOutcome {
+  return {
+    created: result.summary.created,
+    updated: result.summary.updated,
+    unchanged: result.summary.unchanged + result.summary.skipped,
+    conflict: 0,
+    failed: result.summary.errors,
+    restored: result.summary.restored,
+    deleted: 0,
+    wrote: false,
+    revision: null,
+    bibPath,
+    entries: result.entries.map((entry) => ({
+      citeKey: entry.citeKey,
+      action: entry.action,
+      message: entry.message,
+    })),
+  }
+}
+
+function syncOutcome(result: SyncResponse, bibPath: string): ReferenceOutcome {
+  return {
+    created: result.summary.created,
+    updated: result.summary.updated,
+    unchanged: result.summary.clean + result.summary.skipped,
+    conflict: result.summary.conflict,
+    failed: result.summary.error,
+    restored: result.summary.restored,
+    deleted: result.summary.deleted,
+    wrote: false,
+    revision: null,
+    bibPath,
+    // clean 只说明本来就一致，逐条列出会淹没真正变化或需要关注的条目。
+    entries: result.actions
+      .filter((action) => action.action !== 'clean')
+      .map((action) => ({ citeKey: action.citeKey, action: action.action })),
+  }
 }
 
 function classifyIdentifier(raw: string): { kind: ReferenceImportSource; value: string } | null {
@@ -227,6 +311,10 @@ export function ReferenceWorkbench({
   const [restoreError, setRestoreError] = useState('')
   // 索引轮询到 2 分钟仍未终态：只提示，不再继续打接口。
   const [indexTimedOut, setIndexTimedOut] = useState(false)
+  // 导入/同步完成后的结果汇总与逐条明细。
+  const [outcome, setOutcome] = useState<ReferenceOutcome | null>(null)
+  // 慢请求超过 2 秒才显示的进度说明；短请求不闪。
+  const [slowBusy, setSlowBusy] = useState(false)
   const deletedReferences = useDeletedReferences(projectId, open && showDeleted)
 
   // ?? [] 每次渲染都是新数组，会让下面两个 useMemo 的依赖每轮都变。
@@ -244,6 +332,16 @@ export function ReferenceWorkbench({
     [items],
   )
   const bibTarget = target || bibOptions[0] || DEFAULT_BIB
+  // 慢请求的进度条数：同步按库里的条数，.bib 解析按行首 @ 条数粗估（真实结果以服务端预览为准）。
+  const slowCount =
+    busy === 'sync'
+      ? Math.max(1, items.length)
+      : busy === 'bibtex'
+        ? Math.max(1, bibPreview?.entries.length ?? countBibEntries(bibtex))
+        : busy === 'preview' || busy === 'save'
+          ? 1
+          : null
+
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
     if (!query) return items
@@ -276,6 +374,16 @@ export function ReferenceWorkbench({
     return () => clearInterval(timer)
   }, [extracting, indexTimedOut, refetchReferences])
 
+  // 慢请求（DOI 查询、.bib 解析、同步）超过 2 秒才补进度，避免一闪而过。
+  useEffect(() => {
+    if (busy !== 'preview' && busy !== 'save' && busy !== 'bibtex' && busy !== 'sync') {
+      setSlowBusy(false)
+      return
+    }
+    const timer = setTimeout(() => setSlowBusy(true), SLOW_PROGRESS_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [busy])
+
   const refreshCaches = async () => {
     await queryClient.invalidateQueries({ queryKey: referenceKeys.list(projectId) })
     await queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
@@ -284,22 +392,39 @@ export function ReferenceWorkbench({
     await queryClient.invalidateQueries({ queryKey: reviewKeys.options(projectId) })
   }
 
+  /** .bib 的修订号只是补充信息：读不到就不显示，不能因此把导入判失败。 */
+  const currentBibRevision = async (bibPath: string): Promise<number | null> => {
+    try {
+      const files = await queryClient.fetchQuery({
+        queryKey: latexKeys.files(projectId),
+        queryFn: () => fetchLatexFiles(projectId, { skipGlobalLoading: true, timeout: PAGE_QUERY_TIMEOUT_MS }),
+      })
+      return files.find((file) => file.file_path === bibPath)?.revision ?? null
+    } catch {
+      return null
+    }
+  }
+
   /**
    * 预览 → 无冲突就执行。有冲突时只把冲突交给界面，什么都不写。
    * 预览与执行用同一份 resolve，保证「看到什么就写什么」。
    */
-  const applySync = async (bibPath: string, resolve: ReferenceResolution): Promise<boolean> => {
+  const applySync = async (
+    bibPath: string,
+    resolve: ReferenceResolution,
+  ): Promise<ApplySyncResult> => {
     const plan = await previewSync(projectId, bibPath, resolve)
     const pending = plan.actions.filter((action) => action.action === 'conflict')
     if (pending.length > 0) {
       setConflicts(pending)
       setResolutions(resolve)
-      return false
+      return { status: 'conflict', count: pending.length }
     }
-    if (plan.planToken) await confirmSync(projectId, { bibPath, planToken: plan.planToken, resolve })
     setConflicts([])
     setResolutions({})
-    return true
+    if (!plan.planToken) return { status: 'applied', response: plan, wrote: false }
+    const response = await confirmSync(projectId, { bibPath, planToken: plan.planToken, resolve })
+    return { status: 'applied', response, wrote: true }
   }
 
   const handlePreview = async () => {
@@ -328,9 +453,12 @@ export function ReferenceWorkbench({
     if (entry.action === 'error') return
     setBusy('save')
     setError('')
+    setOutcome(null)
     try {
+      // 无变化时服务端不会重复落库，汇总沿用预览结果；有变化时以确认的返回为准。
+      let applied = preview
       if (entry.action !== 'unchanged') {
-        await confirmImport(projectId, {
+        applied = await confirmImport(projectId, {
           source: preview.source as ReferenceImportSource,
           identifier: preview.resolved.doi || preview.resolved.arxivId || '',
           bibPath: bibTarget,
@@ -341,7 +469,8 @@ export function ReferenceWorkbench({
       }
       // sync 要求 .bib 已存在；已存在时创建会失败，直接忽略交给 sync。
       await createLatexFile(projectId, bibTarget, '').catch(() => undefined)
-      const wrote = await applySync(bibTarget, {})
+      const synced = await applySync(bibTarget, {})
+      const wrote = synced.status === 'applied' && synced.wrote
       setPreview(null)
       setIdentifier('')
       toast.success(
@@ -352,6 +481,12 @@ export function ReferenceWorkbench({
           : `已导入 ${entry.citeKey}；${bibTarget} 里有需要你先决定的冲突。`,
       )
       await refreshCaches()
+      setOutcome({
+        ...importOutcome(applied, bibTarget),
+        conflict: synced.status === 'conflict' ? synced.count : 0,
+        wrote,
+        revision: wrote ? await currentBibRevision(bibTarget) : null,
+      })
     } catch (err) {
       setError(`${importErrorCopy(err)}；文献库没有被重复写入。`)
     } finally {
@@ -363,11 +498,17 @@ export function ReferenceWorkbench({
     if (busy) return
     setBusy('sync')
     setError('')
+    setOutcome(null)
     try {
-      if (await applySync(bibTarget, {})) {
-        toast.success(`已把文献库同步到 ${bibTarget}。`)
-        await refreshCaches()
-      }
+      const synced = await applySync(bibTarget, {})
+      if (synced.status === 'conflict') return
+      toast.success(`已把文献库同步到 ${bibTarget}。`)
+      await refreshCaches()
+      setOutcome({
+        ...syncOutcome(synced.response, bibTarget),
+        wrote: synced.wrote,
+        revision: synced.wrote ? await currentBibRevision(bibTarget) : null,
+      })
     } catch (err) {
       setError(importErrorCopy(err))
     } finally {
@@ -379,13 +520,20 @@ export function ReferenceWorkbench({
     if (busy || unresolved.length > 0) return
     setBusy('sync')
     setError('')
+    setOutcome(null)
     try {
-      if (!(await applySync(bibTarget, resolutions))) {
+      const synced = await applySync(bibTarget, resolutions)
+      if (synced.status === 'conflict') {
         setError('还有条目没决定怎么处理，请再核对一次。')
         return
       }
       toast.success(`已把文献库同步到 ${bibTarget}。`)
       await refreshCaches()
+      setOutcome({
+        ...syncOutcome(synced.response, bibTarget),
+        wrote: synced.wrote,
+        revision: synced.wrote ? await currentBibRevision(bibTarget) : null,
+      })
     } catch (err) {
       setError(importErrorCopy(err))
     } finally {
@@ -437,17 +585,20 @@ export function ReferenceWorkbench({
     if (busy || !bibPreview?.planToken || !bibPreview.parseHash) return
     setBusy('bibtex')
     setError('')
+    setOutcome(null)
     try {
-      await confirmBibtexImport(projectId, {
+      const applied = await confirmBibtexImport(projectId, {
         content: bibtex,
         bibPath: bibTarget,
         planToken: bibPreview.planToken,
         parseHash: bibPreview.parseHash,
       })
-      toast.success(`已从 .bib 导入 ${bibPreview.summary.created} 条新文献，文献库已更新。`)
+      toast.success(`已从 .bib 导入 ${applied.summary.created} 条新文献，文献库已更新。`)
       setBibPreview(null)
       setBibtex('')
       await refreshCaches()
+      // 粘贴内容导入只落库，不改 .bib 文件，所以没有「已写入」那一行。
+      setOutcome(importOutcome(applied, bibTarget))
     } catch (err) {
       setError(`导入没有完成：${importErrorCopy(err)}`)
     } finally {
@@ -632,6 +783,12 @@ export function ReferenceWorkbench({
                   <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-caption text-destructive">
                     <p className="break-words">{error}</p>
                   </div>
+                ) : null}
+
+                {slowBusy && slowCount !== null ? (
+                  <p role="status" aria-live="polite" className="text-caption text-muted-foreground">
+                    {busy === 'sync' ? `正在同步 ${slowCount} 条文献…` : `正在解析 ${slowCount} 条…`}
+                  </p>
                 ) : null}
 
                 {panel === 'doi' ? (
@@ -931,6 +1088,62 @@ export function ReferenceWorkbench({
               </div>
             </div>
 
+            {!showDeleted && outcome ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="shrink-0 space-y-1.5 rounded-lg border border-border/60 bg-muted/30 p-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <p className="text-caption font-medium text-foreground">
+                    {[
+                      `新建 ${outcome.created}`,
+                      `更新 ${outcome.updated}`,
+                      `重复 ${outcome.unchanged}`,
+                      `冲突 ${outcome.conflict}`,
+                      `失败 ${outcome.failed}`,
+                      ...(outcome.restored > 0 ? [`恢复 ${outcome.restored}`] : []),
+                      ...(outcome.deleted > 0 ? [`移除 ${outcome.deleted}`] : []),
+                    ].join(' · ')}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="min-h-9 text-xs"
+                    onClick={() => setOutcome(null)}
+                  >
+                    知道了
+                  </Button>
+                </div>
+                {outcome.wrote ? (
+                  <p className="text-caption text-muted-foreground">
+                    已写入 {outcome.bibPath}
+                    {outcome.revision !== null ? `（修订 ${outcome.revision}）` : ''}。
+                  </p>
+                ) : null}
+                {outcome.entries.length > 0 ? (
+                  <details className="text-caption">
+                    <summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">
+                      逐条查看（{outcome.entries.length} 条）
+                    </summary>
+                    <ul className="max-h-[30dvh] space-y-1 overflow-y-auto pt-1">
+                      {outcome.entries.map((entry) => (
+                        <li key={entry.citeKey} className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="break-all font-mono text-[12px]">{entry.citeKey}</span>
+                          <span className="text-muted-foreground">
+                            {OUTCOME_ACTION_LABEL[entry.action] ?? '已处理'}
+                          </span>
+                          {entry.message ? (
+                            <span className="text-muted-foreground">{entry.message}</span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </div>
+            ) : null}
+
             {!showDeleted && conflicts.length > 0 ? (
               <div className="shrink-0 space-y-2 rounded-lg border border-border/60 bg-muted/30 p-3">
                 <h4 className="text-sm font-semibold">
@@ -1027,7 +1240,9 @@ export function ReferenceWorkbench({
                   <p role="alert" className="text-caption text-destructive">{restoreError}</p>
                 ) : null}
                 {deletedReferences.isPending ? (
-                  <p className="text-caption text-muted-foreground">正在读取最近删除…</p>
+                  <p role="status" aria-live="polite" className="text-caption text-muted-foreground">
+                    正在读取最近删除…
+                  </p>
                 ) : (deletedReferences.data?.items.length ?? 0) === 0 ? (
                   <p className="text-caption text-muted-foreground">
                     最近删除是空的。删除的文献会先放在这里，可以随时恢复。
@@ -1070,7 +1285,21 @@ export function ReferenceWorkbench({
             ) : null}
 
             {references.isPending ? (
-              <p className="text-caption text-muted-foreground">正在读取文献库…</p>
+              // 骨架行高与真实列表一致，读屏通过 role=status 播报；aria-busy 放在外层，避免压住播报。
+              <div aria-busy="true">
+                <div role="status" aria-live="polite">
+                  <span className="sr-only">正在加载文献库…</span>
+                </div>
+                <div aria-hidden="true" className="divide-y divide-border/60">
+                  {[0, 1, 2, 3].map((row) => (
+                    <div key={row} className="space-y-1.5 py-2">
+                      <Skeleton className="h-4 w-3/4" />
+                      <Skeleton className="h-3 w-1/3" />
+                      <Skeleton className="h-3 w-1/2" />
+                    </div>
+                  ))}
+                </div>
+              </div>
             ) : references.error ? (
               <div className="space-y-2">
                 <p className="text-caption text-destructive">文献库没有读出来。</p>
