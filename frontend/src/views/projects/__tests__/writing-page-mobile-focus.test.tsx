@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
 import userEvent from '@testing-library/user-event'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 const mocks = vi.hoisted(() => ({
   autoSave: {
@@ -15,7 +15,8 @@ const mocks = vi.hoisted(() => ({
     getContent: vi.fn(() => ''),
   },
   saveWritingState: { mutate: vi.fn() },
-  filesResult: { data: [] as unknown[], error: null, isPending: false, refetch: vi.fn() },
+  filesResult: { data: [] as unknown[], error: null as Error | null, isPending: false, refetch: vi.fn() },
+  fileTree: { createLeaf: vi.fn(), createInternal: vi.fn() },
   createLatexFile: vi.fn(async () => ({})),
   uploadLatexFile: vi.fn(async () => ({})),
   saveLatexFile: vi.fn(async () => {}),
@@ -144,14 +145,26 @@ vi.mock('react-resizable-panels', () => ({
 vi.mock('../ai-panel', () => ({ AiPanel: () => <div data-testid="ai-panel" /> }))
 // AI 面板顶部的研究摘要自带 QueryClient 依赖，与分栏切换无关。
 vi.mock('@/components/domain/AdoptedResearchSummary', () => ({ AdoptedResearchSummary: () => null }))
-vi.mock('../writing-file-tree', () => ({
-  WritingFileTree: ({ isLoading }: { isLoading?: boolean }) => (
-    <div data-testid="file-tree" data-loading={String(!!isLoading)}>
-      <button type="button">文件项</button>
-      <input aria-label="重命名" />
-    </div>
-  ),
-}))
+vi.mock('../writing-file-tree', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react')
+  return {
+    WritingFileTree: forwardRef(function MockWritingFileTree(
+      { isLoading }: { isLoading?: boolean },
+      ref: Ref<{ createLeaf: () => void; createInternal: () => void }>,
+    ) {
+      useImperativeHandle(ref, () => ({
+        createLeaf: mocks.fileTree.createLeaf,
+        createInternal: mocks.fileTree.createInternal,
+      }))
+      return (
+        <div data-testid="file-tree" data-loading={String(!!isLoading)}>
+          <button type="button">文件项</button>
+          <input aria-label="重命名" />
+        </div>
+      )
+    }),
+  }
+})
 
 import { WritingPage } from '../WritingPage'
 import { WorkspaceChromeProvider } from '@/views/layout/workspace-chrome'
@@ -238,7 +251,7 @@ describe('WritingPage mobile panes', () => {
     expect(screen.queryByTestId('file-tree')).not.toBeInTheDocument()
 
     await user.click(screen.getByTestId('writing-pane-editor'))
-    expect(screen.getByText('选择一个文件开始编辑')).toBeInTheDocument()
+    expect(screen.getByText('还没有文件')).toBeInTheDocument()
   })
 
   it('moves between panes with arrow keys', async () => {
@@ -566,6 +579,171 @@ describe('WritingPage 工具栏可发现性', () => {
       await user.click(await screen.findByRole('option', { name: '初始化浏览器 LaTeX 环境' }))
       // 它是动作不是引擎：选中后编译器不能跟着变成这个字符串。
       expect(trigger.textContent).toBe(currentCompiler)
+    } finally {
+      unmount()
+    }
+  })
+})
+
+describe('WritingPage 移动端直开默认文件与底部工具条', () => {
+  const fileItem = (filePath: string) => ({
+    id: `id-${filePath}`,
+    file_path: filePath,
+    content_type: 'text/x-tex',
+    size_bytes: 1,
+    last_saved_at: '2026-01-01T00:00:00Z',
+  })
+
+  beforeEach(() => {
+    window.innerWidth = 390
+    window.localStorage.clear()
+    useSessionStore.setState({ isGuest: false })
+    mocks.filesResult.data = []
+    mocks.filesResult.error = null
+    mocks.filesResult.isPending = false
+    mocks.filesResult.refetch.mockClear()
+    mocks.fileTree.createLeaf.mockClear()
+  })
+
+  afterEach(() => {
+    mocks.filesResult.data = []
+    mocks.filesResult.error = null
+    mocks.filesResult.isPending = false
+    useSessionStore.setState({ isGuest: false })
+    window.localStorage.clear()
+    window.innerWidth = 1024
+  })
+
+  it('390×844 直开时默认选中 main.tex', () => {
+    mocks.filesResult.data = [fileItem('sections/a.tex'), fileItem('main.tex'), fileItem('back/refs.bib')]
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByText('main.tex')).toBeInTheDocument()
+      expect(screen.queryByText('无文件')).not.toBeInTheDocument()
+      expect(screen.queryByText('选择一个文件开始编辑')).not.toBeInTheDocument()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('没有 main.tex 时默认选中首个 .tex 文件', () => {
+    mocks.filesResult.data = [fileItem('refs.bib'), fileItem('sections/a.tex')]
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByText('sections/a.tex')).toBeInTheDocument()
+      expect(screen.queryByText('无文件')).not.toBeInTheDocument()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('只有不可编辑文件时打开首个文件并显示占位说明', () => {
+    // .bib 在 isEditableFile 里是可在编辑器打开的，这里用真正不可编辑的类型覆盖 files[0] 回退分支。
+    mocks.filesResult.data = [fileItem('data/measurements.csv')]
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByText('data/measurements.csv')).toBeInTheDocument()
+      expect(screen.getByText('该文件格式不支持在编辑器中直接查看')).toBeInTheDocument()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('首屏文件列表加载中时显示加载提示而不是空态', () => {
+    mocks.filesResult.isPending = true
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByText('正在加载文件…')).toBeInTheDocument()
+      expect(screen.getByText('加载中…')).toBeInTheDocument()
+      expect(screen.queryByText('选择一个文件开始编辑')).not.toBeInTheDocument()
+      expect(screen.queryByText('无文件')).not.toBeInTheDocument()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('文件列表加载失败时在编辑区显示原因并可重试', async () => {
+    const user = userEvent.setup()
+    mocks.filesResult.error = new Error('网络异常')
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByRole('alert')).toHaveTextContent('文件列表加载失败：网络异常')
+      await user.click(screen.getByRole('button', { name: '重试' }))
+      expect(mocks.filesResult.refetch).toHaveBeenCalledTimes(1)
+    } finally {
+      unmount()
+    }
+  })
+
+  it('空项目在编辑区提供新建文件与打开文件列表入口', async () => {
+    const user = userEvent.setup()
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByText('还没有文件')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: '打开文件列表' }))
+      expect(screen.getByTestId('writing-pane-files')).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByTestId('file-tree')).toBeInTheDocument()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('空项目点新建文件会切到文件面板并触发创建', async () => {
+    const user = userEvent.setup()
+    const { unmount } = renderWritingPage()
+    try {
+      await user.click(screen.getByRole('button', { name: '新建文件' }))
+      await waitFor(() => expect(mocks.fileTree.createLeaf).toHaveBeenCalledTimes(1))
+      expect(screen.getByTestId('writing-pane-files')).toHaveAttribute('aria-selected', 'true')
+    } finally {
+      unmount()
+    }
+  })
+
+  it('游客移动端底部只保留一行登录提示', () => {
+    useSessionStore.setState({ isGuest: true })
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByRole('link', { name: '登录后可用 AI 批注' })).toHaveAttribute('href', '/auth')
+      expect(screen.queryByRole('button', { name: /批注本段/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /改写这段/ })).not.toBeInTheDocument()
+      expect(screen.queryByText('自动批注')).not.toBeInTheDocument()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('游客桌面端仍保留完整工具条', () => {
+    window.innerWidth = 1440
+    useSessionStore.setState({ isGuest: true })
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByRole('button', { name: /批注本段/ })).toBeDisabled()
+      expect(screen.getByRole('link', { name: '登录后可用 AI 批注' })).toBeInTheDocument()
+      expect(screen.getByText('自动批注')).toBeInTheDocument()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('登录移动端有文件时保留完整工具条', () => {
+    mocks.filesResult.data = [fileItem('main.tex')]
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByRole('button', { name: /批注本段/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /改写这段/ })).toBeInTheDocument()
+      expect(screen.getByText('自动批注')).toBeInTheDocument()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('登录移动端空项目不渲染底部工具条', () => {
+    const { unmount } = renderWritingPage()
+    try {
+      expect(screen.getByText('还没有文件')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /批注本段/ })).not.toBeInTheDocument()
+      expect(screen.queryByText('自动批注')).not.toBeInTheDocument()
     } finally {
       unmount()
     }

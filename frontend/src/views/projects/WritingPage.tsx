@@ -303,6 +303,8 @@ export function WritingPage() {
   const popoverReturnFocus = useRef<HTMLElement | null>(null)
   const sidebarPanel = Resizable.usePanelRef()
   const [activeFilePath, setActiveFilePath] = useState<string | null>(null)
+  // 手机端编辑面板点「新建文件」：等文件面板挂载后再调 createLeaf。
+  const pendingCreateRef = useRef(false)
   const [compiler, setCompiler] = useState(() => loadCompileRoot(projectId)?.compiler === 'xelatex' ? 'xelatex' : 'pdflatex')
   const [compileRoot, setCompileRoot] = useState<string | null>(() => loadCompileRoot(projectId)?.path ?? null)
   const [pendingImport, setPendingImport] = useState<{ plan: ImportPlan; toastId: string | number } | null>(null)
@@ -820,18 +822,26 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     })
   }, [monaco])
 
-  // Auto-select first file or main.tex
+  // Auto-select main.tex, else the first .tex, else the first file
   const initializedRef = useRef(false)
   useEffect(() => {
     if (!initializedRef.current && files.length > 0) {
       initializedRef.current = true
       const mainFile = files.find((f) => f.file_path === 'main.tex')
-      const target = mainFile?.file_path || files[0].file_path
+      const texFile = files.find((f) => f.file_path.toLowerCase().endsWith('.tex'))
+      const target = mainFile?.file_path ?? texFile?.file_path ?? files[0].file_path
       activeFilePathRef.current = target
       autoSave.setActiveFile(target)
       setActiveFilePath(target)
     }
   }, [files, autoSave])
+
+  // 手机端编辑面板点「新建文件」时文件树还没挂载，先切面板，挂载后再触发创建。
+  useEffect(() => {
+    if (!isMobile || mobileView !== 'files' || !pendingCreateRef.current) return
+    pendingCreateRef.current = false
+    fileTreeRef.current?.createLeaf()
+  }, [isMobile, mobileView])
 
   // Sync editor with loaded file content (skip if user has local edits)
   useEffect(() => {
@@ -2012,7 +2022,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className={cn('truncate text-muted-foreground', isMobile ? 'max-w-[65vw] text-[10px] font-medium' : 'max-w-[200px] text-[10px] font-bold')}>
-                      {activeFilePath || '无文件'}
+                      {filesPending && !activeFilePath ? '加载中…' : activeFilePath || '无文件'}
                     </span>
                     <SavingStatus isSaving={saveMutation.isPending} />
                   </div>
@@ -2035,7 +2045,47 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
                 </div>
               ) : null}
               <div className="flex-1 relative overflow-hidden">
-                {!activeFilePath ? (
+                {!activeFilePath && filesPending ? (
+                  <LoadingSpinner text="正在加载文件…" className="h-full" />
+                ) : !activeFilePath && isMobile && filesError ? (
+                  <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm">
+                    <p className="font-medium text-destructive">文件列表加载失败：{filesError.message}</p>
+                    <Button type="button" size="sm" variant="outline" onClick={() => void refetchFiles()}>
+                      重试
+                    </Button>
+                  </div>
+                ) : !activeFilePath && !filesError && files.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+                    <p className="text-sm text-muted-foreground">还没有文件</p>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          if (isMobile) {
+                            pendingCreateRef.current = true
+                            setMobileView('files')
+                          } else {
+                            fileTreeRef.current?.createLeaf()
+                          }
+                        }}
+                      >
+                        新建文件
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          if (isMobile) setMobileView('files')
+                          else sidebarPanel.current?.expand()
+                        }}
+                      >
+                        打开文件列表
+                      </Button>
+                    </div>
+                  </div>
+                ) : !activeFilePath ? (
                   <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
                     选择一个文件开始编辑
                   </div>
@@ -2107,6 +2157,15 @@ onMount={(editor) => {
                 )}
               </div>
 
+              {isMobile && isGuest ? (
+                <Link
+                  to="/auth"
+                  className="flex min-h-11 flex-none items-center justify-center gap-1.5 border-t border-border/40 bg-muted/10 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  <Sparkles size={14} />
+                  登录后可用 AI 批注
+                </Link>
+              ) : isMobile && !activeFilePath ? null : (
               <div className={cn(
                 'flex flex-none items-center border-t border-border/40 bg-muted/10',
                 isMobile ? 'min-h-11 flex-wrap gap-1.5 px-2' : 'min-h-[44px] flex-wrap gap-x-2 gap-y-1 px-2 py-1',
@@ -2187,6 +2246,7 @@ onMount={(editor) => {
                 </TooltipProvider>
                 <span className="sr-only" aria-live="polite">{ariaAnnouncement}</span>
               </div>
+              )}
             </section>
           </Resizable.Panel>
           )}
