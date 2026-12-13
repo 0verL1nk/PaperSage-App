@@ -71,7 +71,7 @@ function DialogContent({
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
             <Button
               variant="ghost"
-              className="absolute top-2 right-2 min-h-11 min-w-11"
+              className="absolute top-2 right-2 min-h-12 min-w-12 sm:min-h-11 sm:min-w-11"
               size="icon-sm"
             >
               <XIcon

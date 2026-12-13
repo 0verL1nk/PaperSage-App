@@ -46,6 +46,7 @@ export function UploadingPage() {
   const [remarkOpen, setRemarkOpen] = useState(false)
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
   const [referenceWorkbenchOpen, setReferenceWorkbenchOpen] = useState(false)
+  const referenceTriggerRef = useRef<HTMLButtonElement>(null)
   const [folderSheetOpen, setFolderSheetOpen] = useState(false)
   const [moveDocIds, setMoveDocIds] = useState<string[]>([])
   const [remarkDocs, setRemarkDocs] = useState<ProjectDocument[]>([])
@@ -227,16 +228,17 @@ export function UploadingPage() {
             </Button>
           )}
           <Button
+            ref={referenceTriggerRef}
             size="sm"
             variant="ghost"
-            className={isMobile ? 'h-11 gap-1.5 text-xs' : 'h-8 gap-1.5 text-xs'}
+            className={isMobile ? 'h-12 gap-1.5 text-xs' : 'h-8 gap-1.5 text-xs'}
             aria-label="打开文献库"
             onClick={() => setReferenceWorkbenchOpen(true)}
           >
             <BookMarked size={13} /> 文献库
           </Button>
           {isMobile ? (
-            <Button size="sm" variant="ghost" className="h-9 text-xs gap-1.5" onClick={() => setFolderSheetOpen(true)}>
+            <Button size="sm" variant="ghost" className="h-12 text-xs gap-1.5" onClick={() => setFolderSheetOpen(true)}>
               <FolderOpen size={13} /> 文件夹
             </Button>
           ) : (
@@ -403,6 +405,7 @@ export function UploadingPage() {
         open={referenceWorkbenchOpen}
         onOpenChange={setReferenceWorkbenchOpen}
         projectId={projectId}
+        returnFocusRef={referenceTriggerRef}
       />
     </div>
   )

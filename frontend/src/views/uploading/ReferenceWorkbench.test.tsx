@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 
 import { FrontendApiError } from '@/services/errors'
 
@@ -202,6 +202,25 @@ function renderWorkbench() {
   return render(<BenchTree />)
 }
 
+/** 模拟资料库页：触发按钮在弹窗外面，工作台通过 returnFocusRef 把焦点还回去。 */
+function FocusHarness() {
+  const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  return (
+    <QueryClientProvider client={queryClient}>
+      <button ref={triggerRef} type="button" onClick={() => setOpen(true)}>
+        打开文献库
+      </button>
+      <ReferenceWorkbench
+        open={open}
+        onOpenChange={setOpen}
+        projectId="project-1"
+        returnFocusRef={triggerRef}
+      />
+    </QueryClientProvider>
+  )
+}
+
 beforeEach(() => {
   mocks.list.data = { items: [EXISTING], total: 1, page: 1, pageSize: 200 }
   mocks.list.isPending = false
@@ -313,11 +332,32 @@ describe('ReferenceWorkbench', () => {
     expect(mocks.previewImport).not.toHaveBeenCalled()
   })
 
-  it('文献库读取失败时可重试', async () => {
+  it('文献库读取失败时未知总数不显示成 0，并说明可以稍后重试', async () => {
     mocks.list.error = new Error('boom')
+    mocks.list.data = undefined as unknown as typeof mocks.list.data
     renderWorkbench()
 
-    expect(await screen.findByText('文献库没有读出来。')).toBeInTheDocument()
+    expect(
+      await screen.findByText(/文献库没有读出来。可能是网络或服务暂时不可用，请稍后重试。/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '已有文献（—）' })).toBeInTheDocument()
+    expect(screen.queryByText('已有文献（0）')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /重试/ })).toBeInTheDocument()
+  })
+
+  it('Esc 关闭文献库后焦点回到「打开文献库」', async () => {
+    const user = userEvent.setup()
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<FocusHarness />)
+
+    const trigger = screen.getByRole('button', { name: '打开文献库' })
+    await user.click(trigger)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(trigger)
   })
 
   it('空库时四种添加方式都能走通', async () => {
