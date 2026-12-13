@@ -214,6 +214,13 @@ func proposalPayload(p *store.AgentChangeProposal) gin.H {
 	if p.ConfidenceReason != nil {
 		h["confidenceReason"] = *p.ConfidenceReason
 	}
+	// 空串 = 还没跑过核查 pass，此时不推这个字段，前端也不显示任何核查结论。
+	if p.Verification != "" {
+		h["verification"] = p.Verification
+	}
+	if p.VerificationReason != nil {
+		h["verificationReason"] = *p.VerificationReason
+	}
 	if p.RejectReason != "" {
 		h["rejectReason"] = p.RejectReason
 	}

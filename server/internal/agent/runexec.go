@@ -647,6 +647,12 @@ func (s *Service) ExecuteRun(ctx context.Context, rc runContext) {
 		fail("模型未返回内容，请重试")
 		return
 	}
+	// 独立核查 pass：真模型对本次 Run 产出的建议逐条判断「依据是否支持这条改动」。
+	// 脱离请求上下文跑：客户端断开也要把结论落下——核查不成本身就是结论
+	// （unverified + 「证据核查不可用」），留空会让前端以为核查过而看不到结论。
+	verifyCtx, cancelVerify := context.WithTimeout(context.WithoutCancel(ctx), verificationPassTimeout)
+	verifyRunProposals(verifyCtx, s.DB, chatModel, rc.RunID)
+	cancelVerify()
 	status = RunCompleted
 }
 

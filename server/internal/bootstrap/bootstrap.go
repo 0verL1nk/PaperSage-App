@@ -154,6 +154,8 @@ func Build(ctx context.Context, cfg *config.Settings) (*App, error) {
 	// 建两份会让限流形同虚设。
 	citationSvc := citations.NewService(cfg)
 	referencesSvc := references.NewService(db, latexFiles, sourcesSvc, citationSvc)
+	// RAG 分块前缀由结构化文献字段确定性拼装（HELE-119 §2.4），不调用模型。
+	ragStore.PrefixFor = referencesSvc.ContextPrefix
 
 	// 学术规范资源库：内置种子随二进制分发，启动时幂等写入。
 	// 种子校验不通过时启动失败——不允许无出处的规范进库。

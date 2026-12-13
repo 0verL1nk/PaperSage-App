@@ -21,6 +21,7 @@ function mapDocKeys(raw: Record<string, unknown>): ProjectDocument {
     projectId: (raw.project_id ?? raw.projectId) as string,
     folderId: (raw.folder_id ?? raw.folderId) as string | null,
     remark: (raw.remark ?? null) as string | null,
+    sourceId: (raw.source_id ?? raw.sourceId ?? null) as string | null,
     createdAt: (raw.created_at ?? raw.createdAt) as string,
     updatedAt: (raw.updated_at ?? raw.updatedAt) as string,
   }

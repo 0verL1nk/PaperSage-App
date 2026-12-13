@@ -153,6 +153,12 @@ type AgentChangeProposal struct {
 	Confidence     string         `gorm:"column:confidence;size:12;not null;default:''"`
 	// ConfidenceReason：模型说明整体依据为何足够或不足，仅作展示与审计。
 	ConfidenceReason *string `gorm:"column:confidence_reason"`
+	// Verification 是独立核查 pass 的真模型结论：supported/partial/unsupported/
+	// insufficient；核查没做成时为 unverified，理由记在 VerificationReason。
+	// 与 Confidence 不是一回事：confidence 是产出建议那次调用自报的把握。
+	// 空串表示这条建议还没跑过核查，与「核查过但不可用」（unverified）是两种状态。
+	Verification       string  `gorm:"column:verification;size:16;not null;default:''"`
+	VerificationReason *string `gorm:"column:verification_reason"`
 	// 去重与定位：旧文片段 hash、焦点段落 hash、章节路径。
 	AnchorHash    string `gorm:"column:anchor_hash;size:64;not null;default:''"`
 	ParagraphHash string `gorm:"column:paragraph_hash;size:64;not null;default:''"`

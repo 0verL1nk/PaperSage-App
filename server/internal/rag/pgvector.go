@@ -58,7 +58,7 @@ func (p *PgStore) Close(ctx context.Context) error {
 // IndexSource 写路径：删旧 → 批量插入（embedding 为 '[f1,f2,…]' 字面量）。
 // projectID/sourceID 传入无横线 32 位 hex（与主库存储形态一致）。
 func (p *PgStore) IndexSource(ctx context.Context, projectID string,
-	sourceType, sourceID, sourceName string, chunks []Chunk, vecs [][]float32, generation int64) error {
+	sourceType, sourceID, sourceName string, chunks []Chunk, vecs [][]float32, generation int64, contextPrefix string) error {
 
 	if err := p.acquire(ctx); err != nil {
 		return err
@@ -81,19 +81,19 @@ func (p *PgStore) IndexSource(ctx context.Context, projectID string,
 	// 与 pgvector 解析不兼容；显式 ::vector 转换的 INSERT 实测可用）
 	b := &strings.Builder{}
 	b.WriteString(`INSERT INTO rag_chunks
-		(id, project_id, source_type, source_id, source_name, chunk_idx, content, embedding, generation) VALUES `)
-	args := make([]any, 0, len(chunks)*9)
+		(id, project_id, source_type, source_id, source_name, chunk_idx, content, context_prefix, chunk_version, embedding, generation) VALUES `)
+	args := make([]any, 0, len(chunks)*11)
 	for i, c := range chunks {
 		if i > 0 {
 			b.WriteString(",")
 		}
-		base := i * 9
-		fmt.Fprintf(b, "($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d::vector,$%d)",
-			base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9)
+		base := i * 11
+		fmt.Fprintf(b, "($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d::vector,$%d)",
+			base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9, base+10, base+11)
 		args = append(args,
 			fmt.Sprintf("%s:%s:%d", sourceType, sourceID, c.Idx),
 			projectID, sourceType, sourceID, sourceName,
-			c.Idx, c.Content, VecLiteral(vecs[i]), generation)
+			c.Idx, c.Content, contextPrefix, ChunkVersion, VecLiteral(vecs[i]), generation)
 	}
 	_, err = tx.Exec(ctx, b.String(), args...)
 	if err != nil {
@@ -132,7 +132,7 @@ func (p *PgStore) SearchVector(ctx context.Context, projectID string, q []float3
 	}
 	defer p.release()
 	rows, err := p.conn.Query(ctx, `
-		SELECT id, source_type, source_id, source_name, content,
+		SELECT id, source_type, source_id, source_name, content, context_prefix,
 		       1 - (embedding <=> $2::vector) AS score
 		FROM rag_chunks
 		WHERE project_id = $1 AND ($3 <= 0 OR generation = $3)
@@ -146,7 +146,7 @@ func (p *PgStore) SearchVector(ctx context.Context, projectID string, q []float3
 	var out []PgRow
 	for rows.Next() {
 		var r PgRow
-		if err := rows.Scan(&r.ID, &r.SourceType, &r.SourceID, &r.SourceName, &r.Content, &r.Score); err != nil {
+		if err := rows.Scan(&r.ID, &r.SourceType, &r.SourceID, &r.SourceName, &r.Content, &r.ContextPrefix, &r.Score); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -156,13 +156,14 @@ func (p *PgStore) SearchVector(ctx context.Context, projectID string, q []float3
 
 // PgRow Neon 检索返回的行（source_id 为 hex 文本，与主库 IndexedChunk 同形）。
 type PgRow struct {
-	ID         string
-	SourceType string
-	SourceID   string
-	SourceName string
-	ChunkIdx   int
-	Content    string
-	Score      float64
+	ID            string
+	SourceType    string
+	SourceID      string
+	SourceName    string
+	ChunkIdx      int
+	Content       string
+	ContextPrefix string
+	Score         float64
 }
 
 // RowsByID fetches lexical-only candidates from the same project and generation.
@@ -172,7 +173,7 @@ func (p *PgStore) RowsByID(ctx context.Context, projectID string, generation int
 	}
 	defer p.release()
 	rows, err := p.conn.Query(ctx, `
-		SELECT id, source_type, source_id, source_name, content
+		SELECT id, source_type, source_id, source_name, content, context_prefix
 		FROM rag_chunks
 		WHERE project_id = $1 AND ($2 <= 0 OR generation = $2) AND id = ANY($3::text[])`, projectID, generation, ids)
 	if err != nil {
@@ -182,7 +183,7 @@ func (p *PgStore) RowsByID(ctx context.Context, projectID string, generation int
 	var out []PgRow
 	for rows.Next() {
 		var r PgRow
-		if err := rows.Scan(&r.ID, &r.SourceType, &r.SourceID, &r.SourceName, &r.Content); err != nil {
+		if err := rows.Scan(&r.ID, &r.SourceType, &r.SourceID, &r.SourceName, &r.Content, &r.ContextPrefix); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -197,7 +198,7 @@ func (p *PgStore) SearchBM25(ctx context.Context, projectID string, generation i
 	}
 	defer p.release()
 	rows, err := p.conn.Query(ctx, `
-		SELECT id, source_type, source_id, source_name, chunk_idx, content
+		SELECT id, source_type, source_id, source_name, chunk_idx, content, context_prefix
 		FROM rag_chunks WHERE project_id = $1 AND ($2 <= 0 OR generation = $2)`, projectID, generation)
 	if err != nil {
 		return nil, err
@@ -206,7 +207,7 @@ func (p *PgStore) SearchBM25(ctx context.Context, projectID string, generation i
 	var out []PgRow
 	for rows.Next() {
 		var r PgRow
-		if err := rows.Scan(&r.ID, &r.SourceType, &r.SourceID, &r.SourceName, &r.ChunkIdx, &r.Content); err != nil {
+		if err := rows.Scan(&r.ID, &r.SourceType, &r.SourceID, &r.SourceName, &r.ChunkIdx, &r.Content, &r.ContextPrefix); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

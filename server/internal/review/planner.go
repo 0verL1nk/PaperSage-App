@@ -28,7 +28,7 @@ import (
 const (
 	// ScopeVersion / ContextVersion 参与增量指纹：结构或上下文契约变化时自动重跑。
 	ScopeVersion   = "review-scope-v1"
-	ContextVersion = "review-context-v1"
+	ContextVersion = "review-context-v2"
 
 	reviewChapterBytes    = 40 * 1024
 	reviewCollectionBytes = 160 * 1024
@@ -350,6 +350,8 @@ type unitContextJSON struct {
 		Available bool          `json:"available"`
 		Note      string        `json:"note,omitempty"`
 		Entries   []norms.Entry `json:"entries"`
+		// Dropped 是因预算未展开的条款数；模型需要时用 list_adopted_norms 读取。
+		Dropped int `json:"dropped,omitempty"`
 	} `json:"norms"`
 	Plan      *unitPlanContext      `json:"plan,omitempty"`
 	Chapters  []unitChapterContext  `json:"chapters"`
@@ -357,7 +359,7 @@ type unitContextJSON struct {
 	Warnings  []string              `json:"warnings"`
 }
 
-func baseUnitContext(pc *projectContext, unitID, label, kind string, dims []string) *unitContextJSON {
+func baseUnitContext(pc *projectContext, unitID, label, kind string, dims []string, section string) *unitContextJSON {
 	out := &unitContextJSON{}
 	out.Unit.ID, out.Unit.Label, out.Unit.Kind, out.Unit.Dimensions = unitID, label, kind, dims
 	out.Project.Name = pc.project.Name
@@ -370,7 +372,14 @@ func baseUnitContext(pc *projectContext, unitID, label, kind string, dims []stri
 	out.Requirements = pc.requirements
 	out.Norms.Available = pc.normsOK
 	out.Norms.Note = pc.normsNote
-	out.Norms.Entries = pc.norms
+	// 与写作建议共用同一套按章裁剪：must 全给，should/recommended 只给命中
+	// 当前章节的；预算外的条款只报数量并提示用 list_adopted_norms 读取。
+	kept, dropped := agent.NormsForSection(pc.norms, section)
+	out.Norms.Entries = kept
+	out.Norms.Dropped = len(dropped)
+	if len(dropped) > 0 {
+		out.Norms.Note = strings.TrimSpace(pc.normsNote + fmt.Sprintf(" 另有 %d 条规范因上下文预算未展开，需要时用 list_adopted_norms 读取。", len(dropped)))
+	}
 	out.Chapters = []unitChapterContext{}
 	out.Documents = []unitDocumentContext{}
 	if pc.plan != nil && pc.plan.Plan != nil {
@@ -384,7 +393,7 @@ func baseUnitContext(pc *projectContext, unitID, label, kind string, dims []stri
 }
 
 func buildChapterUnitContext(pc *projectContext, unit UnitOption, dimKey string) ([]byte, bool) {
-	out := baseUnitContext(pc, unit.ID, unit.Title, "chapter", []string{dimKey})
+	out := baseUnitContext(pc, unit.ID, unit.Title, "chapter", []string{dimKey}, norms.DeriveSection(unit.Title))
 	truncated := false
 	for _, path := range unit.FilePaths {
 		content := pc.fileByPath[path]
@@ -406,7 +415,7 @@ func buildChapterUnitContext(pc *projectContext, unit UnitOption, dimKey string)
 }
 
 func buildCollectionUnitContext(pc *projectContext, units []UnitOption, dimKey string) ([]byte, bool, error) {
-	out := baseUnitContext(pc, "collection", "跨章一致性", "collection", []string{dimKey})
+	out := baseUnitContext(pc, "collection", "跨章一致性", "collection", []string{dimKey}, "")
 	total := 0
 	truncated := false
 	seen := map[string]bool{}

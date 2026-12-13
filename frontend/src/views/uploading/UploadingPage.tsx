@@ -25,7 +25,7 @@ import { DocumentPreviewPanel } from './DocumentPreviewPanel'
 import { MoveDocumentDialog } from './MoveDocumentDialog'
 import { EditRemarkDialog } from './EditRemarkDialog'
 import { CreateFolderDialog } from './CreateFolderDialog'
-import { CitationLibraryDialog } from './CitationLibraryDialog'
+import { ReferenceWorkbench } from './ReferenceWorkbench'
 
 export function UploadingPage() {
   const { projectId = '' } = useParams({ strict: false })
@@ -45,7 +45,7 @@ export function UploadingPage() {
   const [moveOpen, setMoveOpen] = useState(false)
   const [remarkOpen, setRemarkOpen] = useState(false)
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
-  const [citationLibraryOpen, setCitationLibraryOpen] = useState(false)
+  const [referenceWorkbenchOpen, setReferenceWorkbenchOpen] = useState(false)
   const [folderSheetOpen, setFolderSheetOpen] = useState(false)
   const [moveDocIds, setMoveDocIds] = useState<string[]>([])
   const [remarkDocs, setRemarkDocs] = useState<ProjectDocument[]>([])
@@ -231,7 +231,7 @@ export function UploadingPage() {
             variant="ghost"
             className={isMobile ? 'h-11 gap-1.5 text-xs' : 'h-8 gap-1.5 text-xs'}
             aria-label="打开文献库"
-            onClick={() => setCitationLibraryOpen(true)}
+            onClick={() => setReferenceWorkbenchOpen(true)}
           >
             <BookMarked size={13} /> 文献库
           </Button>
@@ -399,9 +399,9 @@ export function UploadingPage() {
         projectId={projectId}
         parentId={selectedFolderId}
       />
-      <CitationLibraryDialog
-        open={citationLibraryOpen}
-        onOpenChange={setCitationLibraryOpen}
+      <ReferenceWorkbench
+        open={referenceWorkbenchOpen}
+        onOpenChange={setReferenceWorkbenchOpen}
         projectId={projectId}
       />
     </div>

@@ -20,7 +20,7 @@ import (
 	"github.com/0verL1nk/GraduateProject/server/internal/httpapi"
 	"github.com/0verL1nk/GraduateProject/server/internal/norms"
 	"github.com/0verL1nk/GraduateProject/server/internal/rag"
-	"github.com/0verL1nk/GraduateProject/server/internal/research"
+	"github.com/0verL1nk/GraduateProject/server/internal/sources"
 	"github.com/0verL1nk/GraduateProject/server/internal/storage"
 	"github.com/0verL1nk/GraduateProject/server/internal/store"
 	"github.com/0verL1nk/GraduateProject/server/internal/writingstate"
@@ -44,8 +44,8 @@ const (
 	RewriteAgentKey       = "rewrite"
 	RewriteSuggestionKind = "rewrite"
 	// suggestionPromptVersion 参与 Run 快照，改提示语义时递增。
-	suggestionPromptVersion = "suggestion-v1"
-	rewritePromptVersion    = "rewrite-v1"
+	suggestionPromptVersion = "suggestion-v2"
+	rewritePromptVersion    = "rewrite-v2"
 	// suggestionDefaultIterations 控制单段检查的成本与迟滞。
 	suggestionDefaultIterations = 8
 	// suggestionMinParagraphRunes 过滤过短段落，避免半句话触发。
@@ -510,46 +510,15 @@ func (s *Service) suggestionInstruction(ctx context.Context, rc runContext) stri
 		}
 	}
 
-	// 已采用章节计划：只注入与当前文件/章节相关的部分；候选计划不能作为依据。
-	if plan, _, _ := research.LoadAdoptedChapterPlan(ctx, s.DB, rc.ProjectID); plan != nil && plan.Status == "adopted" {
-		b.WriteString("\n已采用章节计划（只能引用这里列出的章节 id）：\n")
-		injected := 0
-		for _, sec := range plan.Plan.Sections {
-			if spec != nil && !sectionMatches(sec, spec) {
-				continue
-			}
-			fmt.Fprintf(&b, "- section_id=%s 标题=%s\n  职责=%s\n", sec.ID, sec.Title, sec.Responsibility)
-			if len(sec.Questions) > 0 {
-				fmt.Fprintf(&b, "  待回答的问题：%s\n", strings.Join(sec.Questions, "；"))
-			}
-			for _, claim := range sec.Claims {
-				fmt.Fprintf(&b, "  计划论断：%s\n", claim.Text)
-			}
-			injected++
-			if injected >= 3 {
-				break
-			}
-		}
-		if injected == 0 {
-			b.WriteString("-（没有与当前文件直接匹配的章节；不要凭空引用 section_id，可只基于材料/规范给建议）\n")
-		}
-	} else {
-		b.WriteString("\n章节计划：本项目没有已采用的章节计划，不要引用 plan 依据。\n")
-	}
-
-	// 规范只给索引，条款原文由 list_adopted_norms 按需读取。
-	if s.Norms == nil {
-		b.WriteString("\n学术规范：本项目未接入规范库，不要引用或声称符合任何规范。\n")
-	} else if entries, err := s.Norms.AdoptedForProject(ctx, rc.ProjectID); err != nil {
-		b.WriteString("\n学术规范：规范库暂不可用，不要引用或声称符合任何规范。\n")
-	} else if len(entries) == 0 {
-		b.WriteString("\n学术规范：本项目尚未采用任何规范，不要引用规范依据。\n")
-	} else {
-		b.WriteString("\n本项目已采用的规范（只有段落确实涉及时才引用；条款原文用 list_adopted_norms 读取）：\n")
-		for _, entry := range entries {
-			fmt.Fprintf(&b, "- [%s] %s\n", entry.Cite(), entry.Title)
-		}
-	}
+	// 三源上下文：L1 must 规范 + L2 计划摘要/文献索引 + L3 命中当前章节的条款。
+	// 章节类型只由标题/路径的确定性别名推导，不调用模型猜。
+	layers := s.BuildContext(ctx, ContextInput{
+		ProjectID: rc.ProjectID,
+		Section:   sectionTypeFor(spec.SectionPath),
+	})
+	b.WriteString(layers.L1)
+	b.WriteString(layers.L2)
+	b.WriteString(layers.L3)
 
 	if spec != nil && spec.IsRewrite() {
 		fmt.Fprintf(&b, "\n改写要求：%s\n", rewriteModeInstruction(spec.RewriteMode))
@@ -576,14 +545,20 @@ func (s *Service) suggestionInstruction(ctx context.Context, rc runContext) stri
 	return b.String()
 }
 
-func sectionMatches(sec research.ChapterSection, spec *SuggestionSpec) bool {
-	if sec.FilePath != nil && *sec.FilePath == spec.FilePath {
-		return true
+// sectionTypeFor 从章节路径确定性推导章节枚举：整串或最后一段的精确别名命中，
+// 推不出返回空串（此时只注入 must，不注入 should/recommended）。
+func sectionTypeFor(path string) string {
+	if path == "" {
+		return ""
 	}
-	if spec.SectionPath == "" {
-		return false
+	// 前端给的 sectionPath 形如「绪论 / 研究背景」：从最外层往里找第一个能精确
+	// 命中的标题，子节沿用父章节的类型；整串先试一次，兼容不带分隔符的写法。
+	for _, part := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if canonical := norms.DeriveSection(part); canonical != "" {
+			return canonical
+		}
 	}
-	return sec.Title != "" && strings.Contains(spec.SectionPath, sec.Title)
+	return norms.DeriveSection(path)
 }
 
 // SuggestionTools 构建建议 Run 的最小工具集：读文件 + 检索证据 + 读规范 + 建议/跳过。
@@ -592,6 +567,15 @@ func SuggestionTools(db *gorm.DB, stg storage.Storage, ragStore *rag.Store, prov
 	projectID, ownerID, runID store.UUID, spec *SuggestionSpec) ([]tool.BaseTool, error) {
 
 	readFile, err := newReadLatexFileTool(db, stg, projectID, ownerID, nil)
+	if err != nil {
+		return nil, err
+	}
+	// 文献依据：结构化条目按需分页读取，页码/逐字原文走片段工具。
+	listReferences, err := newListReferencesTool(db, projectID)
+	if err != nil {
+		return nil, err
+	}
+	readSourceSegment, err := newReadSourceSegmentTool(db, sources.NewService(db, stg), ownerID, projectID, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -707,5 +691,5 @@ func SuggestionTools(db *gorm.DB, stg storage.Storage, ragStore *rag.Store, prov
 		return nil, err
 	}
 
-	return []tool.BaseTool{readFile, searchEvidence, listNorms, proposeEdit, skip}, nil
+	return []tool.BaseTool{readFile, listReferences, readSourceSegment, searchEvidence, listNorms, proposeEdit, skip}, nil
 }

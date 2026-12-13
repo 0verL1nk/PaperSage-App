@@ -108,3 +108,10 @@ func ResolveSections(items []string) []string {
 	}
 	return out
 }
+
+// DeriveSection 用标题别名表确定性推导章节类型：只做去空白、转小写后的
+// 精确别名命中，不做前缀/关键词/正则推断。推不出返回空串，由调用方决定默认值。
+func DeriveSection(title string) string {
+	canonical, _ := lookupSection(title)
+	return canonical
+}

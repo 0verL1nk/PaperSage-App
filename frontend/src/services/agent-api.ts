@@ -73,6 +73,14 @@ export interface ProposalBasis {
   locator?: string
   quote?: string
   cite?: string
+  /** 结构化文献证据：服务端回填的题录与定位，旧建议没有这些字段。 */
+  citeKey?: string
+  citeTitle?: string
+  citeAuthors?: string
+  citeYear?: number
+  citeVenue?: string
+  sourceSegmentId?: string
+  physicalPage?: number
   normVersion?: number
   normTitle?: string
   normRule?: string
@@ -95,6 +103,17 @@ export type AgentSuggestionKind =
 
 export type AgentProposalStatus = 'pending' | 'applied' | 'rejected' | 'stale' | 'reverted' | 'dropped'
 
+/**
+ * 独立核查 pass 的真模型结论。unverified 不是模型判断，而是「核查没做成」
+ * （模型未配置/调用失败/返回不可解析）——此时界面显示「证据核查不可用」。
+ */
+export type AgentProposalVerification =
+  | 'supported'
+  | 'partial'
+  | 'unsupported'
+  | 'insufficient'
+  | 'unverified'
+
 export interface AgentChangeProposal {
   id: string
   filePath: string
@@ -108,6 +127,9 @@ export interface AgentChangeProposal {
   origin?: 'chat' | 'auto' | 'manual' | 'rewrite'
   confidence?: 'high' | 'medium' | 'low' | ''
   confidenceReason?: string
+  // 独立核查 pass 的结论；服务端未跑过核查时整个字段缺席。
+  verification?: AgentProposalVerification
+  verificationReason?: string
   rejectReason?: string
   rejectNote?: string
   createdAt?: string

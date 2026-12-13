@@ -167,6 +167,15 @@ export const CITATIONS = {
   resolve: `${V1}/citations/resolve`,
 } as const
 
+// --- 结构化文献库（HELE-120）---
+export const REFERENCES = {
+  list: (projectId: string) => `${V1}/projects/${projectId}/references`,
+  import: (projectId: string) => `${V1}/projects/${projectId}/references/import`,
+  sync: (projectId: string) => `${V1}/projects/${projectId}/references/sync`,
+  source: (projectId: string, referenceId: string) =>
+    `${V1}/projects/${projectId}/references/${referenceId}/source`,
+} as const
+
 // --- Research organization artifacts ---
 // --- 学术规范资源库 ---
 export const NORMS = {

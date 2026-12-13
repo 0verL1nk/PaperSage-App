@@ -89,11 +89,11 @@ func TestIsolatedPGVectorTieBreakAndThreshold(t *testing.T) {
 	orthogonal[1] = 1
 	srcA, srcB, srcOrth := store.MustNewUUID(), store.MustNewUUID(), store.MustNewUUID()
 	require.NoError(t, pg.IndexSource(ctx, hexID(pid), "document", hexID(srcA), "a.pdf",
-		[]Chunk{{Content: "same distance a"}}, [][]float32{vec}, 1))
+		[]Chunk{{Content: "same distance a"}}, [][]float32{vec}, 1, ""))
 	require.NoError(t, pg.IndexSource(ctx, hexID(pid), "document", hexID(srcB), "b.pdf",
-		[]Chunk{{Content: "same distance b"}}, [][]float32{vec}, 1))
+		[]Chunk{{Content: "same distance b"}}, [][]float32{vec}, 1, ""))
 	require.NoError(t, pg.IndexSource(ctx, hexID(pid), "document", hexID(srcOrth), "orth.pdf",
-		[]Chunk{{Content: "orthogonal"}}, [][]float32{orthogonal}, 1))
+		[]Chunk{{Content: "orthogonal"}}, [][]float32{orthogonal}, 1, ""))
 
 	first, err := pg.SearchVector(ctx, hexID(pid), vec, 5, 1)
 	require.NoError(t, err)
@@ -138,9 +138,9 @@ func TestIsolatedPGHybridSearch(t *testing.T) {
 	vec[0] = 1
 	orthogonal := make([]float32, 1024)
 	orthogonal[1] = 1
-	require.NoError(t, pg.IndexSource(ctx, hexID(pid), "document", hexID(vecID), "vector.pdf", []Chunk{{Content: "unrelated"}}, [][]float32{vec}, 1))
-	require.NoError(t, pg.IndexSource(ctx, hexID(pid), "document", hexID(bmID), "lexical.pdf", []Chunk{{Content: "quokka"}}, [][]float32{orthogonal}, 2))
-	require.NoError(t, pg.IndexSource(ctx, hexID(otherPID), "document", hexID(otherID), "other.pdf", []Chunk{{Content: "quokka"}}, [][]float32{vec}, 2))
+	require.NoError(t, pg.IndexSource(ctx, hexID(pid), "document", hexID(vecID), "vector.pdf", []Chunk{{Content: "unrelated"}}, [][]float32{vec}, 1, ""))
+	require.NoError(t, pg.IndexSource(ctx, hexID(pid), "document", hexID(bmID), "lexical.pdf", []Chunk{{Content: "quokka"}}, [][]float32{orthogonal}, 2, ""))
+	require.NoError(t, pg.IndexSource(ctx, hexID(otherPID), "document", hexID(otherID), "other.pdf", []Chunk{{Content: "quokka"}}, [][]float32{vec}, 2, ""))
 
 	rows, err := pg.SearchVector(ctx, hexID(pid), vec, 5, 2)
 	require.NoError(t, err)
@@ -181,7 +181,7 @@ func TestIsolatedPGConcurrentSearch(t *testing.T) {
 	pid, sourceID := store.MustNewUUID(), store.MustNewUUID()
 	vec := make([]float32, 1024)
 	vec[0] = 1
-	require.NoError(t, pg.IndexSource(ctx, hexID(pid), "document", hexID(sourceID), "doc.pdf", []Chunk{{Content: "quokka"}}, [][]float32{vec}, 1))
+	require.NoError(t, pg.IndexSource(ctx, hexID(pid), "document", hexID(sourceID), "doc.pdf", []Chunk{{Content: "quokka"}}, [][]float32{vec}, 1, ""))
 	start := make(chan struct{})
 	done := make(chan error, 2)
 	go func() {

@@ -239,18 +239,8 @@ func (s *Service) compileDiagnosis(c *gin.Context) {
 
 func parseDiagnosisOutput(raw string) (diagnosisModelOutput, error) {
 	var out diagnosisModelOutput
-	text := strings.TrimSpace(raw)
-	if strings.HasPrefix(text, "```") {
-		if i := strings.IndexByte(text, '\n'); i >= 0 {
-			text = text[i+1:]
-		}
-		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
-	}
-	// 有些模型会在 JSON 前后带一句解释；取第一个 { 到最后一个 } 再解析。
-	if start, end := strings.IndexByte(text, '{'), strings.LastIndexByte(text, '}'); start > 0 && end > start {
-		text = text[start : end+1]
-	}
-	if err := json.Unmarshal([]byte(text), &out); err != nil {
+	// 模型常把 JSON 包在 ``` 里或前后带一句话；定位交共用的 extractJSONObject。
+	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &out); err != nil {
 		return diagnosisModelOutput{}, err
 	}
 	out.RootCause = strings.TrimSpace(out.RootCause)

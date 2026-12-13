@@ -24,6 +24,11 @@ CREATE TABLE `agent_change_proposals` (
   `suggestion_kind` varchar(32) NOT NULL DEFAULT '',
   `confidence` varchar(12) NOT NULL DEFAULT '',
   `confidence_reason` text DEFAULT NULL,
+  -- 独立核查 pass 的真模型结论：supported/partial/unsupported/insufficient；
+  -- 核查没做成时写 unverified（理由见 verification_reason，用户看到「证据核查不可用」）。
+  -- 空串 = 这条建议还没跑过核查，与「核查过但不可用」是两种状态。
+  `verification` varchar(16) NOT NULL DEFAULT '',
+  `verification_reason` text DEFAULT NULL,
   -- 去重与定位：旧文片段 hash、焦点段落 hash、章节路径。
   `anchor_hash` char(64) NOT NULL DEFAULT '',
   `paragraph_hash` char(64) NOT NULL DEFAULT '',
