@@ -8,6 +8,7 @@ import {
   filesFromInput,
   importEntries,
   normalizeImportPath,
+  skeletonCleanup,
   type DroppedImportFile,
   type ImportEntry,
   type ImportLimits,
@@ -357,5 +358,40 @@ describe('importEntries', () => {
     }, undefined, 2)
 
     expect(peak).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('skeletonCleanup', () => {
+  const template = [
+    { path: 'main.tex', content: '\\documentclass{article}' },
+    { path: 'sections/01-introduction.tex', content: '引言占位' },
+    { path: 'refs.bib', content: '@article{a, title={A}}' },
+  ]
+
+  it('marks an untouched skeleton as safe to remove and defaults to cleanup', () => {
+    const cleanup = skeletonCleanup(template, template, new Set(['neurips_2020.tex']))
+
+    expect(cleanup.untouched).toBe(true)
+    expect(cleanup.removable).toEqual(['main.tex', 'sections/01-introduction.tex', 'refs.bib'])
+  })
+
+  it('never offers a file the user edited', () => {
+    const edited = template.map((file) =>
+      file.path === 'sections/01-introduction.tex' ? { ...file, content: '我自己写的引言' } : file,
+    )
+
+    const cleanup = skeletonCleanup(edited, template, new Set())
+
+    expect(cleanup.removable).toEqual(['main.tex', 'refs.bib'])
+    expect(cleanup.untouched).toBe(false)
+  })
+
+  it('keeps files replaced by the import and ignores non-text files', () => {
+    const existing = [...template, { path: 'figures/logo.png', content: 'binary' }]
+
+    const cleanup = skeletonCleanup(existing, template, new Set(['main.tex']))
+
+    expect(cleanup.removable).toEqual(['sections/01-introduction.tex', 'refs.bib'])
+    expect(cleanup.untouched).toBe(true)
   })
 })

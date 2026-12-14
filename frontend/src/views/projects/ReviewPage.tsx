@@ -32,6 +32,7 @@ import { FindingsPanel } from './review/findings-panel'
 import { ProvenanceSheet } from './review/provenance-sheet'
 import { ReadinessOverview } from './review/readiness-overview'
 import { runPreflight } from '@/lib/latex/preflight'
+import { loadCompileRoot } from '@/lib/compile-root'
 import { describeRunFailure } from './review/run-failure'
 import { RunProgress } from './review/run-progress'
 import { ScopePanel } from './review/scope-panel'
@@ -137,18 +138,22 @@ export function ReviewPage() {
 
   const scenariosQuery = useScenarios()
   const guestProjectQuery = useProject(projectId, { enabled: isGuest })
+  // 写作页选过的编译入口才是「当前活动入口」：自检必须扫用户真正编译的那份文档。
+  const activeCompileRoot = useMemo(() => loadCompileRoot(projectId)?.path ?? null, [projectId])
   // 场景档案没加载完就先算，会把「暂时没有档案」误报成场景结构未检查。
   const scenariosSettled = !scenariosQuery.isPending
   const preflight = useMemo(
     () => (options && scenariosSettled ? runPreflight({
       files: options.snapshot,
-      roots: options.roots.map((root) => root.path),
+      roots: activeCompileRoot && options.files.some((file) => file.path === activeCompileRoot)
+        ? [activeCompileRoot]
+        : options.roots.map((root) => root.path),
       // 快照有大小上限：文件是否存在以服务端结构识别结果为准。
       filePaths: options.files.map((file) => file.path),
       profile: scenarioProfile(scenariosQuery.data, options.scenario),
       plan: options.plan,
     }) : null),
-    [options, scenariosQuery.data, scenariosSettled],
+    [activeCompileRoot, options, scenariosQuery.data, scenariosSettled],
   )
 
   // 游客同样能跑格式与结构自检：内容来自本地工作区，不需要登录。
@@ -156,10 +161,12 @@ export function ReviewPage() {
   const guestPreflight = useMemo(
     () => (guestSnapshot.data && guestProjectQuery.data && scenariosSettled ? runPreflight({
       files: guestSnapshot.data.files,
-      roots: guestSnapshot.data.roots,
+      roots: activeCompileRoot && guestSnapshot.data.files.some((file) => file.path === activeCompileRoot)
+        ? [activeCompileRoot]
+        : guestSnapshot.data.roots,
       profile: scenarioProfile(scenariosQuery.data, guestProjectQuery.data.scenario),
     }) : null),
-    [guestSnapshot.data, scenariosQuery.data, guestProjectQuery.data, scenariosSettled],
+    [activeCompileRoot, guestSnapshot.data, scenariosQuery.data, guestProjectQuery.data, scenariosSettled],
   )
 
   const unitTitleByFile = useMemo(() => {

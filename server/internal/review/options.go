@@ -130,18 +130,26 @@ func (s *Service) Options(ctx context.Context, userID, projectID store.UUID) (*O
 		return nil, err
 	}
 	files := make([]latex.ProjectText, 0, len(pairs))
+	// 快照额外带 .bbl：arXiv 等投稿包常只带生成好的文献表，自检要靠它认引文键。
+	snapshotFiles := make([]latex.ProjectText, 0, len(pairs))
 	for _, pair := range pairs {
-		if !isStructureFile(pair[0]) {
+		if isStructureFile(pair[0]) {
+			item := latex.ProjectText{Path: pair[0], Content: pair[1]}
+			files = append(files, item)
+			snapshotFiles = append(snapshotFiles, item)
 			continue
 		}
-		files = append(files, latex.ProjectText{Path: pair[0], Content: pair[1]})
+		if isSnapshotFile(pair[0]) {
+			snapshotFiles = append(snapshotFiles, latex.ProjectText{Path: pair[0], Content: pair[1]})
+		}
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	sort.Slice(snapshotFiles, func(i, j int) bool { return snapshotFiles[i].Path < snapshotFiles[j].Path })
 
 	structure := latex.ParseStructure(files)
 	plan, _, planWarnings := research.LoadAdoptedChapterPlan(ctx, s.DB, projectID)
 	units, unitWarnings := BuildUnits(structure, plan)
-	snapshot, truncated := BuildSnapshot(files)
+	snapshot, truncated := BuildSnapshot(snapshotFiles)
 
 	out := &Options{
 		Scenario:          project.Scenario,
@@ -266,12 +274,12 @@ func structureFileSize(structure latex.Structure, file string) int {
 	return 0
 }
 
-// BuildSnapshot 生成前端秒级检查所需的文本快照（.tex/.bib），超限显式标记。
+// BuildSnapshot 生成前端秒级检查所需的文本快照（.tex/.bib/.bbl），超限显式标记。
 func BuildSnapshot(files []latex.ProjectText) ([]SnapshotFile, bool) {
 	out := make([]SnapshotFile, 0, len(files))
 	total := 0
 	for _, f := range files {
-		if !isStructureFile(f.Path) {
+		if !isSnapshotFile(f.Path) {
 			continue
 		}
 		if len(out) >= maxSnapshotFiles || total+len(f.Content) > maxSnapshotBytes {
@@ -289,4 +297,9 @@ func isStructureFile(p string) bool {
 		return true
 	}
 	return false
+}
+
+// isSnapshotFile：快照在结构文件外还带 .bbl——投稿包常只带生成好的文献表，自检要靠它认引文键。
+func isSnapshotFile(p string) bool {
+	return isStructureFile(p) || strings.EqualFold(path.Ext(p), ".bbl")
 }

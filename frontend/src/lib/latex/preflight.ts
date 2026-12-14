@@ -8,6 +8,10 @@ import type { ScenarioProfile } from '@/types/scenario'
  * 只做结构层面的硬检查：主文件识别、包含关系、悬空引用/文献键、
  * 重复标签、未引用图表、残留占位符。所有结论标注 source='rule'，
  * 界面必须显示「规则 · 非 AI」；语义判断一律交给真实模型。
+ *
+ * 扫描范围从主文件（当前编译入口）出发，按 \input / \include 依赖图谱递归；
+ * 未被主文件引用的旧文件不参与统计，避免混入已废弃的章节。
+ * 文献键同时认 .bib 与 .bbl 的 \bibitem：arXiv 等投稿包常只带 .bbl。
  */
 
 /** 模板自带的占位文字（中英文骨架都算未替换）。 */
@@ -150,6 +154,40 @@ function lineAt(content: string, index: number): number {
   return content.slice(0, index).split('\n').length
 }
 
+/** 按主文件的 \input/\include 顺序展开可读文件；缺失文件跳过。 */
+function documentOrder(rootPaths: string[], byPath: Map<string, PreflightFile>): PreflightFile[] {
+  const ordered: PreflightFile[] = []
+  const seen = new Set<string>()
+  const visit = (filePath: string) => {
+    if (seen.has(filePath)) return
+    seen.add(filePath)
+    const file = byPath.get(filePath)
+    if (!file) return
+    ordered.push(file)
+    for (const match of scanSource(file.content).matchAll(INCLUDE_RE)) visit(includePath(match[1]))
+  }
+  for (const root of rootPaths) visit(root)
+  return ordered
+}
+
+const APPENDIX_RE = /\\appendix\b/
+
+/**
+ * 一级章节数只统计 \appendix 之前：附录里的 \section 不算正文体例。
+ * 按文档顺序累计，遇到 \appendix 后不再看后续文件。
+ */
+function countTopLevelSections(ordered: PreflightFile[]): number {
+  let count = 0
+  for (const file of ordered) {
+    const content = scanSource(file.content)
+    const appendix = content.search(APPENDIX_RE)
+    const body = appendix >= 0 ? content.slice(0, appendix) : content
+    count += body.match(/\\section\*?\s*\{/g)?.length ?? 0
+    if (appendix >= 0) break
+  }
+  return count
+}
+
 function issue(
   rule: string,
   severity: PreflightSeverity,
@@ -208,12 +246,14 @@ function applicableRules(profile: ScenarioProfile, plan: PreflightPlan | null | 
  * 快照被截断，此时只做路径级判断，不对没读到全文的文件下结论。
  */
 function scenarioRules(
-  files: PreflightFile[],
+  texFiles: PreflightFile[],
   byPath: Map<string, PreflightFile>,
   knownPaths: Set<string>,
   profile: ScenarioProfile,
   plan: PreflightPlan | null | undefined,
   multiFile: boolean,
+  sectionCount: number,
+  hasBbl: boolean,
 ): { issues: PreflightIssue[]; checks: PreflightCheck[] } {
   const issues: PreflightIssue[] = []
   const checks: PreflightCheck[] = []
@@ -283,7 +323,6 @@ function scenarioRules(
     }
   }
 
-  const texFiles = files.filter((file) => file.path.toLowerCase().endsWith('.tex'))
   const formatProblems: string[] = []
   const maxSections = profile.checks.maxTopLevelSections
   const formatReadable = unreadable([...knownPaths]).length === 0
@@ -292,9 +331,8 @@ function scenarioRules(
     // 快照不完整时「缺摘要/缺参考文献」可能是误报，宁可标不适用。
     checks.push({ id: 'scenario-format', label: '小论文体例', status: 'skipped' })
   } else if (formatApplies) {
-    if (maxSections > 0) {
-      const count = texFiles.reduce((total, file) => total + (scanSource(file.content).match(/\\section\*?\s*\{/g)?.length ?? 0), 0)
-      if (count > maxSections) formatProblems.push(`当前有 ${count} 个一级章节，建议不超过 ${maxSections} 个。可以合并相近章节。`)
+    if (maxSections > 0 && sectionCount > maxSections) {
+      formatProblems.push(`当前有 ${sectionCount} 个一级章节，建议不超过 ${maxSections} 个。可以合并相近章节。`)
     }
     const joined = texFiles.map((file) => scanSource(file.content)).join('\n')
     if (profile.checks.requireAbstract && !joined.includes('\\begin{abstract}')) {
@@ -304,7 +342,7 @@ function scenarioRules(
       issues.push(issue('scenario-format', 'suggestion', '缺少关键词', '摘要后没有找到关键词。关键词用分号隔开，3–5 个即可。'))
       formatProblems.push('缺少关键词。')
     }
-    if (profile.checks.requireBibliography && !files.some((file) => file.path.toLowerCase().endsWith('.bib'))
+    if (profile.checks.requireBibliography && !hasBbl && !texFiles.some((file) => file.path.toLowerCase().endsWith('.bib'))
       && !joined.includes('\\bibitem') && !joined.includes('\\bibliography') && !joined.includes('\\addbibresource')) {
       formatProblems.push('项目里没有参考文献文件（.bib）或文献表。可以在 back/references.bib 中登记文献。')
     }
@@ -385,9 +423,11 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   // 包含关系：从主文件递归（无主文件时从全部 .tex 的声明里收集）。
   const included = new Set<string>()
   const visited = new Set<string>()
+  const reachable = new Set<string>()
   const walk = (filePath: string, trail: string[]) => {
     if (visited.has(filePath)) return
     visited.add(filePath)
+    reachable.add(filePath)
     const file = byPath.get(filePath)
     if (!file) return
     const content = scanSource(file.content)
@@ -417,10 +457,14 @@ export function runPreflight(input: PreflightInput): PreflightResult {
     }
   }
 
+  // 只统计主文件依赖图谱内的章节文件：孤立旧文件不算正文一部分。
+  const allTex = files.filter((file) => file.path.toLowerCase().endsWith('.tex'))
+  const scannedTex = roots.length ? allTex.filter((file) => reachable.has(file.path)) : allTex
+  const bblFiles = files.filter((file) => file.path.toLowerCase().endsWith('.bbl'))
+
   // 标签与引用
   const labels = new Map<string, { filePath: string; line: number }[]>()
-  for (const file of files) {
-    if (!file.path.toLowerCase().endsWith('.tex')) continue
+  for (const file of scannedTex) {
     const content = scanSource(file.content)
     for (const match of content.matchAll(LABEL_RE)) {
       const list = labels.get(match[1]) ?? []
@@ -444,8 +488,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   }
 
   const referenced = new Set<string>()
-  for (const file of files) {
-    if (!file.path.toLowerCase().endsWith('.tex')) continue
+  for (const file of scannedTex) {
     const content = scanSource(file.content)
     for (const match of content.matchAll(REF_RE)) {
       for (const name of match[1].split(',').map((s) => s.trim()).filter(Boolean)) {
@@ -460,8 +503,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   }
 
   // 图表标签未被正文引用
-  for (const file of files) {
-    if (!file.path.toLowerCase().endsWith('.tex')) continue
+  for (const file of scannedTex) {
     const content = scanSource(file.content)
     for (const env of content.matchAll(ENVIRONMENT_RE)) {
       for (const label of (env[2] ?? '').matchAll(LABEL_RE)) {
@@ -487,8 +529,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   }
 
   const bibItemPositions = new Map<string, { filePath: string; line: number }[]>()
-  for (const file of files) {
-    if (!file.path.toLowerCase().endsWith('.tex')) continue
+  for (const file of scannedTex) {
     const content = scanSource(file.content)
     for (const match of content.matchAll(BIBITEM_RE)) {
       bibKeys.add(match[1])
@@ -497,12 +538,18 @@ export function runPreflight(input: PreflightInput): PreflightResult {
       bibItemPositions.set(match[1], list)
     }
   }
+  // .bbl 是 BibTeX 由 .bib 生成的成品文献表（投稿包常只带它）：只用来认「键存在」，
+  // 不参与重复键判定，否则同一篇文献会被 .bib 与 .bbl 各算一次。
+  for (const file of bblFiles) {
+    for (const match of scanSource(file.content).matchAll(BIBITEM_RE)) bibKeys.add(match[1])
+  }
   const hasBibSource =
-    files.some((file) => file.path.toLowerCase().endsWith('.bib')) || bibItemPositions.size > 0
+    files.some((file) => file.path.toLowerCase().endsWith('.bib'))
+    || bibItemPositions.size > 0
+    || bblFiles.length > 0
 
   const declarations: { declared: string; filePath: string; line: number }[] = []
-  for (const file of files) {
-    if (!file.path.toLowerCase().endsWith('.tex')) continue
+  for (const file of scannedTex) {
     const content = scanSource(file.content)
     for (const match of content.matchAll(BIBLIOGRAPHY_RE)) {
       const line = lineAt(content, match.index ?? 0)
@@ -555,14 +602,13 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   }
 
   const citedKeys = new Set<string>()
-  for (const file of files) {
-    if (!file.path.toLowerCase().endsWith('.tex')) continue
+  for (const file of scannedTex) {
     for (const match of scanSource(file.content).matchAll(CITE_RE)) {
       for (const key of match[1].split(',').map((s) => s.trim()).filter(Boolean)) citedKeys.add(key)
     }
   }
 
-  const citesEverything = files.some((file) => file.path.toLowerCase().endsWith('.tex') && NOCITE_ALL_RE.test(scanSource(file.content)))
+  const citesEverything = scannedTex.some((file) => NOCITE_ALL_RE.test(scanSource(file.content)))
   if (!citesEverything) {
     const targetFiles = bibFiles.length
       ? declaredFiles
@@ -576,14 +622,13 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   }
 
   if (!hasBibSource) {
-    const citesWithoutBib = files.some((file) => file.path.toLowerCase().endsWith('.tex') && CITE_TEST_RE.test(scanSource(file.content)))
+    const citesWithoutBib = scannedTex.some((file) => CITE_TEST_RE.test(scanSource(file.content)))
     if (citesWithoutBib) {
-      const first = files.find((file) => file.path.toLowerCase().endsWith('.tex'))
+      const first = scannedTex[0]
       issues.push(issue('no-bibliography', 'serious', '缺少参考文献入口', `${first?.path ?? '项目'} 使用了引用命令，但项目里没有 .bib 文件或文献表。`, first?.path))
     }
   } else {
-    for (const file of files) {
-      if (!file.path.toLowerCase().endsWith('.tex')) continue
+    for (const file of scannedTex) {
       const content = scanSource(file.content)
       for (const match of content.matchAll(CITE_RE)) {
         if (/^\\nocite/.test(match[0])) continue
@@ -599,8 +644,7 @@ export function runPreflight(input: PreflightInput): PreflightResult {
   }
 
   // 占位符与待办
-  for (const file of files) {
-    if (!file.path.toLowerCase().endsWith('.tex')) continue
+  for (const file of scannedTex) {
     const content = scanSource(file.content)
     for (const match of content.matchAll(PLACEHOLDER_RE)) {
       issues.push(
@@ -659,7 +703,13 @@ export function runPreflight(input: PreflightInput): PreflightResult {
         const path = section.filePath ? normalizePreflightPath(section.filePath) : ''
         return Boolean(path) && knownPaths.has(path)
       })
-    const result = scenarioRules(files, byPath, knownPaths, input.profile, input.plan, multiFile)
+    // 只有小论文场景有章节数上限；附录不计入正文一级章节。
+    const sectionCount = input.profile.checks.maxTopLevelSections > 0
+      ? countTopLevelSections(roots.length ? documentOrder(roots, byPath) : allTex)
+      : 0
+    const result = scenarioRules(
+      scannedTex, byPath, knownPaths, input.profile, input.plan, multiFile, sectionCount, bblFiles.length > 0,
+    )
     issues.push(...result.issues)
     checks.push(...result.checks)
   } else {
