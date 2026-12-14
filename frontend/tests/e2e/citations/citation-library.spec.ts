@@ -569,7 +569,8 @@ const EVIDENCE_PROPOSAL = {
   confidence: 'high',
   sectionPath: '绪论 / 引言',
   origin: 'manual',
-  createdAt: '2026-12-13T00:00:00Z',
+  // 已应用的建议只在批注栏保留 24 小时（use-writing-suggestion.ts:74），固定日期会过期。
+  createdAt: new Date().toISOString(),
   basis: [
     {
       type: 'evidence',
