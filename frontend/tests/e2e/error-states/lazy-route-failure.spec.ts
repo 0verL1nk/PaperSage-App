@@ -28,7 +28,8 @@ test.describe('懒加载页面资源失败', () => {
 
     const retry = page.getByRole('button', { name: '重新加载' })
     await expect(retry).toBeVisible()
-    await expect(page.getByRole('link', { name: '返回项目列表' })).toBeVisible()
+    // 顶栏 Logo 的无障碍名也是「返回项目列表」（HELE-128），限定在错误卡片内避免 strict mode 命中两个。
+    await expect(alert.getByRole('link', { name: '返回项目列表' })).toBeVisible()
 
     // 触控目标基线 44px（移动端 320px 起验）。
     const box = await retry.boundingBox()
