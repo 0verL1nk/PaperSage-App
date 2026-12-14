@@ -32,7 +32,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useLatexFileContent, useLatexFiles } from '@/hooks/use-latex'
+import { loadCompileRoot } from '@/lib/compile-root'
 import { latexKeys } from '@/lib/query-keys'
+import { bibDeclarations } from '@/lib/latex/preflight'
 import { PAGE_QUERY_TIMEOUT_MS } from '@/services'
 import { friendlyErrorMessage, FrontendApiError } from '@/services/errors'
 import { useDocuments, useUploadDocument } from '@/services/files-api'
@@ -291,6 +294,20 @@ export function ReferenceWorkbench({
   const references = useReferences(projectId, open && !isGuest)
   const { data: allDocuments = [] } = useDocuments(projectId, null, true)
   const uploadDocument = useUploadDocument(projectId, null)
+  // 默认写入哪个 .bib：项目已有 .bib 时不能另建根目录 references.bib。
+  const { data: latexFiles = [] } = useLatexFiles(projectId, open)
+  const projectBibFiles = useMemo(
+    () => latexFiles.map((file) => file.file_path).filter((path) => /\.bib$/i.test(path)).sort(),
+    [latexFiles],
+  )
+  const compileRootPath = loadCompileRoot(projectId)?.path ?? 'main.tex'
+  // 只有一个 .bib 时它必然是目标，不必再读主入口；主入口缺失也不请求不存在的文件。
+  const readDeclarations =
+    open && projectBibFiles.length > 1 && latexFiles.some((file) => file.file_path === compileRootPath)
+  const { data: compileRootFile } = useLatexFileContent(
+    projectId,
+    readDeclarations ? compileRootPath : null,
+  )
 
   const [panel, setPanel] = useState<EntryPanel>('doi')
   const [identifier, setIdentifier] = useState('')
@@ -339,11 +356,19 @@ export function ReferenceWorkbench({
   const documentName = (sourceId: string | null) =>
     allDocuments.find((doc) => doc.sourceId === sourceId)?.name
   const unresolved = conflicts.filter((action) => !resolutions[action.citeKey])
+  // 主入口声明的 .bib 优先；只有确实存在于项目里才算，缺文件时不指向不存在的路径。
+  const declaredBibPath = useMemo(() => {
+    if (!compileRootFile?.content) return undefined
+    return bibDeclarations(compileRootPath, compileRootFile.content)
+      .map((item) => item.declared)
+      .find((path) => projectBibFiles.includes(path))
+  }, [compileRootPath, compileRootFile, projectBibFiles])
   const bibOptions = useMemo(
-    () => [...new Set(items.map((item) => item.bibPath).filter(Boolean))],
-    [items],
+    () => [...new Set([...projectBibFiles, ...items.map((item) => item.bibPath).filter(Boolean)])],
+    [projectBibFiles, items],
   )
-  const bibTarget = target || bibOptions[0] || DEFAULT_BIB
+  // 已有 .bib 就写进去：声明的 → 唯一的（排序后首个）→ 才回退根目录 references.bib。
+  const bibTarget = target || declaredBibPath || projectBibFiles[0] || bibOptions[0] || DEFAULT_BIB
   // 慢请求的进度条数：同步按库里的条数，.bib 解析按行首 @ 条数粗估（真实结果以服务端预览为准）。
   const slowCount =
     busy === 'sync'

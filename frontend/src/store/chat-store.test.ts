@@ -471,6 +471,40 @@ describe('send 动作', () => {
   })
 })
 
+describe('retryRun 动作', () => {
+  it('重试成功后清掉上一轮的失败消息与横幅', async () => {
+    useChatStore.setState({
+      ...emptyChatState,
+      conversationId: 'c-old',
+      messages: [
+        { id: 'u-1', role: 'user', status: 'completed', parts: [{ id: 'text', type: 'text', text: '问题', status: 'completed' }] },
+        {
+          id: 'a-old', role: 'assistant', status: 'failed', runId: 'r-old',
+          parts: [{ id: 'error-1', type: 'error', text: '模型调用失败，请检查模型配置或稍后重试', status: 'failed' }],
+        },
+      ],
+      error: '模型调用失败，请检查模型配置或稍后重试',
+      errorAction: 'settings',
+    })
+    vi.mocked(api.retryRun).mockResolvedValue({ runId: 'r-new', streamUrl: '/events' })
+    vi.mocked(api.streamRun).mockImplementation(async (_runId, { onEvent }) => {
+      onEvent({ type: 'start', messageId: 'a-new' }, {})
+      onEvent({ type: 'text-delta', id: 't1', delta: '重试成功' }, {})
+      onEvent({ type: 'finish' }, {})
+    })
+
+    await useChatStore.getState().retryRun('r-old')
+
+    const state = useChatStore.getState()
+    expect(api.retryRun).toHaveBeenCalledWith('r-old', expect.any(String))
+    expect(state.error).toBeNull()
+    expect(state.messages.some((m) => m.runId === 'r-old')).toBe(false)
+    expect(state.messages.some((m) => m.parts.some((p) => p.type === 'error'))).toBe(false)
+    expect(state.messages.at(-1)?.status).toBe('completed')
+    expect(textOf(state)).toBe('重试成功')
+  })
+})
+
 describe('open 动作', () => {
   it('会话恢复查询完成前不能发送新消息', async () => {
     let finishLookup!: (result: { runId: string | null }) => void
