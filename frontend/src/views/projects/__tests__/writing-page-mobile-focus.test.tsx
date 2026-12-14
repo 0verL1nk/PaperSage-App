@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   deleteLatexFile: vi.fn(async () => {}),
   refetchFileContent: vi.fn(async () => ({ data: undefined as { content: string } | undefined })),
   cancelCompile: vi.fn(async () => {}),
+  snapshotRefetch: vi.fn(async () => ({
+    data: { files: [], roots: [], truncated: false, warnings: [] },
+  })),
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -57,7 +60,7 @@ vi.mock('@/hooks/use-project-snapshot', () => ({
     data: { files: [], roots: [], truncated: false, warnings: [] },
     isPending: false,
     error: null,
-    refetch: vi.fn(),
+    refetch: mocks.snapshotRefetch,
   }),
 }))
 // 本用例只测移动端焦点；建议 hook 需要 QueryClient，给它一个无副作用的替身。
@@ -433,6 +436,9 @@ describe('WritingPage LaTeX project import', () => {
     mocks.deleteLatexFile.mockClear()
     mocks.refetchFileContent.mockClear()
     mocks.filesResult.refetch.mockClear()
+    mocks.snapshotRefetch.mockReset().mockResolvedValue({
+      data: { files: [], roots: [], truncated: false, warnings: [] },
+    })
   })
 
   afterEach(() => {
@@ -544,6 +550,20 @@ describe('WritingPage LaTeX project import', () => {
     fireEvent.click(screen.getByTestId('compile-button'))
 
     await waitFor(() => expect(createBrowserCompileJob).toHaveBeenCalledWith('project-1', 'thesis.tex', 'xelatex'))
+  })
+
+  it('快照刷新失败时仍能设置编译入口，但不提供删除示例文件选项', async () => {
+    mocks.filesResult.data = [{
+      id: 'file-main', file_path: 'main.tex', content_type: 'text/x-tex', size_bytes: 10, last_saved_at: '2026-01-01T00:00:00Z',
+    }]
+    mocks.snapshotRefetch.mockRejectedValueOnce(new Error('snapshot unavailable'))
+    const zip = new JSZip()
+    zip.file('thesis.tex', '\\documentclass{ctexbook}\n\\begin{document}中文模板\\end{document}')
+    await importZip(zip)
+
+    expect(await screen.findByText('检测到模板的编译入口', undefined, { timeout: 5_000 })).toBeInTheDocument()
+    expect(screen.queryByText(/删除原有的默认示例文件/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '用它编译' })).toBeEnabled()
   })
 })
 

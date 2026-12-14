@@ -95,6 +95,7 @@ import {
   importEntries,
   skeletonCleanup,
   TEXT_FILE_EXTENSIONS,
+  type SkeletonCleanup,
   type DroppedImportFile,
   type ImportEntry,
   type ImportFailure,
@@ -1204,13 +1205,22 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         const detected = detectCompiler(entryCandidate.content ?? '')
         // 旧骨架文件和新论文混在一起会污染文件树与自检，能安全删的只有仍是模板原文的那批。
         // 快照有 60s 缓存：先落盘并重读一次，否则刚改过的文件会被当成模板原文。
-        await autoSave.saveNow()
-        const freshSnapshot = await refetchCompletionSnapshot()
-        const cleanup = skeletonCleanup(
-          freshSnapshot.data?.files ?? snapshotFilesRef.current,
-          guestScenarioFiles(project?.scenario ?? 'undergraduate_thesis'),
-          new Set(entries.map((entry) => entry.path)),
-        )
+        // 落盘或重读失败时不提供删除选项：宁可少删，也不拿旧快照误删已改过的文件。
+        let cleanup: SkeletonCleanup = { removable: [], untouched: false }
+        try {
+          await autoSave.saveNow()
+          const freshSnapshot = await refetchCompletionSnapshot()
+          const freshFiles = freshSnapshot?.data?.files
+          if (freshFiles) {
+            cleanup = skeletonCleanup(
+              freshFiles,
+              guestScenarioFiles(project?.scenario ?? 'undergraduate_thesis'),
+              new Set(entries.map((entry) => entry.path)),
+            )
+          }
+        } catch {
+          // 清理选项只是顺手整理，快照刷新失败不影响设置编译入口。
+        }
         setPendingEntry({
           path: entryCandidate.path,
           compiler: detected === 'xelatex' ? 'xelatex' : 'pdflatex',
