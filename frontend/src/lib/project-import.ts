@@ -243,6 +243,33 @@ export function filesFromInput(files: FileList | File[]): DroppedImportFile[] {
   return Array.from(files).map((file) => ({ file, path: file.webkitRelativePath || file.name }))
 }
 
+export interface SkeletonCleanup {
+  /** 仍是模板原文、本次没有导入的既有文件；用户改过的文件永远不会出现在这里。 */
+  removable: string[]
+  /** 项目全部文本文件都还是模板原文：可以默认勾选删除。 */
+  untouched: boolean
+}
+
+/**
+ * 判断导入前项目是否仍是「未编辑的默认骨架」，并给出可以安全删除的旧示例文件。
+ * 判据是与模板正文逐字节一致：只要用户动过，就不再可删，避免静默丢内容。
+ */
+export function skeletonCleanup(
+  existing: { path: string; content: string }[],
+  template: { path: string; content: string }[],
+  importedPaths: ReadonlySet<string>,
+): SkeletonCleanup {
+  const templateContent = new Map(template.map((file) => [file.path, file.content]))
+  const text = existing.filter((file) => /\.(tex|bib)$/i.test(file.path))
+  const removable = text
+    .filter((file) => !importedPaths.has(file.path) && templateContent.get(file.path) === file.content)
+    .map((file) => file.path)
+  const untouched = text.length > 0
+    && text.length === template.length
+    && template.every((file) => text.some((item) => item.path === file.path && item.content === file.content))
+  return { removable, untouched }
+}
+
 function readFileEntry(entry: FileSystemFileEntry): Promise<File | null> {
   return new Promise((resolve) => entry.file((file) => resolve(file), () => resolve(null)))
 }

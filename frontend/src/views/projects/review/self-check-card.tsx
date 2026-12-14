@@ -24,6 +24,34 @@ const CHECK_STATUS_LABEL: Record<PreflightCheck['status'], string> = {
   unchecked: '未检查',
 }
 
+/** 结果较多时按规则类别分组，避免几十上百条平铺成一堵墙。 */
+const RULE_GROUPS: { label: string; rules: string[] }[] = [
+  {
+    label: '引用核查',
+    rules: ['dangling-cite', 'missing-bib-file', 'duplicate-citekey', 'uncited-entry', 'no-bibliography', 'bib-parse-error'],
+  },
+  {
+    label: '章节结构',
+    rules: [
+      'no-root', 'multiple-roots', 'document-structure', 'missing-include', 'include-cycle', 'empty-included-file',
+      'scenario-required-file', 'scenario-skeleton', 'scenario-delivery-chain', 'scenario-format', 'scenario-plan-align',
+    ],
+  },
+  { label: '交叉引用与图表', rules: ['duplicate-label', 'dangling-ref', 'unreferenced-float'] },
+  { label: '待办与占位', rules: ['todo-marker', 'template-placeholder'] },
+  { label: '其他', rules: [] },
+]
+const OTHER_GROUP = RULE_GROUPS.length - 1
+const GROUP_THRESHOLD = 5
+
+function groupIssues(issues: PreflightIssue[]): { label: string; items: PreflightIssue[] }[] {
+  const groups = RULE_GROUPS.map((group) => ({ label: group.label, items: [] as PreflightIssue[] }))
+  const indexByRule = new Map<string, number>()
+  RULE_GROUPS.forEach((group, index) => group.rules.forEach((rule) => indexByRule.set(rule, index)))
+  for (const item of issues) groups[indexByRule.get(item.rule) ?? OTHER_GROUP].items.push(item)
+  return groups.filter((group) => group.items.length > 0)
+}
+
 function IssueRow({ issue, projectId }: { issue: PreflightIssue; projectId: string }) {
   return (
     <li className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-start">
@@ -68,7 +96,8 @@ export function SelfCheckCard({
   const count = (severity: PreflightIssue['severity']) => issues.filter((issue) => issue.severity === severity).length
   const blockingCount = count('blocking')
   const seriousCount = count('serious')
-  const preview = issues.slice(0, 5)
+  // 少量结果直接平铺；条目一多就按规则类别分组折叠，先看有阻断/严重的那一组。
+  const groups = issues.length > GROUP_THRESHOLD ? groupIssues(issues) : null
   const hasUnchecked = result?.checks?.some((check) => check.status === 'unchecked') ?? false
 
   return (
@@ -106,24 +135,28 @@ export function SelfCheckCard({
                 ? '通用结构无异常；场景结构未检查'
                 : '格式与结构无异常'}
             </p>
-          ) : (
-            <>
-              <ul className="divide-y divide-border/60">
-                {preview.map((issue) => <IssueRow key={issue.id} issue={issue} projectId={projectId} />)}
-              </ul>
-              {issues.length > preview.length ? (
-                <details className="text-caption">
-                  <summary className="flex min-h-11 cursor-pointer items-center font-medium text-primary">
-                    还有 {issues.length - preview.length} 条，展开查看
+          ) : groups ? (
+            <div className="space-y-1.5">
+              {groups.map((group) => (
+                <details
+                  key={group.label}
+                  open={group.items.some((item) => item.severity !== 'suggestion')}
+                  className="rounded-md border border-border/60"
+                >
+                  <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-3 text-caption font-medium">
+                    <span>{group.label}</span>
+                    <span className="text-muted-foreground">{group.items.length} 条</span>
                   </summary>
-                  <ul className="mt-1 divide-y divide-border/60">
-                    {issues.slice(preview.length).map((issue) => (
-                      <IssueRow key={issue.id} issue={issue} projectId={projectId} />
-                    ))}
+                  <ul className="divide-y divide-border/60 px-3 pb-1">
+                    {group.items.map((item) => <IssueRow key={item.id} issue={item} projectId={projectId} />)}
                   </ul>
                 </details>
-              ) : null}
-            </>
+              ))}
+            </div>
+          ) : (
+            <ul className="divide-y divide-border/60">
+              {issues.map((item) => <IssueRow key={item.id} issue={item} projectId={projectId} />)}
+            </ul>
           )}
         </>
       )}

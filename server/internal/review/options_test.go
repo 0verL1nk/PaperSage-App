@@ -90,13 +90,15 @@ func TestBuildSnapshotCapsAndFlags(t *testing.T) {
 	files := []latex.ProjectText{
 		{Path: "a.tex", Content: "12345"},
 		{Path: "b.tex", Content: "67890"},
+		{Path: "refs.bbl", Content: "\\bibitem{rag}"},
 		{Path: "notes.md", Content: "不是结构文件"},
 	}
 	out, truncated := BuildSnapshot(files)
 	if truncated {
 		t.Fatalf("unexpected truncation for small snapshot")
 	}
-	if len(out) != 2 || out[1].Path != "b.tex" {
+	// .bbl 是投稿包里的成品文献表，自检要靠它认引文键，必须进快照；.md 依旧排除。
+	if len(out) != 3 || out[1].Path != "b.tex" || out[2].Path != "refs.bbl" {
 		t.Fatalf("snapshot = %+v", out)
 	}
 	big := []latex.ProjectText{{Path: "big.tex", Content: strings.Repeat("x", maxSnapshotBytes+1)}}

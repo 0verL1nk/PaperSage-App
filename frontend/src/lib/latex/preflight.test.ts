@@ -579,3 +579,91 @@ describe('scenario structure rules', () => {
     expect(result.checks).toEqual([{ id: 'scenario-profile', label: '场景结构', status: 'unchecked' }])
   })
 })
+
+describe('编译入口依赖图谱扫描', () => {
+  it('ignores orphan files that the root never includes', () => {
+    const result = runPreflight({
+      files: [
+        { path: 'paper.tex', content: text`\documentclass{article}
+\begin{document}
+\input{sections/intro}
+\end{document}` },
+        { path: 'sections/intro.tex', content: text`\section{引言}
+\cite{vaswani2017}` },
+        // 导入真实论文后遗留的旧骨架：没有被主文件引用，不该混进统计。
+        { path: 'sections/01-introduction.tex', content: text`\section{绪论}
+TODO 补写
+请在此撰写「绪论」的内容。` },
+        { path: 'refs.bib', content: '@article{vaswani2017, title={Attention}}' },
+      ],
+    })
+    expect(result.issues.filter((item) => item.filePath === 'sections/01-introduction.tex')).toEqual([])
+    expect(result.issues.some((item) => item.rule === 'dangling-cite')).toBe(false)
+  })
+
+  it('counts top-level sections only before appendix', () => {
+    const paper = {
+      key: 'intro_paper' as const,
+      version: 'test-v1',
+      label: '入门级学术小论文',
+      summary: '',
+      placeholders: [],
+      sections: [],
+      checks: {
+        maxTopLevelSections: 1,
+        requireAbstract: false,
+        requireKeywords: false,
+        requireBibliography: false,
+      },
+      recommendedNormPackKey: '',
+    }
+    const build = (appendix: boolean) => runPreflight({
+      files: [
+        { path: 'main.tex', content: text`\documentclass{article}
+\begin{document}
+\input{sections/body}
+${appendix ? '\\appendix' : ''}
+\input{sections/appendix}
+\end{document}` },
+        { path: 'sections/body.tex', content: text`\section{引言}
+正文` },
+        { path: 'sections/appendix.tex', content: text`\section{补充材料}
+附录内容` },
+      ],
+      profile: paper,
+    })
+    expect(build(true).issues.some((item) => item.title === '小论文体例')).toBe(false)
+    expect(build(false).issues.some((item) => item.title === '小论文体例')).toBe(true)
+  })
+
+  it('accepts citation keys that only exist in .bbl', () => {
+    const result = runPreflight({
+      files: [
+        { path: 'main.tex', content: text`\documentclass{article}
+\begin{document}
+\cite{lewis2020rag}
+\end{document}` },
+        { path: 'main.bbl', content: text`\begin{thebibliography}{1}
+\bibitem[Lewis et al.(2020)]{lewis2020rag}
+Patrick Lewis. Retrieval-Augmented Generation.
+\end{thebibliography}` },
+      ],
+    })
+    expect(result.issues.some((item) => item.rule === 'dangling-cite')).toBe(false)
+    expect(result.issues.some((item) => item.rule === 'no-bibliography')).toBe(false)
+  })
+
+  it('does not flag .bib and .bbl copies of the same key as duplicates', () => {
+    const result = runPreflight({
+      files: [
+        { path: 'main.tex', content: text`\documentclass{article}
+\begin{document}
+\cite{lewis2020rag}
+\end{document}` },
+        { path: 'refs.bib', content: '@article{lewis2020rag, title={RAG}}' },
+        { path: 'main.bbl', content: text`\bibitem{lewis2020rag} RAG` },
+      ],
+    })
+    expect(result.issues.some((item) => item.rule === 'duplicate-citekey')).toBe(false)
+  })
+})

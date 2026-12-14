@@ -24,7 +24,8 @@ export const snapshotKeys = {
     ['project-snapshot', guest ? 'guest' : 'cloud', projectId] as const,
 }
 
-const TEXT_FILE_RE = /\.(tex|bib)$/i
+// .bbl 是 BibTeX 生成的成品文献表，投稿包常只带它；自检要靠它认引文键。
+const TEXT_FILE_RE = /\.(tex|bib|bbl)$/i
 
 async function loadGuestSnapshot(projectId: string): Promise<ProjectSnapshot> {
   const files = (await listGuestLatexFiles(projectId)).filter((file) => TEXT_FILE_RE.test(file.file_path))

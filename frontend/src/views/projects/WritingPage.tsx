@@ -34,6 +34,8 @@ import { paragraphRangeAt } from '@/lib/latex/paragraph'
 import type { AgentChangeProposal, RewriteMode } from '@/services/agent-api'
 import { useWritingSuggestion } from '@/hooks/use-writing-suggestion'
 import { Switch } from '@/components/ui/switch'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { WritingCommentRail } from './writing-comment-rail'
 import { WritingCommentCard } from './writing-comment-card'
@@ -91,13 +93,17 @@ import {
   commonRelativePaths,
   filesFromInput,
   importEntries,
+  skeletonCleanup,
   TEXT_FILE_EXTENSIONS,
+  type SkeletonCleanup,
   type DroppedImportFile,
   type ImportEntry,
   type ImportFailure,
   type ImportPlan,
   type SkippedImportFile,
 } from '@/lib/project-import'
+import { guestScenarioFiles } from '@/services/guest-scenarios'
+import { loadCompileRoot, saveCompileRoot } from '@/lib/compile-root'
 import { base64File, getDesktopService, isDesktop, onDesktopFilesDropped } from '@/lib/desktop'
 import { useProject } from '@/services/projects-api'
 
@@ -203,34 +209,7 @@ function importConflictDescription(conflicts: ImportEntry[]): string {
 }
 
 // 编译入口按项目记住：导入模板换过入口后，下次打开也不该再误编占位 main.tex。
-const COMPILE_ROOT_STORAGE_PREFIX = 'papersage_compile_root:'
-
-interface CompileRootPreference {
-  path: string
-  compiler: string
-}
-
-function loadCompileRoot(projectId: string): CompileRootPreference | null {
-  if (!projectId) return null
-  try {
-    const raw = window.localStorage.getItem(COMPILE_ROOT_STORAGE_PREFIX + projectId)
-    const parsed = raw ? JSON.parse(raw) as Partial<CompileRootPreference> | null : null
-    if (!parsed || typeof parsed.path !== 'string' || !parsed.path) return null
-    return { path: parsed.path, compiler: typeof parsed.compiler === 'string' ? parsed.compiler : 'pdflatex' }
-  } catch {
-    return null
-  }
-}
-
-function saveCompileRoot(projectId: string, preference: CompileRootPreference | null): void {
-  if (!projectId) return
-  try {
-    if (preference) window.localStorage.setItem(COMPILE_ROOT_STORAGE_PREFIX + projectId, JSON.stringify(preference))
-    else window.localStorage.removeItem(COMPILE_ROOT_STORAGE_PREFIX + projectId)
-  } catch {
-    // 存储不可用时只在本次会话生效。
-  }
-}
+// 读写放在 lib/compile-root，检查页的自检要跟写作页用同一个入口。
 
 function isPdfFile(path: string): boolean {
   return path.toLowerCase().endsWith('.pdf')
@@ -308,7 +287,19 @@ export function WritingPage() {
   const [compiler, setCompiler] = useState(() => loadCompileRoot(projectId)?.compiler === 'xelatex' ? 'xelatex' : 'pdflatex')
   const [compileRoot, setCompileRoot] = useState<string | null>(() => loadCompileRoot(projectId)?.path ?? null)
   const [pendingImport, setPendingImport] = useState<{ plan: ImportPlan; toastId: string | number } | null>(null)
-  const [pendingEntry, setPendingEntry] = useState<{ path: string; compiler: 'pdflatex' | 'xelatex' } | null>(null)
+  const [pendingEntry, setPendingEntry] = useState<{
+    path: string
+    compiler: 'pdflatex' | 'xelatex'
+    /** 可以顺手删掉的旧默认示例文件（只含未被改动过的模板原文）。 */
+    cleanup: string[]
+    /** 项目仍是未编辑的默认骨架时，删除选项默认勾选。 */
+    cleanupByDefault: boolean
+  } | null>(null)
+  const [removeSkeleton, setRemoveSkeleton] = useState(false)
+  // 每次弹出入口确认都按当前项目状态重置勾选，避免沿用上一次的选择。
+  useEffect(() => {
+    setRemoveSkeleton(pendingEntry?.cleanupByDefault ?? false)
+  }, [pendingEntry])
   const [isApplyingImport, setIsApplyingImport] = useState(false)
   const [numPages, setNumPages] = useState(0)
   const [displayScale, setDisplayScale] = useState(0.9)
@@ -362,6 +353,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const { data: files = [], error: filesError, isPending: filesPending, refetch: refetchFiles } = useLatexFiles(projectId)
   // 引用补全的数据源：触发 \cite / \ref 时才解析快照与当前编辑内容。
   const completionSnapshot = useProjectSnapshot(projectId)
+  const { refetch: refetchCompletionSnapshot } = completionSnapshot
   const snapshotFilesRef = useRef<Array<{ path: string; content: string }>>([])
   snapshotFilesRef.current = completionSnapshot.data?.files ?? []
   const [dismissedCompletionNotice, setDismissedCompletionNotice] = useState(false)
@@ -1211,7 +1203,30 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
       if (entryCandidate && entryCandidate.path !== 'main.tex' && projectHasMain) {
         // 模板入口不是 main.tex：一键把它设为编译入口并切到探测出的编译器。
         const detected = detectCompiler(entryCandidate.content ?? '')
-        setPendingEntry({ path: entryCandidate.path, compiler: detected === 'xelatex' ? 'xelatex' : 'pdflatex' })
+        // 旧骨架文件和新论文混在一起会污染文件树与自检，能安全删的只有仍是模板原文的那批。
+        // 快照有 60s 缓存：先落盘并重读一次，否则刚改过的文件会被当成模板原文。
+        // 落盘或重读失败时不提供删除选项：宁可少删，也不拿旧快照误删已改过的文件。
+        let cleanup: SkeletonCleanup = { removable: [], untouched: false }
+        try {
+          await autoSave.saveNow()
+          const freshSnapshot = await refetchCompletionSnapshot()
+          const freshFiles = freshSnapshot?.data?.files
+          if (freshFiles) {
+            cleanup = skeletonCleanup(
+              freshFiles,
+              guestScenarioFiles(project?.scenario ?? 'undergraduate_thesis'),
+              new Set(entries.map((entry) => entry.path)),
+            )
+          }
+        } catch {
+          // 清理选项只是顺手整理，快照刷新失败不影响设置编译入口。
+        }
+        setPendingEntry({
+          path: entryCandidate.path,
+          compiler: detected === 'xelatex' ? 'xelatex' : 'pdflatex',
+          cleanup: cleanup.removable,
+          cleanupByDefault: cleanup.untouched,
+        })
       }
 
       const details: string[] = []
@@ -1238,7 +1253,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     } finally {
       setIsApplyingImport(false)
     }
-  }, [activeFilePath, autoSave, handleSelectFile, projectId, refetchFileContent, refetchFiles])
+  }, [activeFilePath, autoSave, handleSelectFile, project, projectId, refetchCompletionSnapshot, refetchFileContent, refetchFiles])
 
   const importSources = useCallback(async (sources: DroppedImportFile[]) => {
     if (sources.length === 0) {
@@ -1295,7 +1310,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     }
   }, [applyImport, pendingImport])
 
-  const confirmCompileEntry = useCallback(() => {
+  const confirmCompileEntry = useCallback(async () => {
     if (!pendingEntry) return
     const entry = pendingEntry
     setPendingEntry(null)
@@ -1307,7 +1322,16 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     toast.success(`已把 ${entry.path} 设为编译入口`, {
       description: `编译器已切换为 ${label}，下次打开这个项目仍会用它。`,
     })
-  }, [handleSelectFile, pendingEntry, projectId])
+    if (!removeSkeleton || entry.cleanup.length === 0) return
+    const results = await Promise.allSettled(entry.cleanup.map((path) => deleteLatexFile(projectId, path)))
+    const failed = results.filter((result) => result.status === 'rejected').length
+    await refetchFiles()
+    if (failed > 0) {
+      toast.error(`有 ${failed} 个旧示例文件没删掉`, {
+        description: '可以在左侧文件树里右键删除它们，不影响已设置的编译入口。',
+      })
+    }
+  }, [handleSelectFile, pendingEntry, projectId, refetchFiles, removeSkeleton])
 
   const importSourcesRef = useRef(importSources)
   importSourcesRef.current = importSources
@@ -2693,9 +2717,29 @@ onMount={(editor) => {
                 : ''}
             </DialogDescription>
           </DialogHeader>
+          {pendingEntry && pendingEntry.cleanup.length > 0 ? (
+            <div className="flex items-start gap-2.5">
+              <Checkbox
+                id="remove-skeleton"
+                className="mt-0.5"
+                checked={removeSkeleton}
+                onCheckedChange={(checked) => setRemoveSkeleton(checked === true)}
+              />
+              <div className="grid gap-1">
+                <Label htmlFor="remove-skeleton" className="text-body-sm font-medium">
+                  删除原有的默认示例文件（{pendingEntry.cleanup.length} 个）
+                </Label>
+                <p className="break-words text-caption text-muted-foreground">
+                  {pendingEntry.cleanup.slice(0, 4).join('、')}
+                  {pendingEntry.cleanup.length > 4 ? ` 等 ${pendingEntry.cleanup.length} 个` : ''}
+                  。这些文件仍是模板原文、没有被改动过；改动过的文件不会出现在这里。
+                </p>
+              </div>
+            </div>
+          ) : null}
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setPendingEntry(null)}>暂不切换</Button>
-            <Button onClick={confirmCompileEntry}>用它编译</Button>
+            <Button onClick={() => void confirmCompileEntry()}>用它编译</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
