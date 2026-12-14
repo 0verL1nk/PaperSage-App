@@ -154,6 +154,25 @@ function lineAt(content: string, index: number): number {
   return content.slice(0, index).split('\n').length
 }
 
+/** 正文声明的 .bib 文件：按声明文件所在目录解析，保留声明顺序。 */
+export function bibDeclarations(filePath: string, content: string): { declared: string; line: number }[] {
+  const scan = scanSource(content)
+  const declarations: { declared: string; line: number }[] = []
+  for (const match of scan.matchAll(BIBLIOGRAPHY_RE)) {
+    const line = lineAt(scan, match.index ?? 0)
+    for (const raw of match[1].split(',').map((s) => s.trim()).filter(Boolean)) {
+      const name = /\.bib$/i.test(raw) ? raw : `${raw}.bib`
+      declarations.push({ declared: relativeTo(filePath, name), line })
+    }
+  }
+  for (const match of scan.matchAll(ADDBIBRESOURCE_RE)) {
+    const raw = match[1].trim()
+    if (!/\.bib$/i.test(raw)) continue
+    declarations.push({ declared: relativeTo(filePath, raw), line: lineAt(scan, match.index ?? 0) })
+  }
+  return declarations
+}
+
 /** 按主文件的 \input/\include 顺序展开可读文件；缺失文件跳过。 */
 function documentOrder(rootPaths: string[], byPath: Map<string, PreflightFile>): PreflightFile[] {
   const ordered: PreflightFile[] = []
@@ -550,18 +569,8 @@ export function runPreflight(input: PreflightInput): PreflightResult {
 
   const declarations: { declared: string; filePath: string; line: number }[] = []
   for (const file of scannedTex) {
-    const content = scanSource(file.content)
-    for (const match of content.matchAll(BIBLIOGRAPHY_RE)) {
-      const line = lineAt(content, match.index ?? 0)
-      for (const raw of match[1].split(',').map((s) => s.trim()).filter(Boolean)) {
-        const name = /\.bib$/i.test(raw) ? raw : `${raw}.bib`
-        declarations.push({ declared: relativeTo(file.path, name), filePath: file.path, line })
-      }
-    }
-    for (const match of content.matchAll(ADDBIBRESOURCE_RE)) {
-      const raw = match[1].trim()
-      if (!/\.bib$/i.test(raw)) continue
-      declarations.push({ declared: relativeTo(file.path, raw), filePath: file.path, line: lineAt(content, match.index ?? 0) })
+    for (const item of bibDeclarations(file.path, file.content)) {
+      declarations.push({ ...item, filePath: file.path })
     }
   }
   const bibFiles = [...new Set(declarations.map((item) => item.declared))]

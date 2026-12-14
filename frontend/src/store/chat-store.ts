@@ -597,7 +597,15 @@ export const useChatStore = create<ChatStore>((set, get) => {
       try {
         const clientRequestId = crypto.randomUUID()
         const handle = await api.retryRun(runId, clientRequestId)
-        set({ activeRunId: handle.runId, streaming: true, reconnecting: false, lastEventId: 0 })
+        set((s) => ({
+          ...s,
+          activeRunId: handle.runId,
+          streaming: true,
+          reconnecting: false,
+          lastEventId: 0,
+          // 新 Run 已接过这一轮：上一轮的失败消息（及错误 part）不能留在成功回答上方。
+          messages: s.messages.filter((m) => !(m.runId === runId && m.status === 'failed')),
+        }))
         await consumeStream(handle.runId, 0)
       } catch (error) {
         const message = describeAgentError(error)

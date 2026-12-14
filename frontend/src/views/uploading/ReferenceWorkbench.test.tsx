@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useRef, useState, type ReactNode } from 'react'
 
 import { FrontendApiError } from '@/services/errors'
+import { latexKeys } from '@/lib/query-keys'
 
 const mocks = vi.hoisted(() => ({
   isGuest: false,
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   bindSource: vi.fn(),
   createFile: vi.fn(),
   fetchLatexFiles: vi.fn(),
+  fetchLatexFileContent: vi.fn(),
   uploadDocument: vi.fn(),
   usage: vi.fn(),
   remove: vi.fn(),
@@ -72,6 +74,7 @@ vi.mock('@/services/files-api', () => ({
 vi.mock('@/services/latex-api', () => ({
   createLatexFile: (...args: unknown[]) => mocks.createFile(...args),
   fetchLatexFiles: (...args: unknown[]) => mocks.fetchLatexFiles(...args),
+  fetchLatexFileContent: (...args: unknown[]) => mocks.fetchLatexFileContent(...args),
 }))
 vi.mock('@/services/review-api', () => ({ reviewKeys: { options: () => ['review-options'] } }))
 vi.mock('@/store', () => ({
@@ -256,6 +259,8 @@ beforeEach(() => {
   mocks.confirmSync.mockResolvedValue({ ...SYNC_PLAN, dryRun: false })
   mocks.fetchLatexFiles.mockReset()
   mocks.fetchLatexFiles.mockResolvedValue([{ file_path: 'references.bib', revision: 7 }])
+  mocks.fetchLatexFileContent.mockReset()
+  mocks.fetchLatexFileContent.mockResolvedValue({ path: 'main.tex', content: '' })
   mocks.bindSource.mockResolvedValue({})
   mocks.createFile.mockResolvedValue({})
   mocks.usage.mockResolvedValue({ cited: [], uncited: [], dangling: [] })
@@ -296,6 +301,64 @@ describe('ReferenceWorkbench', () => {
       snapshotHash: 'snap-1',
     }))
     expect(mocks.toastSuccess).toHaveBeenCalledWith('已导入 zhang2023large，并写入 references.bib。')
+  })
+
+  it('项目仅有 back/references.bib 时默认写入它，不新建根目录 references.bib', async () => {
+    mocks.list.data = { items: [], total: 0, page: 1, pageSize: 200 }
+    mocks.fetchLatexFiles.mockResolvedValue([{ file_path: 'back/references.bib', revision: 3 }])
+    mocks.fetchLatexFileContent.mockResolvedValue({
+      path: 'main.tex',
+      content: '\\documentclass{article}\n\\bibliography{back/references}\n',
+    })
+    mocks.previewImport.mockResolvedValue({ ...PREVIEW, bibPath: 'back/references.bib' })
+    mocks.previewSync.mockResolvedValue({ ...SYNC_PLAN, bibPath: 'back/references.bib' })
+    renderWorkbench()
+
+    // 文件列表先落地，默认目标才会指向项目里已有的 .bib。
+    await waitFor(() => expect(queryClient.getQueryData(latexKeys.files('project-1'))).toEqual([
+      { file_path: 'back/references.bib', revision: 3 },
+    ]))
+
+    fireEvent.change(screen.getByLabelText('DOI 或 arXiv 编号'), { target: { value: '10.1000/xyz123' } })
+    fireEvent.click(screen.getByRole('button', { name: '查找文献' }))
+
+    expect(await screen.findByText('确认要导入的文献')).toBeInTheDocument()
+    expect(mocks.previewImport).toHaveBeenCalledWith('project-1', expect.objectContaining({
+      bibPath: 'back/references.bib',
+    }))
+    expect(screen.getByText('back/references.bib')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '导入并写入 .bib' }))
+
+    await waitFor(() => expect(mocks.previewSync).toHaveBeenCalledWith('project-1', 'back/references.bib', {}))
+    expect(mocks.createFile).toHaveBeenCalledWith('project-1', 'back/references.bib', '')
+    expect(mocks.createFile).not.toHaveBeenCalledWith('project-1', 'references.bib', '')
+  })
+
+  it('多个 .bib 时优先主入口 \\bibliography 指向的那个', async () => {
+    mocks.list.data = { items: [], total: 0, page: 1, pageSize: 200 }
+    mocks.fetchLatexFiles.mockResolvedValue([
+      { file_path: 'a-first.bib', revision: 1 },
+      { file_path: 'back/references.bib', revision: 3 },
+      { file_path: 'main.tex', revision: 2 },
+    ])
+    mocks.fetchLatexFileContent.mockResolvedValue({
+      path: 'main.tex',
+      content: '\\documentclass{article}\n\\bibliography{back/references}\n',
+    })
+    mocks.previewImport.mockResolvedValue({ ...PREVIEW, bibPath: 'back/references.bib' })
+    mocks.previewSync.mockResolvedValue({ ...SYNC_PLAN, bibPath: 'back/references.bib' })
+    renderWorkbench()
+
+    await waitFor(() => expect(queryClient.getQueryData(latexKeys.content('project-1', 'main.tex'))).toBeTruthy())
+
+    fireEvent.change(screen.getByLabelText('DOI 或 arXiv 编号'), { target: { value: '10.1000/xyz123' } })
+    fireEvent.click(screen.getByRole('button', { name: '查找文献' }))
+
+    expect(await screen.findByText('确认要导入的文献')).toBeInTheDocument()
+    expect(mocks.previewImport).toHaveBeenCalledWith('project-1', expect.objectContaining({
+      bibPath: 'back/references.bib',
+    }))
   })
 
   it('文献库已有这篇时不再重复导入，只把 .bib 补齐', async () => {

@@ -205,8 +205,8 @@ PaperSage browser LaTeX smoke test.
     try {
       const { putCachedLatexFormat, getCachedLatexFormat } = await import('/src/lib/latex-resource-cache.ts')
       const bytes = new Uint8Array([1, 4, 9, 16, 25])
-      await putCachedLatexFormat('quota-recovery-test', 'test-engine', bytes)
-      const restored = await getCachedLatexFormat('quota-recovery-test', 'test-engine')
+      await putCachedLatexFormat('quota-recovery-test', 'test-engine', 'test-profile', bytes)
+      const restored = await getCachedLatexFormat('quota-recovery-test', 'test-engine', 'test-profile')
       const verifyDb = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open('papersage-latex-resources', 3)
         request.onsuccess = () => resolve(request.result)

@@ -262,6 +262,9 @@ export async function getCachedLatexFormat(id: string, engineVersion: string, pr
 }
 
 export async function putCachedLatexFormat(id: string, engineVersion: string, profile: string, bytes: Uint8Array): Promise<void> {
+  // 调用点漏传参数时 bytes 会是 undefined；宁可报清楚，也不要写坏缓存。
+  if (!profile) throw new TypeError('缓存 LaTeX 格式文件失败：缺少 TeX Live 资源版本')
+  if (!(bytes instanceof Uint8Array)) throw new TypeError('缓存 LaTeX 格式文件失败：缺少格式数据')
   const copy = bytes.slice()
   await putCacheEntry('formats', {
     id, engineVersion, profile, bytes: copy.buffer, sha256: sha256(copy), savedAt: Date.now(),

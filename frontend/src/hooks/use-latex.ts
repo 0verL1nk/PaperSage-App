@@ -27,19 +27,19 @@ export { latexKeys }
 
 // --- Queries ---
 
-export function useLatexFiles(projectId: string) {
+export function useLatexFiles(projectId: string, enabled = true) {
   return useQuery({
     queryKey: latexKeys.files(projectId),
     queryFn: () => fetchLatexFiles(projectId, { skipGlobalLoading: true, timeout: PAGE_QUERY_TIMEOUT_MS }),
-    enabled: !!projectId,
+    enabled: !!projectId && enabled,
   })
 }
 
-export function useLatexFileContent(projectId: string, filePath: string | null) {
+export function useLatexFileContent(projectId: string, filePath: string | null, enabled = true) {
   return useQuery({
     queryKey: latexKeys.content(projectId, filePath ?? ''),
     queryFn: () => fetchLatexFileContent(projectId, filePath!, { skipGlobalLoading: true, timeout: PAGE_QUERY_TIMEOUT_MS }),
-    enabled: !!projectId && !!filePath,
+    enabled: !!projectId && !!filePath && enabled,
   })
 }
 

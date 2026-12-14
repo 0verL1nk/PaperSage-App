@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   isCachedFormatReusable,
+  putCachedLatexFormat,
   selectSupersededTexliveEntries,
   summarizeTexliveEntries,
   type TexliveCacheEntry,
@@ -80,6 +81,15 @@ describe('selectSupersededTexliveEntries', () => {
       '/texlive/tl-old/resolve/xetex?format=26&name=b.sty',
       '/texlive/tl-old/resolve/xetex?format=26&name=c.sty',
     ])
+  })
+})
+
+describe('putCachedLatexFormat', () => {
+  it('缺少资源版本或格式数据时直接报错，不写坏缓存', async () => {
+    await expect(putCachedLatexFormat('fmt', 'engine-v1', '', new Uint8Array([1]))).rejects.toThrow('缺少 TeX Live 资源版本')
+    await expect(
+      putCachedLatexFormat('fmt', 'engine-v1', 'tl2026-a', undefined as unknown as Uint8Array),
+    ).rejects.toThrow('缺少格式数据')
   })
 })
 
