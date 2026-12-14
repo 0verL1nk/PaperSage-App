@@ -352,6 +352,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const { data: files = [], error: filesError, isPending: filesPending, refetch: refetchFiles } = useLatexFiles(projectId)
   // 引用补全的数据源：触发 \cite / \ref 时才解析快照与当前编辑内容。
   const completionSnapshot = useProjectSnapshot(projectId)
+  const { refetch: refetchCompletionSnapshot } = completionSnapshot
   const snapshotFilesRef = useRef<Array<{ path: string; content: string }>>([])
   snapshotFilesRef.current = completionSnapshot.data?.files ?? []
   const [dismissedCompletionNotice, setDismissedCompletionNotice] = useState(false)
@@ -1202,8 +1203,11 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         // 模板入口不是 main.tex：一键把它设为编译入口并切到探测出的编译器。
         const detected = detectCompiler(entryCandidate.content ?? '')
         // 旧骨架文件和新论文混在一起会污染文件树与自检，能安全删的只有仍是模板原文的那批。
+        // 快照有 60s 缓存：先落盘并重读一次，否则刚改过的文件会被当成模板原文。
+        await autoSave.saveNow()
+        const freshSnapshot = await refetchCompletionSnapshot()
         const cleanup = skeletonCleanup(
-          snapshotFilesRef.current,
+          freshSnapshot.data?.files ?? snapshotFilesRef.current,
           guestScenarioFiles(project?.scenario ?? 'undergraduate_thesis'),
           new Set(entries.map((entry) => entry.path)),
         )
@@ -1239,7 +1243,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     } finally {
       setIsApplyingImport(false)
     }
-  }, [activeFilePath, autoSave, handleSelectFile, project, projectId, refetchFileContent, refetchFiles])
+  }, [activeFilePath, autoSave, handleSelectFile, project, projectId, refetchCompletionSnapshot, refetchFileContent, refetchFiles])
 
   const importSources = useCallback(async (sources: DroppedImportFile[]) => {
     if (sources.length === 0) {
