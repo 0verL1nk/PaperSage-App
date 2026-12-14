@@ -111,7 +111,9 @@ export function PreparePage() {
   const currentLabel = currentProfile?.label ?? scenarioFallbackLabel(state.scenario)
   const targetLabel = scenarioProfile(scenariosQuery.data, targetScenario)?.label ?? scenarioFallbackLabel(targetScenario)
   const openSwitch = () => {
-    setTargetScenario(state.scenario)
+    // 只有两个场景：打开即预选另一个，省掉「打开 → 选场景」两次点击。
+    const other = scenariosQuery.data?.find((profile) => profile.key !== state.scenario)?.key
+    setTargetScenario(other ?? (state.scenario === 'undergraduate_thesis' ? 'intro_paper' : 'undergraduate_thesis'))
     setSwitchOpen(true)
   }
   const switchScenario = async () => {

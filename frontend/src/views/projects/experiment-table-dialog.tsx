@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, FileUp, Table2 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { useOverflowHint } from '@/hooks/use-overflow-hint'
 import { buildBooktabs, displayRows } from '@/lib/experiment-table/booktabs'
 import { CsvParseError, decodeExperimentFile, parseDelimited } from '@/lib/experiment-table/csv'
 import type { BoldMode, BuildOptions, ExperimentTable } from '@/lib/experiment-table/types'
@@ -32,6 +33,9 @@ const BOLD_OPTIONS: { value: BoldMode; label: string }[] = [
   { value: 'max', label: '最大值为优' },
   { value: 'min', label: '最小值为优' },
 ]
+
+// 示例带一个缺失值，顺带展示「N/A 不影响数值列右对齐」。
+const EXAMPLE_DATA = '方法,准确率 (%),延迟 (ms)\nBaseline,88.1,42\nOurs,92.5,N/A'
 
 interface ExperimentTableDialogProps {
   open: boolean
@@ -58,6 +62,8 @@ export function ExperimentTableDialog({
   const [bold, setBold] = useState<BoldMode[]>([])
   const [includeFloat, setIncludeFloat] = useState(true)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [previewScrollEl, setPreviewScrollEl] = useState<HTMLDivElement | null>(null)
+  const { hasOverflow: showPreviewHint, syncHint: syncPreviewHint } = useOverflowHint(previewScrollEl)
 
   const parse = (text: string, header: boolean) => {
     try {
@@ -102,6 +108,14 @@ export function ExperimentTableDialog({
     [table, options.precision],
   )
 
+  // 改动表头/精度会改变表格宽度，但容器尺寸不变，ResizeObserver 不会触发，需显式重算。
+  useEffect(() => { syncPreviewHint() }, [displayTable, syncPreviewHint])
+
+  const fillExample = () => {
+    setRawText(EXAMPLE_DATA)
+    parse(EXAMPLE_DATA, hasHeader)
+  }
+
   const updateHeader = (index: number, value: string) => {
     setTable((prev) => (prev ? { ...prev, headers: prev.headers.map((header, i) => (i === index ? value : header)) } : prev))
   }
@@ -124,16 +138,24 @@ export function ExperimentTableDialog({
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Table2 size={16} /> 实验数据 → 表格与分析</DialogTitle>
-          <DialogDescription>
-            表格由浏览器按固定规则解析生成，数值不会被模型改写；分析草稿由真实模型基于这张表、项目规范与章节计划生成。
-          </DialogDescription>
+          <DialogDescription>粘贴实验数据，生成表格与分析草稿。</DialogDescription>
         </DialogHeader>
 
         <Tabs value={tab} onValueChange={setTab} className="min-w-0">
           <TabsList className="w-full">
             <TabsTrigger value="table" className="min-h-[44px] flex-1 md:min-h-8">表格生成</TabsTrigger>
-            <TabsTrigger value="analysis" className="min-h-[44px] flex-1 md:min-h-8" disabled={!table}>结果分析</TabsTrigger>
+            <TabsTrigger
+              value="analysis"
+              className="min-h-[44px] flex-1 md:min-h-8"
+              disabled={!table}
+              title={!table ? '先在「表格生成」解析实验数据' : undefined}
+            >
+              结果分析
+            </TabsTrigger>
           </TabsList>
+          {!table && (
+            <p className="text-[11px] text-muted-foreground">先在「表格生成」解析实验数据，「结果分析」才可用。</p>
+          )}
 
           <TabsContent value="table" className="min-w-0 space-y-4">
             <div className="space-y-2">
@@ -162,9 +184,14 @@ export function ExperimentTableDialog({
                 placeholder={'方法,准确率,F1\nBaseline,88.1,0.842\nOurs,92.5,0.881'}
                 onChange={(event) => setRawText(event.target.value)}
               />
-              <Button type="button" size="sm" onClick={() => parse(rawText, hasHeader)} disabled={!rawText.trim()} className="min-h-[44px] md:min-h-8">
-                解析数据
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" onClick={() => parse(rawText, hasHeader)} disabled={!rawText.trim()} className="min-h-[44px] md:min-h-8">
+                  解析数据
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={fillExample} className="min-h-[44px] md:min-h-8">
+                  填入示例
+                </Button>
+              </div>
             </div>
 
             {error && (
@@ -209,40 +236,55 @@ export function ExperimentTableDialog({
                   </div>
                 </div>
 
-                <div className="max-h-72 w-full overflow-auto rounded-md border">
-                  <Table className="min-w-max">
-                    <TableHeader className="sticky top-0 z-10 bg-muted">
-                      <TableRow>
-                        {table.headers.map((header, index) => (
-                          <TableHead key={index} className="min-w-36 p-1.5 align-top">
-                            <Input
-                              aria-label={`第 ${index + 1} 列表头`}
-                              value={header}
-                              className="h-8"
-                              onChange={(event) => updateHeader(index, event.target.value)}
-                            />
-                            <Select value={bold[index] ?? 'none'} onValueChange={(value) => updateBold(index, value as BoldMode)}>
-                              <SelectTrigger aria-label={`第 ${index + 1} 列加粗规则`} className="mt-1 h-8 w-full text-xs">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {BOLD_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
-                              </SelectContent>
-                            </Select>
-                          </TableHead>
-                        ))}
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {displayTable?.rows.map((row, rowIndex) => (
-                        <TableRow key={rowIndex}>
-                          {row.map((cell, columnIndex) => (
-                            <TableCell key={columnIndex} className="px-2 py-1.5 whitespace-nowrap">{cell}</TableCell>
+                <div className="relative">
+                  <div
+                    ref={setPreviewScrollEl}
+                    onScroll={syncPreviewHint}
+                    data-testid="experiment-table-scroll"
+                    className="max-h-72 w-full overflow-auto rounded-md border"
+                  >
+                    <Table className="min-w-max">
+                      <TableHeader className="sticky top-0 z-10 bg-muted">
+                        <TableRow>
+                          {table.headers.map((header, index) => (
+                            <TableHead key={index} className="min-w-36 p-1.5 align-top">
+                              <Input
+                                aria-label={`第 ${index + 1} 列表头`}
+                                value={header}
+                                className="h-8"
+                                onChange={(event) => updateHeader(index, event.target.value)}
+                              />
+                              <Select value={bold[index] ?? 'none'} onValueChange={(value) => updateBold(index, value as BoldMode)}>
+                                <SelectTrigger aria-label={`第 ${index + 1} 列加粗规则`} className="mt-1 h-8 w-full text-xs">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {BOLD_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+                                </SelectContent>
+                              </Select>
+                            </TableHead>
                           ))}
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                      </TableHeader>
+                      <TableBody>
+                        {displayTable?.rows.map((row, rowIndex) => (
+                          <TableRow key={rowIndex}>
+                            {row.map((cell, columnIndex) => (
+                              <TableCell key={columnIndex} className="px-2 py-1.5 whitespace-nowrap">{cell}</TableCell>
+                            ))}
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  <span
+                    aria-hidden
+                    data-testid="experiment-table-scroll-hint"
+                    className={`pointer-events-none absolute inset-y-0 right-0 w-8 rounded-r-md bg-gradient-to-l from-background to-transparent ${showPreviewHint ? 'opacity-100' : 'opacity-0'}`}
+                  />
+                  {showPreviewHint && (
+                    <p className="mt-1 text-[11px] text-muted-foreground">表格较宽，左右滑动查看全部列。</p>
+                  )}
                 </div>
 
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">

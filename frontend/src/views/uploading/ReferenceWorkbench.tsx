@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/select'
 import { useLatexFileContent, useLatexFiles } from '@/hooks/use-latex'
 import { loadCompileRoot } from '@/lib/compile-root'
+import { cn } from '@/lib/utils'
 import { latexKeys } from '@/lib/query-keys'
 import { bibDeclarations } from '@/lib/latex/preflight'
 import { PAGE_QUERY_TIMEOUT_MS } from '@/services'
@@ -793,7 +794,11 @@ export function ReferenceWorkbench({
           event.preventDefault()
           target.focus()
         }}
-        className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col gap-4 overflow-hidden p-4 sm:max-h-[80dvh] sm:max-w-[720px] sm:p-6 lg:max-w-[880px]"
+        className={cn(
+          'flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col gap-4 overflow-hidden p-4 sm:max-h-[80dvh] sm:p-6',
+          // 游客没有右侧文献列表，收窄弹窗并改单栏，避免右半边留白。
+          isGuest ? 'sm:max-w-[560px]' : 'sm:max-w-[720px] lg:max-w-[880px]',
+        )}
       >
         <DialogHeader className="shrink-0 pr-8">
           <DialogTitle className="flex items-center gap-2 text-base font-semibold">
@@ -804,15 +809,21 @@ export function ReferenceWorkbench({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto lg:grid-cols-[400px_minmax(0,1fr)] lg:overflow-hidden">
+        <div
+          data-testid="reference-workbench-grid"
+          className={cn(
+            'grid min-h-0 flex-1 gap-4 overflow-y-auto lg:overflow-hidden',
+            isGuest ? 'lg:grid-cols-1' : 'lg:grid-cols-[400px_minmax(0,1fr)]',
+          )}
+        >
           <section className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-1">
             <div className="space-y-2">
               <h3 className="text-sm font-semibold">添加文献</h3>
-              <div role="group" aria-label="添加文献的方式" className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" variant={panel === 'doi' ? 'default' : 'outline'} className="min-h-12 text-xs sm:min-h-10" onClick={() => setPanel('doi')}>DOI / arXiv</Button>
-                <Button type="button" size="sm" variant={panel === 'bibtex' ? 'default' : 'outline'} className="min-h-12 text-xs sm:min-h-10" onClick={() => setPanel('bibtex')}>从 .bib 导入</Button>
-                <Button type="button" size="sm" variant={panel === 'create' ? 'default' : 'outline'} className="min-h-12 text-xs sm:min-h-10" onClick={() => setPanel('create')}>新建文献</Button>
-                <Button type="button" size="sm" variant={panel === 'pdf' ? 'default' : 'outline'} className="min-h-12 text-xs sm:min-h-10" onClick={() => setPanel('pdf')}>上传 PDF 并绑定</Button>
+              <div role="group" aria-label="添加文献的方式" className="grid grid-cols-2 gap-2">
+                <Button type="button" size="sm" variant={panel === 'doi' ? 'default' : 'outline'} className="min-h-12 w-full text-xs sm:min-h-10" onClick={() => setPanel('doi')}>DOI / arXiv</Button>
+                <Button type="button" size="sm" variant={panel === 'bibtex' ? 'default' : 'outline'} className="min-h-12 w-full text-xs sm:min-h-10" onClick={() => setPanel('bibtex')}>从 .bib 导入</Button>
+                <Button type="button" size="sm" variant={panel === 'create' ? 'default' : 'outline'} className="min-h-12 w-full text-xs sm:min-h-10" onClick={() => setPanel('create')}>新建文献</Button>
+                <Button type="button" size="sm" variant={panel === 'pdf' ? 'default' : 'outline'} className="min-h-12 w-full text-xs sm:min-h-10" onClick={() => setPanel('pdf')}>上传 PDF 并绑定</Button>
               </div>
             </div>
 

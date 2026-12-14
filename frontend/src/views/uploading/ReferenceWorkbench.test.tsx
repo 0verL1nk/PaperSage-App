@@ -430,6 +430,17 @@ describe('ReferenceWorkbench', () => {
     expect(screen.queryByRole('button', { name: /重试/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '最近删除' })).not.toBeInTheDocument()
     expect(mocks.useReferencesCalls).toContainEqual(['project-1', false])
+    // 游客没有右侧文献列表：收窄弹窗并改单栏，避免右半边留白。
+    expect(screen.getByTestId('reference-workbench-grid')).toHaveClass('lg:grid-cols-1')
+    expect(screen.getByRole('dialog')).toHaveClass('sm:max-w-[560px]')
+  })
+
+  it('四个添加方式按 2×2 排列，不再有孤立折行的第 4 个按钮', () => {
+    renderWorkbench()
+
+    const group = screen.getByRole('group', { name: '添加文献的方式' })
+    expect(group).toHaveClass('grid', 'grid-cols-2')
+    expect(within(group).getAllByRole('button')).toHaveLength(4)
   })
 
   it('游客切换添加方式时，门禁文案跟着入口变', async () => {

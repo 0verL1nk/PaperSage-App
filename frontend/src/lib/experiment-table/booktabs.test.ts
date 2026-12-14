@@ -113,4 +113,27 @@ describe('buildBooktabs', () => {
     const output = buildBooktabs({ headers: ['方法', ''], rows: [['A', '1']] }, { ...options, bold: ['none', 'none'] })
     expect(output).toContain('方法 & 列 2 \\\\')
   })
+
+  it('缺失值占位不影响数值列识别（lrrr）', () => {
+    const output = buildBooktabs(
+      {
+        headers: ['方法', '准确率', 'CT', 'BLEU'],
+        rows: [
+          ['A', '88.1', '12.4', 'N/A'],
+          ['B', '92.5', '—', '0.881'],
+          ['C', '', '--', ''],
+        ],
+      },
+      { ...options, caption: '', bold: ['none', 'none', 'none', 'none'], precision: null, includeFloat: false },
+    )
+    expect(output.split('\n')[0]).toBe('\\begin{tabular}{lrrr}')
+  })
+
+  it('整列都是缺失值时保持左对齐', () => {
+    const output = buildBooktabs(
+      { headers: ['方法', '备注'], rows: [['A', '-'], ['B', 'N/A']] },
+      { ...options, caption: '', bold: ['none', 'none'], precision: null, includeFloat: false },
+    )
+    expect(output.split('\n')[0]).toBe('\\begin{tabular}{ll}')
+  })
 })

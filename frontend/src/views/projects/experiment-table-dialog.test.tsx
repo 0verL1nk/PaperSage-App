@@ -142,4 +142,44 @@ describe('ExperimentTableDialog', () => {
     expect(screen.getByText(/实验分析需要登录/)).toBeInTheDocument()
     expect(generateExperimentAnalysis).not.toHaveBeenCalled()
   })
+
+  it('填入示例一键生成可预览表格，缺失值列仍右对齐', async () => {
+    const user = userEvent.setup()
+    renderDialog()
+    await user.click(screen.getByRole('button', { name: '填入示例' }))
+
+    expect(screen.getByDisplayValue(/Baseline/)).toBeInTheDocument()
+    expect(screen.getByText('Ours')).toBeInTheDocument()
+    // 方法列左对齐，两个含缺失值的指标列仍识别为数值右对齐。
+    expect(document.querySelector('pre')?.textContent).toContain('\\begin{tabular}{lrr}')
+  })
+
+  it('未解析时「结果分析」禁用并说明前置条件', () => {
+    renderDialog()
+    const tab = screen.getByRole('tab', { name: '结果分析' })
+    expect(tab).toBeDisabled()
+    expect(tab).toHaveAttribute('title', '先在「表格生成」解析实验数据')
+    expect(screen.getByText('先在「表格生成」解析实验数据，「结果分析」才可用。')).toBeInTheDocument()
+  })
+
+  it('宽表格在右缘显示横滑提示，滑到底自动隐藏', async () => {
+    const user = userEvent.setup()
+    renderDialog()
+    await parseFixture(user)
+
+    const scroller = screen.getByTestId('experiment-table-scroll')
+    const hint = screen.getByTestId('experiment-table-scroll-hint')
+    expect(hint).toHaveClass('opacity-0')
+
+    Object.defineProperty(scroller, 'scrollWidth', { configurable: true, value: 900 })
+    Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: 400 })
+    Object.defineProperty(scroller, 'scrollLeft', { configurable: true, value: 0, writable: true })
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(hint).toHaveClass('opacity-100'))
+    expect(screen.getByText('表格较宽，左右滑动查看全部列。')).toBeInTheDocument()
+
+    scroller.scrollLeft = 500
+    fireEvent.scroll(scroller)
+    expect(hint).toHaveClass('opacity-0')
+  })
 })
