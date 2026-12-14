@@ -153,7 +153,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
             <Sparkles size={18} className="mx-auto mb-4 text-muted-foreground" />
             <p className="text-[13px] font-medium mb-1">登录后可使用 AI 助手</p>
             <p className="text-[11px] text-muted-foreground leading-relaxed mb-4">游客项目只保存在本浏览器，AI 对话需要登录账号。</p>
-            <Button size="sm" className="rounded-xl" onClick={() => void navigate({ to: '/auth' })}>
+            <Button size="sm" className="min-h-[44px] rounded-xl" onClick={() => void navigate({ to: '/auth' })}>
               去登录
             </Button>
           </div>

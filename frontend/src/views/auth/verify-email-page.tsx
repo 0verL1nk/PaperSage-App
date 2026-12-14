@@ -61,7 +61,7 @@ export function VerifyEmailPage() {
         {state !== 'pending' && (
           <Button
             size="sm"
-            className="rounded-full px-6"
+            className="min-h-[44px] rounded-full px-6"
             onClick={() => navigate({ to: '/auth' })}
           >
             <MailCheck className="mr-1.5 h-3.5 w-3.5" />

@@ -254,6 +254,19 @@ const authRoute = createRoute({
   component: AuthPage,
 })
 
+// /login、/register 是外部文档与老链接里的旧入口：转到 /auth，并把 ?redirect= 一并带上。
+const legacyAuthAliasRoute = (path: '/login' | '/register') =>
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path,
+    beforeLoad: () => {
+      throw redirect({ to: '/auth', search: true })
+    },
+  })
+
+const loginAliasRoute = legacyAuthAliasRoute('/login')
+const registerAliasRoute = legacyAuthAliasRoute('/register')
+
 const forgotPasswordRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/auth/forgot-password',
@@ -425,12 +438,14 @@ const projectGeneratingRoute = createRoute({
 })
 
 // Build route tree
-const routeTree = rootRoute.addChildren([
+export const routeTree = rootRoute.addChildren([
   indexRoute,
   authVerifyRoute,
   forgotPasswordRoute,
   resetPasswordRoute,
   authRoute,
+  loginAliasRoute,
+  registerAliasRoute,
   guestRoute,
 appLayoutRoute.addChildren([projectsRoute, normsRoute, standardsRoute, trashRoute, settingsRoute, profileRoute, adminLayoutRoute.addChildren([adminSettingsRoute, adminCompileDiagnosticsRoute, adminAiUsageRoute])]),
   projectLayoutRoute.addChildren([

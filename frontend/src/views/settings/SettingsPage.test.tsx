@@ -122,6 +122,22 @@ describe('SettingsPage', () => {
     expect(hint).toHaveClass('opacity-0')
   })
 
+  it('窗口 resize 后重新计算右缘滑动提示', async () => {
+    installMockStore({ settings: fixtureSettings, loading: false })
+    render(<SettingsPage />)
+
+    const tablist = screen.getByRole('tablist')
+    const hint = screen.getByTestId('tab-scroll-hint')
+    expect(hint).toHaveClass('opacity-0')
+
+    // 窗口变窄后页签行可滚动，但不会触发 scroll 事件，只能靠 resize 重算。
+    Object.defineProperty(tablist, 'scrollWidth', { configurable: true, value: 600 })
+    Object.defineProperty(tablist, 'clientWidth', { configurable: true, value: 300 })
+    Object.defineProperty(tablist, 'scrollLeft', { configurable: true, value: 0, writable: true })
+    fireEvent(window, new Event('resize'))
+    await waitFor(() => expect(hint).toHaveClass('opacity-100'))
+  })
+
   it('shows loading state when no settings and loading=true', () => {
     installMockStore({ settings: null, loading: true })
     render(<SettingsPage />)
