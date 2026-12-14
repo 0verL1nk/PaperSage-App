@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearch } from '@tanstack/react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LoadingState, PageContainer, PageHeader } from '@/components/shared'
+import { useOverflowHint } from '@/hooks/use-overflow-hint'
 import { useSettingsStore } from '@/store/settings-store'
 import { GeneralSettings } from './GeneralSettings'
 import { EditorSettings } from './EditorSettings'
@@ -21,26 +22,7 @@ export function SettingsPage() {
   // 窄屏页签行可横滑：右缘渐变提示「右侧还有页签」，滑到底自动消失。
   // 首帧设置还在加载时页签行尚未挂载，用回调 ref 拿元素，挂上后再挂监听。
   const [tabListEl, setTabListEl] = useState<HTMLDivElement | null>(null)
-  const [showScrollHint, setShowScrollHint] = useState(false)
-
-  const syncScrollHint = useCallback(() => {
-    if (!tabListEl) return
-    setShowScrollHint(tabListEl.scrollWidth - tabListEl.clientWidth - tabListEl.scrollLeft > 1)
-  }, [tabListEl])
-
-  useEffect(() => {
-    if (!tabListEl) return
-    // 窗口 resize 会改变页签行宽度，但不触发 scroll，必须显式重算。
-    // 首帧由 ResizeObserver 的回调补上（observe 时会立即回调一次），
-    // 不在 effect 里同步 setState，避免级联渲染。
-    window.addEventListener('resize', syncScrollHint)
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncScrollHint)
-    observer?.observe(tabListEl)
-    return () => {
-      window.removeEventListener('resize', syncScrollHint)
-      observer?.disconnect()
-    }
-  }, [tabListEl, syncScrollHint])
+  const { hasOverflow: showScrollHint, syncHint: syncScrollHint } = useOverflowHint(tabListEl)
 
   useEffect(() => {
     if (!settings) {

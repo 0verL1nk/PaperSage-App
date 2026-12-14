@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -120,5 +120,15 @@ describe('PreparePage', () => {
     expect(screen.getByText('AI 模型')).toHaveClass('whitespace-nowrap')
     expect(screen.queryByTestId('research-agent')).not.toBeInTheDocument()
     useSessionStore.setState((current) => ({ ...current, isGuest: false }))
+  })
+
+  it('切换场景时默认预选另一个场景，确认按钮直接可用', () => {
+    render(<Wrapper><PreparePage /></Wrapper>)
+    fireEvent.click(screen.getByRole('button', { name: '切换场景' }))
+
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('当前场景：本科毕业论文')).toBeInTheDocument()
+    // 预选的是「入门级学术小论文」，不是当前场景，所以确认按钮不再禁用。
+    expect(within(dialog).getByRole('button', { name: '切换场景' })).toBeEnabled()
   })
 })

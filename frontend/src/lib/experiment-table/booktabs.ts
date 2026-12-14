@@ -17,9 +17,16 @@ const LATEX_ESCAPES: Record<string, string> = {
   '^': '\\textasciicircum{}',
 }
 
+/** 实验表里约定俗成的缺失值占位；判定数值列时跳过，不把整列降级为左对齐。 */
+const MISSING_VALUES = new Set(['', '-', '--', '—', '–', 'n/a', 'na'])
+
 export function isNumericCell(value: string): boolean {
   const trimmed = value.trim()
   return trimmed !== '' && NUMERIC_RE.test(trimmed)
+}
+
+function isMissingCell(value: string): boolean {
+  return MISSING_VALUES.has(value.trim().toLowerCase())
 }
 
 function numericValue(value: string): Big | null {
@@ -60,7 +67,8 @@ export function displayRows(table: ExperimentTable, precision: number | null): s
 }
 
 function columnAlignment(table: ExperimentTable, column: number): 'l' | 'r' {
-  const values = table.rows.map((row) => row[column] ?? '').filter((value) => value.trim() !== '')
+  // 缺失值不代表该列不是数值：含 `-` / `N/A` 的指标列仍按数值右对齐。
+  const values = table.rows.map((row) => row[column] ?? '').filter((value) => !isMissingCell(value))
   return values.length > 0 && values.every(isNumericCell) ? 'r' : 'l'
 }
 
