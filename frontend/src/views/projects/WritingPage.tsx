@@ -459,8 +459,12 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   notifyCursorMoveRef.current = writingSuggestion.notifyCursorMove
 
   const anchorOf = useCallback(
-    (proposal: AgentChangeProposal) => locateProposal(editorContent, proposal, cursorOffsetRef.current),
-    [editorContent],
+    (proposal: AgentChangeProposal) => (
+      proposal.filePath === activeFilePath
+        ? locateProposal(editorContent, proposal, cursorOffsetRef.current)
+        : { start: -1, end: -1, locatable: false }
+    ),
+    [activeFilePath, editorContent],
   )
 
   const openPopover = useCallback((id: string, point?: { x: number; y: number }) => {
@@ -667,6 +671,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const commentsRail = (onClose?: () => void) => (
     <WritingCommentRail
       proposals={writingSuggestion.visible}
+      activeFilePath={activeFilePath}
       activeId={activeProposalId}
       anchorOf={anchorOf}
       notice={writingSuggestion.notice}
