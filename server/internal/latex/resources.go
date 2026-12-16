@@ -29,6 +29,18 @@ import (
 
 const maxResourceBytes = 128 * 1024 * 1024
 
+// defaultResourceMirrors are tried in order after the profile's own repository
+// and mirror when a fetch fails. Every mirror serves the same pinned package
+// bytes, so fallback never weakens checksum verification. The list comes from
+// direct mirrors because mirror.ctan.org redirects to whichever upstream is
+// flaky; LATEX_RESOURCE_MIRRORS overrides it.
+var defaultResourceMirrors = []string{
+	"https://mirrors.rit.edu/CTAN/systems/texlive/tlnet",
+	"https://mirrors.mit.edu/CTAN/systems/texlive/tlnet",
+	"https://mirrors.tuna.tsinghua.edu.cn/CTAN/systems/texlive/tlnet",
+	"https://ftp.fau.de/ctan/systems/texlive/tlnet",
+}
+
 var resourceProfilePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,96}$`)
 var resourceFormatPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*$`)
 var fontVariantPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
@@ -65,7 +77,7 @@ const (
 	maxTlpdbRefreshBytes    = 64 << 20
 )
 
-func newResourceService(bundle *profile.Bundle, cache *DiskCache) (*resourceService, error) {
+func newResourceService(bundle *profile.Bundle, cache *DiskCache, mirrors []string) (*resourceService, error) {
 	if bundle == nil {
 		return nil, fmt.Errorf("LaTeX resource profile is not configured")
 	}
@@ -75,14 +87,9 @@ func newResourceService(bundle *profile.Bundle, cache *DiskCache) (*resourceServ
 	if !resourceProfilePattern.MatchString(bundle.Profile.Profile) {
 		return nil, fmt.Errorf("invalid LaTeX resource profile")
 	}
-	repositories := []string{bundle.Profile.Repository}
-	if bundle.Profile.Mirror != "" {
-		repositories = append(repositories, bundle.Profile.Mirror)
-	}
-	for _, repository := range repositories {
-		if err := validateResourceRepository(repository); err != nil {
-			return nil, err
-		}
+	repositories, err := resourceRepositories(bundle, mirrors)
+	if err != nil {
+		return nil, err
 	}
 	service := &resourceService{
 		bundle: bundle, cache: cache, repositories: repositories,
@@ -101,6 +108,42 @@ func newResourceService(bundle *profile.Bundle, cache *DiskCache) (*resourceServ
 		}
 	}
 	return service, nil
+}
+
+// resourceRepositories orders trusted TeX Live sources: the embedded profile's
+// repository, its optional mirror, then configured or built-in fallback mirrors,
+// dropping duplicates so a repeated mirror is never retried twice.
+func resourceRepositories(bundle *profile.Bundle, mirrors []string) ([]string, error) {
+	fallbacks := mirrors
+	if len(fallbacks) == 0 {
+		fallbacks = defaultResourceMirrors
+	}
+	candidates := make([]string, 0, 2+len(fallbacks))
+	candidates = append(candidates, bundle.Profile.Repository)
+	if bundle.Profile.Mirror != "" {
+		candidates = append(candidates, bundle.Profile.Mirror)
+	}
+	candidates = append(candidates, fallbacks...)
+	repositories := make([]string, 0, len(candidates))
+	seen := make(map[string]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		repository := strings.TrimRight(strings.TrimSpace(candidate), "/")
+		if repository == "" {
+			continue
+		}
+		if err := validateResourceRepository(repository); err != nil {
+			return nil, fmt.Errorf("invalid TeX Live repository %q: %w", repository, err)
+		}
+		if _, duplicate := seen[repository]; duplicate {
+			continue
+		}
+		seen[repository] = struct{}{}
+		repositories = append(repositories, repository)
+	}
+	if len(repositories) == 0 {
+		return nil, fmt.Errorf("no TeX Live repository is configured")
+	}
+	return repositories, nil
 }
 
 func (s *resourceService) currentIndex() map[string][]texlive.TexliveProvenance {
@@ -781,8 +824,8 @@ func (s *resourceService) getPackageMaps(c *gin.Context) {
 
 // MountResources exposes the profile's TeX Live bytes through exact lookups and
 // the filename index. It contains no TeX runtime and never compiles input.
-func MountResources(engine *gin.Engine, bundle *profile.Bundle, cache *DiskCache) error {
-	service, err := newResourceService(bundle, cache)
+func MountResources(engine *gin.Engine, bundle *profile.Bundle, cache *DiskCache, mirrors []string) error {
+	service, err := newResourceService(bundle, cache, mirrors)
 	if err != nil {
 		return err
 	}

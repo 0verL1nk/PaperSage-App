@@ -40,6 +40,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, 120, s.LatexCLSITimeoutSeconds)
 	assert.Equal(t, "./data/latex-resources", s.LatexResourceCacheDir)
 	assert.Equal(t, int64(2<<30), s.LatexResourceCacheMaxBytes)
+	assert.Empty(t, s.LatexResourceMirrors)
 
 	assert.Equal(t, 3, s.MaxConcurrentCompiles)
 	assert.Equal(t, 120, s.LatexCompileTimeout)
@@ -100,6 +101,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("S3_ENDPOINT", "http://localhost:9000")
 	t.Setenv("S3_BUCKET", "ci")
 	t.Setenv("ALLOWED_HOSTS", "a.com, b.com ,")
+	t.Setenv("LATEX_RESOURCE_MIRRORS", "https://a.example/tlnet, https://b.example/tlnet ,")
 	t.Setenv("EMAIL_PROVIDER", "smtp")
 	t.Setenv("SMTP_HOST", "localhost")
 	t.Setenv("SMTP_TLS", "false")
@@ -123,6 +125,7 @@ func TestLoadOverrides(t *testing.T) {
 	assert.Equal(t, "http://localhost:9000", s.S3Endpoint)
 	assert.Equal(t, "ci", s.S3Bucket)
 	assert.Equal(t, []string{"a.com", "b.com"}, s.AllowedHosts)
+	assert.Equal(t, []string{"https://a.example/tlnet", "https://b.example/tlnet"}, s.LatexResourceMirrors)
 	assert.Equal(t, "smtp", s.EmailProvider)
 	assert.Equal(t, "localhost", s.SMTPHost)
 	assert.False(t, s.SMTPTLS)

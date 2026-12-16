@@ -201,7 +201,7 @@ func Build(ctx context.Context, cfg *config.Settings) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("latex resource cache init: %w", err)
 	}
-	if err := latex.MountResources(engine.Engine, bundle, resourceCache); err != nil {
+	if err := latex.MountResources(engine.Engine, bundle, resourceCache, cfg.LatexResourceMirrors); err != nil {
 		return nil, fmt.Errorf("latex resource resolver init: %w", err)
 	}
 	engine.SetLatexResourceProfile(bundle.Profile.Profile)
