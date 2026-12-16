@@ -1118,5 +1118,5 @@ const selectors = [
 ## 16. 参考资料
 
 - CodeMirror 6: https://codemirror.net/
-- Lezer: https://lezer.handcrafted.email/
+- Lezer: https://lezer.codemirror.net/
 - ShareJS OT: https://github.com/share/ShareJS
