@@ -1,10 +1,11 @@
 # 历史验证归档（docs/verification/research-writing/ux-audit-2026-11-08.md）
 # 引用了当时本机截图的相对路径，这些 PNG 从未入库（截图含生产环境画面，
 # 不适合公开仓）。归档只作记录，不补图也不改历史结论。
-# 以下两个站点对自动链接检查返回 403（反爬/登录墙），浏览器人工访问正常；
-# 只排除这两条已知会拦截自动检查的具体 URL，其余外链仍按周期检查。
+# 以下站点对自动链接检查返回 403（反爬/登录墙）或反复超时，浏览器人工访问正常；
+# 只排除这几条已知会拦截自动检查的具体 URL，其余外链仍按周期检查。
 exclude = [
   "docs/verification/research-writing/.*\\.png",
   "^https://dash\\.cloudflare\\.com/?$",
   "^https://www\\.acm\\.org/publications/policies/artifact-review-badging/?$",
+  "^https://cormack\\.uwaterloo\\.ca/cormack/cormacksigir09-rrf\\.pdf$",
 ]
