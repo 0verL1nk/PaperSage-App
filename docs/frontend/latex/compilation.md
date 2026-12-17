@@ -1022,4 +1022,4 @@ Settings.clsi = {
 
 - CLSI 服务: `services/clsi/`
 - PDF.js: https://mozilla.github.io/pdf.js/
-- SyncTeX: https://www.tug.org/texinfo/synctex/
+- SyncTeX: https://github.com/jlaurens/synctex

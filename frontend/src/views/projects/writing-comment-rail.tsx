@@ -10,6 +10,8 @@ import { WritingCommentCard } from './writing-comment-card'
 
 export interface WritingCommentRailProps {
   proposals: AgentChangeProposal[]
+  /** 当前打开的文件：批注只在所属文件的正文里定位，跨文件不能拿当前内容做锚点。 */
+  activeFilePath: string | null
   activeId: string | null
   anchorOf: (proposal: AgentChangeProposal) => AnchorLocation
   notice: SuggestionNotice | null
@@ -29,10 +31,14 @@ export interface WritingCommentRailProps {
 
 /** 写作批注栏：桌面右栏 / 窄屏抽屉 / 移动 Sheet 共用同一份内容。 */
 export function WritingCommentRail({
-  proposals, activeId, anchorOf, notice, checking, isLoading, isError, onRetry,
+  proposals, activeFilePath, activeId, anchorOf, notice, checking, isLoading, isError, onRetry,
   onActivate, onApply, onReject, onUndo, onRecheck, onRegenerate, onClose, className,
 }: WritingCommentRailProps) {
-  const pending = proposals
+  const fileProposals = proposals.filter((proposal) => proposal.filePath === activeFilePath)
+  const otherFilePendingCount = proposals.filter(
+    (proposal) => proposal.filePath !== activeFilePath && proposal.status === 'pending',
+  ).length
+  const pending = fileProposals
     .filter((proposal) => proposal.status === 'pending')
     .sort((a, b) => {
       const left = anchorOf(a)
@@ -42,7 +48,7 @@ export function WritingCommentRail({
       if (right.locatable) return 1
       return 0
     })
-  const processed = proposals.filter((proposal) => proposal.status !== 'pending')
+  const processed = fileProposals.filter((proposal) => proposal.status !== 'pending')
   const grouped = new Map<string, AgentChangeProposal[]>()
   for (const proposal of pending) {
     const key = proposal.sectionPath || '未分节'
@@ -69,6 +75,12 @@ export function WritingCommentRail({
           </Button>
         )}
       </header>
+
+      {otherFilePendingCount > 0 && (
+        <p className="flex-none border-b border-border/40 px-3 py-1.5 text-[11px] text-muted-foreground">
+          其他文件还有 {otherFilePendingCount} 条待处理批注，切换到对应文件即可查看。
+        </p>
+      )}
 
       {(checking || notice) && (
         <div className="flex-none space-y-1 border-b border-border/40 px-3 py-2">
@@ -105,10 +117,10 @@ export function WritingCommentRail({
             action={<Button size="sm" variant="outline" onClick={onRetry}>重试</Button>}
           />
         )}
-        {!isLoading && !isError && proposals.length === 0 && (
+        {!isLoading && !isError && fileProposals.length === 0 && (
           <StateBlock
             compact
-            title="还没有写作批注"
+            title={otherFilePendingCount > 0 ? '当前文件还没有写作批注' : '还没有写作批注'}
             description="先切到「编辑」，把光标放在正文段落里，再点编辑区下方的「批注本段」。"
           />
         )}

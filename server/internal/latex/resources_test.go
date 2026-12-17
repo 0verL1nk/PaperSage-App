@@ -4,10 +4,12 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -162,7 +164,7 @@ func newTestResourceEngine(t *testing.T, bundle *profile.Bundle, archive []byte)
 	require.NoError(t, err)
 	cache, err := NewDiskCache(t.TempDir(), 1<<20)
 	require.NoError(t, err)
-	service, err := newResourceService(bundle, cache)
+	service, err := newResourceService(bundle, cache, nil)
 	require.NoError(t, err)
 	service.archives.client.Transport = redirectingRoundTripper{base: fixture.server.Client().Transport, target: target}
 	fixture.cache = cache
@@ -343,7 +345,7 @@ func TestResourceServiceFallsBackWhenTheSnapshotIsBotGated(t *testing.T) {
 	require.NoError(t, err)
 	cache, err := NewDiskCache(t.TempDir(), 1<<20)
 	require.NoError(t, err)
-	service, err := newResourceService(bundle, cache)
+	service, err := newResourceService(bundle, cache, nil)
 	require.NoError(t, err)
 	service.archives.client.Transport = redirectingRoundTripper{base: server.Client().Transport, target: target}
 	engine := gin.New()
@@ -369,7 +371,7 @@ func TestResourceServiceReportsAnHTMLChallengeClearly(t *testing.T) {
 	require.NoError(t, err)
 	cache, err := NewDiskCache(t.TempDir(), 1<<20)
 	require.NoError(t, err)
-	service, err := newResourceService(bundle, cache)
+	service, err := newResourceService(bundle, cache, nil)
 	require.NoError(t, err)
 	service.archives.client.Transport = redirectingRoundTripper{base: server.Client().Transport, target: target}
 	engine := gin.New()
@@ -423,7 +425,7 @@ func TestResourceServiceRefreshesTheIndexWhenUpstreamDrifted(t *testing.T) {
 	require.NoError(t, err)
 	cache, err := NewDiskCache(t.TempDir(), 1<<20)
 	require.NoError(t, err)
-	service, err := newResourceService(bundle, cache)
+	service, err := newResourceService(bundle, cache, nil)
 	require.NoError(t, err)
 	service.archives.client.Transport = redirectingRoundTripper{base: server.Client().Transport, target: target}
 	engine := gin.New()
@@ -435,4 +437,141 @@ func TestResourceServiceRefreshesTheIndexWhenUpstreamDrifted(t *testing.T) {
 	require.Equal(t, content, response.Body.Bytes())
 	_, statErr := os.Stat(cache.TlpdbPath())
 	require.NoError(t, statErr, "the refreshed tlpdb must be persisted")
+}
+
+type primaryErrorRoundTripper struct {
+	base        http.RoundTripper
+	target      *url.URL
+	failHost    string
+	failErr     error
+	primaryHits int
+	mirrorHits  int
+}
+
+func (r *primaryErrorRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.URL.Hostname() == r.failHost {
+		r.primaryHits++
+		return nil, r.failErr
+	}
+	r.mirrorHits++
+	cloned := request.Clone(request.Context())
+	cloned.URL.Scheme = r.target.Scheme
+	cloned.URL.Host = r.target.Host
+	cloned.Host = r.target.Host
+	response, err := r.base.RoundTrip(cloned)
+	if response != nil {
+		response.Request = request
+	}
+	return response, err
+}
+
+func TestResourceRepositoriesIncludeDefaultsDeduplicateAndAllowOverride(t *testing.T) {
+	bundle := &profile.Bundle{Profile: profile.Profile{
+		Repository: testResourceRepository,
+		Mirror:     testResourceRepository,
+	}}
+	repositories, err := resourceRepositories(bundle, nil)
+	require.NoError(t, err)
+	require.Equal(t, append([]string{testResourceRepository}, defaultResourceMirrors...), repositories)
+
+	overridden, err := resourceRepositories(bundle, []string{
+		" https://mirror-a.example/tlnet/ ",
+		"https://mirror-b.example/tlnet",
+		"https://mirror-a.example/tlnet",
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		testResourceRepository,
+		"https://mirror-a.example/tlnet",
+		"https://mirror-b.example/tlnet",
+	}, overridden)
+
+	_, err = resourceRepositories(bundle, []string{"http://insecure.example/tlnet"})
+	require.ErrorContains(t, err, "external HTTPS")
+}
+
+func TestResourceServiceFallsBackToNextRepositoryOnServerError(t *testing.T) {
+	content := []byte("% amsmath resource")
+	archive := makeTestArchive(t, content)
+	bundle := writeTestProfile(t, archive, nil, nil)
+	bundle.Profile.Repository = "https://ctan.example/primary/systems/texlive/tlnet"
+	primaryHits, mirrorHits := 0, 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/primary/"):
+			primaryHits++
+			http.Error(w, "upstream bad gateway", http.StatusBadGateway)
+		case strings.HasPrefix(r.URL.Path, "/backup/systems/texlive/tlnet/archive/"):
+			mirrorHits++
+			_, _ = w.Write(archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	target, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	cache, err := NewDiskCache(t.TempDir(), 1<<20)
+	require.NoError(t, err)
+	service, err := newResourceService(bundle, cache, []string{"https://ctan.example/backup/systems/texlive/tlnet"})
+	require.NoError(t, err)
+	service.archives.client.Transport = redirectingRoundTripper{base: server.Client().Transport, target: target}
+	engine := gin.New()
+	engine.GET("/texlive/:profile/resolve/:kind/:format/*name", service.get)
+
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/texlive/"+testResourceProfile+"/resolve/xetex/26/amsmath.sty", nil))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, content, response.Body.Bytes())
+	require.Equal(t, 1, primaryHits)
+	require.Equal(t, 1, mirrorHits)
+}
+
+func TestResourceServiceFallsBackToNextRepositoryOnTransportError(t *testing.T) {
+	content := []byte("% amsmath resource")
+	archive := makeTestArchive(t, content)
+	cases := []struct {
+		name    string
+		failErr error
+	}{
+		{name: "tls handshake failure", failErr: errors.New("tls: handshake failure")},
+		{name: "request timeout", failErr: context.DeadlineExceeded},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bundle := writeTestProfile(t, archive, nil, nil)
+			bundle.Profile.Repository = "https://primary.example/systems/texlive/tlnet"
+			serverHits := 0
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.HasPrefix(r.URL.Path, "/systems/texlive/tlnet/archive/") {
+					http.NotFound(w, r)
+					return
+				}
+				serverHits++
+				_, _ = w.Write(archive)
+			}))
+			t.Cleanup(server.Close)
+			target, err := url.Parse(server.URL)
+			require.NoError(t, err)
+			cache, err := NewDiskCache(t.TempDir(), 1<<20)
+			require.NoError(t, err)
+			service, err := newResourceService(bundle, cache, []string{"https://backup.example/systems/texlive/tlnet"})
+			require.NoError(t, err)
+			transport := &primaryErrorRoundTripper{
+				base: server.Client().Transport, target: target,
+				failHost: "primary.example", failErr: tc.failErr,
+			}
+			service.archives.client.Transport = transport
+			engine := gin.New()
+			engine.GET("/texlive/:profile/resolve/:kind/:format/*name", service.get)
+
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/texlive/"+testResourceProfile+"/resolve/xetex/26/amsmath.sty", nil))
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			require.Equal(t, content, response.Body.Bytes())
+			require.Equal(t, 1, transport.primaryHits)
+			require.Equal(t, 1, transport.mirrorHits)
+			require.Equal(t, 1, serverHits)
+		})
+	}
 }

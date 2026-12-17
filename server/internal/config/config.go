@@ -43,6 +43,8 @@ type Settings struct {
 	// writable state directory rather than next to the binary.
 	LatexResourceCacheDir      string `env:"LATEX_RESOURCE_CACHE_DIR" envDefault:"./data/latex-resources"`
 	LatexResourceCacheMaxBytes int64  `env:"LATEX_RESOURCE_CACHE_MAX_BYTES" envDefault:"2147483648"`
+	// 备用 TeX Live 镜像（逗号分隔的 HTTPS 地址）；为空时使用程序内置镜像列表。
+	LatexResourceMirrors []string `env:"LATEX_RESOURCE_MIRRORS" envSeparator:","`
 
 	MaxConcurrentCompiles int `env:"MAX_CONCURRENT_COMPILES" envDefault:"3"`
 	LatexCompileTimeout   int `env:"LATEX_COMPILE_TIMEOUT" envDefault:"120"`
@@ -236,15 +238,16 @@ func Load() (*Settings, error) {
 		s.AIUsageRetentionDays = 730
 	}
 	// Python's parse_allowed_hosts strips whitespace and drops empty items.
-	s.AllowedHosts = normalizeHosts(s.AllowedHosts)
+	s.AllowedHosts = normalizeList(s.AllowedHosts)
+	s.LatexResourceMirrors = normalizeList(s.LatexResourceMirrors)
 	return &s, nil
 }
 
-func normalizeHosts(hosts []string) []string {
-	out := make([]string, 0, len(hosts))
-	for _, h := range hosts {
-		if h = strings.TrimSpace(h); h != "" {
-			out = append(out, h)
+func normalizeList(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			out = append(out, value)
 		}
 	}
 	return out
