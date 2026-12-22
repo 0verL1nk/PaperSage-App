@@ -432,8 +432,8 @@ test.describe('文献库', () => {
     await page.getByRole('button', { name: '打开文献库' }).click()
     await expect(page.getByRole('heading', { name: '文献库' })).toBeVisible()
 
-    // 绑定 PDF 资料：选一份资料后状态从「带不上页码」变成「页码可用」。
-    await expect(page.getByText('还没绑定 PDF 资料，这条引用暂时带不上页码。')).toBeVisible()
+    // 绑定 PDF 资料：选一份资料后状态从「暂不提供页码」变成「页码可用」。
+    await expect(page.getByText('还没绑定 PDF 资料，暂不提供页码。')).toBeVisible()
     await page.getByRole('button', { name: '绑定 PDF', exact: true }).click()
     await page.getByRole('combobox', { name: /绑定哪份 PDF/ }).click()
     await page.getByRole('option', { name: 'my-paper.pdf' }).click()

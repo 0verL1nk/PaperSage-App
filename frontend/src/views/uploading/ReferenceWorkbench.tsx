@@ -204,38 +204,38 @@ function authorLine(authors: { family?: string; given?: string; literal?: string
     .join(', ')
 }
 
-/** 绑定状态说人话：用户只关心「这条引用能不能带页码」。 */
+/** 绑定状态写成中性事实：用户只关心「这条引用能不能带页码」。 */
 function evidenceCopy(item: Reference, documentName?: string): string {
   const name = documentName ? `《${documentName}》` : '这份 PDF'
   switch (item.evidenceStatus) {
     case 'ready':
       return `已绑定 ${name}，引用会带上页码。`
     case 'extracting':
-      return `已绑定 ${name}，正在建立页码索引，稍后引用就能带页码。`
+      return `已绑定 ${name}，正在建立页码索引；索引就绪后引用可带页码。`
     case 'failed':
       return item.evidenceErrorCode === 'no_text'
-        ? `已绑定 ${name}，但这份 PDF 里没有可抽取的文字，引用带不上页码。`
-        : `已绑定 ${name}，但页码索引失败，引用暂时带不上页码。`
+        ? `已绑定 ${name}，但这份 PDF 没有可提取的文字，无法建立页码索引；可改绑含文字的 PDF。`
+        : `已绑定 ${name}，页码索引未建立；可重试建立索引。`
     default:
       return item.linkedSourceId
         ? `已绑定 ${name}。`
-        : '还没绑定 PDF 资料，这条引用暂时带不上页码。'
+        : '还没绑定 PDF 资料，暂不提供页码。'
   }
 }
 
 function importErrorCopy(error: unknown): string {
   if (error instanceof FrontendApiError) {
     if (error.status === 404) return '没有查到这篇文献。请确认编号是否完整，或换一个编号再试。'
-    if (error.status === 429) return '试得有点频繁，请等一分钟再试。'
+    if (error.status === 429) return '请求过于频繁，请一分钟后重试。'
     if (error.status === 400) {
       return '编号看起来不完整。DOI 一般以 10. 开头；arXiv 编号形如 2301.12345 或 hep-th/9901001。'
     }
     if (error.status === 424 || (error.status ?? 0) >= 500) {
-      return '文献服务暂时不可用。请稍后再试；你的文献库没有被改动。'
+      return '文献服务暂时不可用。请稍后重试；文献库未被改动。'
     }
-    if (error.kind === 'network') return '网络好像断开了。检查网络后再试；你的文献库没有被改动。'
+    if (error.kind === 'network') return '网络连接已断开，请检查网络后重试；文献库未被改动。'
     if (error.status === 409) return '这篇文献和文献库里已有的条目冲突，请先到撰写页核对后再导入。'
-    return '文献服务出了点问题，请稍后再试；你的文献库没有被改动。'
+    return '文献服务暂时异常，请稍后重试；文献库未被改动。'
   }
   return friendlyErrorMessage(error)
 }
@@ -1073,14 +1073,14 @@ export function ReferenceWorkbench({
                           {pdfFile ? '重新选择 PDF' : '选择 PDF'}
                         </Button>
                         <span className="min-w-0 break-all text-caption text-muted-foreground">
-                          {pdfFile ? pdfFile.name : '还没有选择文件'}
+                          {pdfFile ? pdfFile.name : '尚未选择文件'}
                         </span>
                       </div>
                     </div>
                     {items.length === 0 ? (
                       <div className="space-y-2">
                         <p className="text-caption text-muted-foreground">
-                          还没有可绑定的文献。先新建一条，再回来把 PDF 绑上去。
+                          暂无可绑定的文献。先添加文献条目，再绑定 PDF。
                         </p>
                         <Button type="button" variant="outline" className="min-h-12 sm:min-h-11" onClick={() => setPanel('create')}>
                           去新建文献
@@ -1349,7 +1349,7 @@ export function ReferenceWorkbench({
 
             {extracting && indexTimedOut ? (
               <p className="text-caption text-muted-foreground">
-                页码索引还在进行中，已经等了两分钟。文献现在就能编辑和引用，稍后回到文献库再看一眼状态即可。
+                页码索引仍在进行中（已超过两分钟）。文献现在可以编辑和引用，索引完成后页码可用。
               </p>
             ) : null}
 
@@ -1374,7 +1374,7 @@ export function ReferenceWorkbench({
                 <p className="text-caption text-destructive">
                   文献库没有读出来。可能是网络或服务暂时不可用，请稍后重试。
                 </p>
-                <Button type="button" variant="outline" className="min-h-12 sm:min-h-9" onClick={() => void references.refetch()}>
+                <Button type="button" variant="outline" className="min-h-[44px] min-w-[88px]" onClick={() => void references.refetch()}>
                   <RotateCw className="mr-1.5 size-3.5" /> 重试
                 </Button>
               </div>
@@ -1423,7 +1423,7 @@ export function ReferenceWorkbench({
                           <div className="space-y-1.5">
                             {bindableDocuments.length === 0 ? (
                               <p className="text-caption text-muted-foreground">
-                                项目里还没有上传的 PDF。先关掉这个窗口，在资料页上传 PDF，再回到这里绑定。
+                                项目暂无已上传的 PDF。请先在资料库上传 PDF，再返回绑定。
                               </p>
                             ) : (
                               <Select value={bindChoice} onValueChange={setBindChoice}>
