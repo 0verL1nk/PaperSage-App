@@ -1,11 +1,15 @@
 /** Uploading page — reference document management with on-demand preview. */
 
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useParams } from '@tanstack/react-router'
 import * as Resizable from 'react-resizable-panels'
-import { Upload, FolderPlus, FolderOpen, BookMarked, X } from 'lucide-react'
+import { Upload, FolderPlus, FolderOpen, BookMarked, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { LoadingState, StateBlock } from '@/components/shared'
+import { friendlyErrorMessage } from '@/services/errors'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useUploadStore } from '@/store/upload-store'
 import { Events } from '@wailsio/runtime'
@@ -40,6 +44,7 @@ export function UploadingPage() {
   } = useUploadStore()
 
   const [previewDoc, setPreviewDoc] = useState<ProjectDocument | null>(null)
+  const [activePreviewId, setActivePreviewId] = useState<string | null>(null)
 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
@@ -50,8 +55,19 @@ export function UploadingPage() {
   const [folderSheetOpen, setFolderSheetOpen] = useState(false)
   const [moveDocIds, setMoveDocIds] = useState<string[]>([])
   const [remarkDocs, setRemarkDocs] = useState<ProjectDocument[]>([])
+  const { confirm, ConfirmDialog } = useConfirmDialog()
 
-  const { data: documents = [] } = useDocuments(projectId, selectedFolderId)
+  const { data: documents = [], isPending, error, refetch } = useDocuments(projectId, selectedFolderId, !selectedFolderId)
+  const showTools = !isPending && !error && documents.length > 0
+  const tableRegion = useRef<HTMLDivElement>(null)
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const previewId = useRef<string | null>(null)
+  const savedScrollTopRef = useRef<number>(0)
+  const uploadTrigger = useRef<HTMLElement | null>(null)
+  const openUpload = () => {
+    uploadTrigger.current = document.activeElement as HTMLElement | null
+    setUploadOpen(true)
+  }
   const { data: folders = [] } = useProjectFolders(projectId)
   const deleteMutation = useDeleteDocument(projectId, selectedFolderId)
   const uploadMutation = useUploadDocument(projectId, selectedFolderId)
@@ -123,12 +139,12 @@ export function UploadingPage() {
   }, [])
 
   const normalizedSearch = searchQuery.trim().toLowerCase()
-  const filteredDocs = documents.filter((doc) => {
+  const filteredDocs = useMemo(() => documents.filter((doc) => {
     if (typeFilter !== 'all' && doc.type !== typeFilter) return false
     if (!normalizedSearch) return true
     return doc.name.toLowerCase().includes(normalizedSearch)
       || (doc.remark ?? '').toLowerCase().includes(normalizedSearch)
-  })
+  }), [documents, typeFilter, normalizedSearch])
 
   const clearFilters = useCallback(() => {
     setTypeFilter('all')
@@ -140,13 +156,35 @@ export function UploadingPage() {
     ? previewDoc
     : null
 
+  const restorePreviewReturn = useCallback(() => {
+    const id = previewId.current
+    const scroller = scrollContainerRef.current
+    if (scroller) scroller.scrollTop = savedScrollTopRef.current
+    const table = tableRegion.current
+    if (!id || !table) return
+    const trigger = table.querySelector<HTMLButtonElement>(`[data-preview-id="${CSS.escape(id)}"]`)
+    if (trigger) {
+      trigger.focus({ preventScroll: true })
+      trigger.scrollIntoView?.({ block: 'nearest' })
+      return
+    }
+    const fallback = table.querySelector<HTMLElement>('input,button')
+    fallback?.focus({ preventScroll: true })
+  }, [])
+
   const handlePreview = useCallback((doc: ProjectDocument) => {
+    previewId.current = doc.id
+    savedScrollTopRef.current = scrollContainerRef.current?.scrollTop ?? 0
+    setActivePreviewId(doc.id)
     setPreviewDoc(doc)
   }, [])
 
   const handleClosePreview = useCallback(() => {
     setPreviewDoc(null)
-  }, [])
+    if (!isMobile) {
+      window.requestAnimationFrame(() => restorePreviewReturn())
+    }
+  }, [isMobile, restorePreviewReturn])
 
   const openMoveDialog = useCallback((ids: string[]) => {
     setMoveDocIds(ids)
@@ -167,16 +205,36 @@ export function UploadingPage() {
   }, [openRemarkDialog])
 
   const handleDelete = useCallback((doc: ProjectDocument) => {
-    deleteMutation.mutate(doc.id)
-    if (previewDoc?.id === doc.id) setPreviewDoc(null)
-  }, [deleteMutation, previewDoc])
+    confirm({
+      title: `删除「${doc.name}」？`,
+      description: '删除后无法恢复；若已被文献引用，相关页码绑定也会失效。',
+      confirmText: '删除',
+      variant: 'destructive',
+      onConfirm: () => {
+        deleteMutation.mutate(doc.id)
+        if (previewDoc?.id === doc.id) setPreviewDoc(null)
+        if (activePreviewId === doc.id) setActivePreviewId(null)
+      },
+    })
+  }, [activePreviewId, confirm, deleteMutation, previewDoc])
 
   const handleBatchDelete = useCallback(() => {
-    for (const id of selectedFileIds) {
-      deleteMutation.mutate(id)
-    }
-    clearSelection()
-  }, [selectedFileIds, deleteMutation, clearSelection])
+    if (selectedFileIds.length === 0) return
+    confirm({
+      title: `删除已选的 ${selectedFileIds.length} 份资料？`,
+      description: '删除后无法恢复，请确认已选中的文件。',
+      confirmText: '删除',
+      variant: 'destructive',
+      onConfirm: () => {
+        for (const id of selectedFileIds) {
+          deleteMutation.mutate(id)
+        }
+        if (previewDoc && selectedFileIds.includes(previewDoc.id)) setPreviewDoc(null)
+        if (activePreviewId && selectedFileIds.includes(activePreviewId)) setActivePreviewId(null)
+        clearSelection()
+      },
+    })
+  }, [activePreviewId, clearSelection, confirm, deleteMutation, previewDoc, selectedFileIds])
 
   const handleBatchMove = useCallback(() => {
     openMoveDialog(selectedFileIds)
@@ -201,7 +259,7 @@ export function UploadingPage() {
   }
 
   const folderTreePanel = (
-    <aside className="h-full border-r border-border/30 bg-muted/5">
+    <aside className="h-full border-r border-border bg-sidebar">
       <FolderTree
         projectId={projectId}
         folders={folders}
@@ -212,49 +270,49 @@ export function UploadingPage() {
 
   const tableContent = (
     <div className="flex flex-col h-full w-full" data-file-drop-target="references" data-drop-target="references">
-      {/* Header — 手机端单行 48px：文件夹入口留在行内，上传收到工作区顶栏 */}
-      <div className="flex h-[48px] shrink-0 items-center justify-between gap-2 border-b border-border/40 px-[16px] backdrop-blur-xl bg-background/80 lg:h-auto lg:px-5 lg:py-3">
-        <h2 className="min-w-0 truncate text-sm font-semibold text-foreground/90">资料库</h2>
-        <div className="flex shrink-0 items-center gap-2">
+      {/* Header — 统一对齐线（48px）：文件夹与文献库保持清楚入口，上传在手机端收到工作区顶栏 */}
+      <div className="flex min-h-[48px] shrink-0 items-center justify-between gap-2 border-b border-border/40 px-4 lg:px-5 bg-background">
+        <h2 className="min-w-0 truncate text-body-sm font-semibold">{folders.find(folder => folder.id === selectedFolderId)?.name ?? (showTools ? `资料 · ${documents.length}` : '资料库')}</h2>
+        <div className="flex shrink-0 items-center gap-1.5">
           {isDesktop() && (
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 text-xs gap-1.5"
+              className="min-h-[44px] lg:min-h-[36px] text-xs gap-1.5"
               onClick={() => void handleImportFolder()}
               disabled={importing}
             >
-              <FolderOpen size={13} /> {importing ? '导入中…' : '导入文件夹'}
+              <FolderOpen size={14} /> {importing ? '导入中…' : '导入文件夹'}
             </Button>
           )}
           <Button
             ref={referenceTriggerRef}
             size="sm"
             variant="ghost"
-            className={isMobile ? 'h-12 gap-1.5 text-xs' : 'h-8 gap-1.5 text-xs'}
+            className="min-h-[44px] lg:min-h-[36px] gap-1.5 text-sm"
             aria-label="打开文献库"
             onClick={() => setReferenceWorkbenchOpen(true)}
           >
-            <BookMarked size={13} /> 文献库
+            <BookMarked size={14} /> 文献库
           </Button>
           {isMobile ? (
-            <Button size="sm" variant="ghost" className="h-12 text-xs gap-1.5" onClick={() => setFolderSheetOpen(true)}>
-              <FolderOpen size={13} /> 文件夹
+            <Button size="sm" variant="ghost" className="min-h-[44px] text-sm gap-1.5" onClick={() => setFolderSheetOpen(true)}>
+              <FolderOpen size={14} /> 文件夹
             </Button>
           ) : (
-            <Button size="sm" variant="ghost" className="h-7 text-xs gap-1.5 text-warning-strong" onClick={() => setCreateFolderOpen(true)}>
-              <FolderPlus size={13} /> 文件夹
+            <Button size="sm" variant="ghost" className="min-h-[36px] text-sm gap-1.5" onClick={() => setCreateFolderOpen(true)}>
+              <FolderPlus size={14} /> 文件夹
             </Button>
           )}
-          {!isMobile && (
-            <Button size="sm" className="h-8 text-xs gap-1.5 rounded-full" onClick={() => setUploadOpen(true)}>
-              <Upload size={13} /> 上传
+          {!isMobile && showTools && (
+            <Button size="sm" className="min-h-[36px] text-sm gap-1.5 rounded-lg" onClick={openUpload}>
+              <Upload size={14} /> 上传
             </Button>
           )}
         </div>
       </div>
 
-      <FilterBar
+      {showTools && <FilterBar
         typeFilter={typeFilter}
         onTypeFilterChange={setTypeFilter}
         folderId={selectedFolderId}
@@ -262,32 +320,63 @@ export function UploadingPage() {
         onFolderChange={setSelectedFolder}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-      />
+      />}
 
       <div className="flex-1 min-h-0">
-        <DataTable
-          data={filteredDocs}
-          actions={actions}
-          totalCount={documents.length}
-          onClearFilters={clearFilters}
-          onUpload={() => setUploadOpen(true)}
-          onRowSelectionChange={handleRowSelectionChange}
-        />
+        {isPending ? (
+          <LoadingState title="正在加载资料" rows={3} />
+        ) : error ? (
+          <StateBlock
+            compact
+            className="h-full"
+            icon={TriangleAlert}
+            title="资料加载失败"
+            description={friendlyErrorMessage(error)}
+            action={(
+              <Button variant="outline" className="min-h-[44px] min-w-[88px] px-5" onClick={() => void refetch()}>
+                重试
+              </Button>
+            )}
+          />
+        ) : (
+          <DataTable
+            folderSelected={!!selectedFolderId}
+            compact={!isMobile && !!visiblePreviewDoc}
+            onShowAll={() => setSelectedFolder(null)}
+            data={filteredDocs}
+            folders={folders}
+            activePreviewId={activePreviewId}
+            scrollContainerRef={scrollContainerRef}
+            actions={actions}
+            totalCount={documents.length}
+            onClearFilters={clearFilters}
+            onUpload={openUpload}
+            onRowSelectionChange={handleRowSelectionChange}
+          />
+        )}
       </div>
 
-      <BatchActionsBar
+      {showTools && <BatchActionsBar
         selectedCount={selectedFileIds.length}
         onBatchMove={handleBatchMove}
         onBatchRemark={handleBatchRemark}
         onBatchDelete={handleBatchDelete}
         onClearSelection={clearSelection}
-      />
+      />}
     </div>
   )
 
+  const previewFolderLabel = visiblePreviewDoc
+    ? ((visiblePreviewDoc.folderId ? folders.find((f) => f.id === visiblePreviewDoc.folderId)?.name : undefined) ?? '根目录')
+    : undefined
+
   const previewPanel = visiblePreviewDoc ? (
-    <aside className="h-full border-l border-border/30 bg-muted/10">
-      <DocumentPreviewPanel document={visiblePreviewDoc} onClose={handleClosePreview} />
+    <aside className="h-full border-l border-border bg-card">
+      <DocumentPreviewPanel
+        document={visiblePreviewDoc}
+        folderLabel={previewFolderLabel}
+        onClose={handleClosePreview}
+      />
     </aside>
   ) : null
 
@@ -296,9 +385,24 @@ export function UploadingPage() {
       {isMobile ? (
         /* Mobile: table first; folder tree lives in a left sheet */
         <div className="flex flex-col h-full w-full">
-          <div className="flex-1 min-h-0">{tableContent}</div>
-          {previewPanel && <div className="h-96 shrink-0 border-t border-border/30">{previewPanel}</div>}
+          <div ref={tableRegion} className="flex-1 min-h-0">{tableContent}</div>
+          <Sheet open={!!visiblePreviewDoc} onOpenChange={open => { if (!open) handleClosePreview() }}>
+            <SheetContent
+              showCloseButton={false}
+              aria-describedby={undefined}
+              className="gap-0 p-0"
+              onCloseAutoFocus={event => {
+                event.preventDefault()
+                window.requestAnimationFrame(() => restorePreviewReturn())
+              }}
+            >
+              <SheetTitle className="sr-only">资料预览</SheetTitle>
+              {previewPanel}
+            </SheetContent>
+          </Sheet>
         </div>
+      ) : !folders.length && !selectedFolderId && !previewPanel ? (
+        <div ref={tableRegion} className="flex-1 min-w-0 h-full">{tableContent}</div>
       ) : previewPanel ? (
         /* Desktop with preview: three-pane resizable */
         <Resizable.Group orientation="horizontal" id="uploading-layout-3">
@@ -307,7 +411,7 @@ export function UploadingPage() {
           </Resizable.Panel>
           <Resizable.Separator className="w-px bg-border/40 hover:bg-accent/30 transition-colors" />
           <Resizable.Panel defaultSize={PANEL_SIZES.table} minSize={PANEL_SIZES.minTable}>
-            {tableContent}
+            <div ref={tableRegion} className="h-full">{tableContent}</div>
           </Resizable.Panel>
           <Resizable.Separator className="w-px bg-border/40 hover:bg-accent/30 transition-colors" />
           <Resizable.Panel defaultSize={PANEL_SIZES.preview} minSize={PANEL_SIZES.minPreview}>
@@ -322,25 +426,25 @@ export function UploadingPage() {
           </Resizable.Panel>
           <Resizable.Separator className="w-px bg-border/40 hover:bg-accent/30 transition-colors" />
           <Resizable.Panel defaultSize={100 - PANEL_SIZES.folder} minSize={PANEL_SIZES.minTable}>
-            {tableContent}
+            <div ref={tableRegion} className="h-full">{tableContent}</div>
           </Resizable.Panel>
         </Resizable.Group>
       )}
 
       {isMobile && (
         <>
-          <WorkspaceTopBarAction>
+          {showTools && !visiblePreviewDoc && <WorkspaceTopBarAction>
             <Button
               variant="default"
               data-topbar-control
               aria-label="上传"
               className="h-[44px] gap-1 rounded-lg px-2.5 text-xs"
-              onClick={() => setUploadOpen(true)}
+              onClick={openUpload}
             >
               <Upload size={13} />
               <span>上传</span>
             </Button>
-          </WorkspaceTopBarAction>
+          </WorkspaceTopBarAction>}
 
           <Sheet open={folderSheetOpen} onOpenChange={setFolderSheetOpen}>
             <SheetContent side="left" className="gap-0 p-0">
@@ -351,35 +455,21 @@ export function UploadingPage() {
         </>
       )}
 
-      {uploadOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm"
-          onClick={() => {
-            // 上传进行中不允许误触关闭（丢进度）；完成后任意处点击可关
-            if (!useUploadStore.getState().isUploading) setUploadOpen(false)
+      <Dialog open={uploadOpen} onOpenChange={open => {
+        if (!useUploadStore.getState().isUploading) setUploadOpen(open)
+      }}>
+        <DialogContent
+          className="sm:max-w-md"
+          aria-describedby={undefined}
+          onCloseAutoFocus={event => {
+            event.preventDefault()
+            uploadTrigger.current?.focus({ preventScroll: true })
           }}
         >
-          <div
-            className="w-full max-w-md bg-background rounded-2xl border border-border/40 shadow-strong overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-border/40">
-              <h3 className="text-sm font-semibold">上传资料</h3>
-              <button
-                type="button"
-                onClick={() => setUploadOpen(false)}
-                className="text-muted-foreground/60 hover:text-foreground transition-colors p-1 rounded-lg hover:bg-muted/50"
-                aria-label="关闭上传对话框"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="px-5 py-4">
-              <UploadDropzone projectId={projectId} folderId={selectedFolderId} onClose={() => setUploadOpen(false)} />
-            </div>
-          </div>
-        </div>
-      )}
+          <DialogTitle>上传资料</DialogTitle>
+          <UploadDropzone projectId={projectId} folderId={selectedFolderId} onClose={() => setUploadOpen(false)} />
+        </DialogContent>
+      </Dialog>
 
       <MoveDocumentDialog
         open={moveOpen}
@@ -408,6 +498,7 @@ export function UploadingPage() {
         projectId={projectId}
         returnFocusRef={referenceTriggerRef}
       />
+      <ConfirmDialog />
     </div>
   )
 }

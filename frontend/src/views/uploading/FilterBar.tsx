@@ -1,6 +1,6 @@
 /** Filter bar with pill type tabs, folder selector, and search. */
 
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -22,20 +22,23 @@ export function FilterBar({
   folderId, folders, onFolderChange,
   searchQuery, onSearchChange,
 }: FilterBarProps) {
+  const hasFilter = typeFilter !== 'all' || searchQuery.trim().length > 0
+
   return (
-    <div className="flex flex-col gap-3 px-5 py-3 border-b border-border/30">
-      <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible">
+    <div className="flex flex-col gap-2.5 px-4 lg:px-5 py-2.5 border-b border-border/40 bg-background">
+      <div className="flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible">
         {FILE_TYPE_LABELS.map((ft) => (
           <Button
             key={ft.value}
             variant="ghost"
             size="sm"
             className={cn(
-              'h-7 max-sm:h-8 shrink-0 text-[11px] rounded-full px-3 font-medium transition-all',
+              'min-h-[44px] min-w-[44px] shrink-0 text-xs rounded-md px-2.5 font-medium transition-colors motion-reduce:transition-none',
               typeFilter === ft.value
-                ? 'bg-background shadow-sm ring-1 ring-border/50 text-foreground'
-                : 'text-muted-foreground hover:text-foreground',
+                ? 'bg-muted text-foreground ring-1 ring-border/70'
+                : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
             )}
+            aria-pressed={typeFilter === ft.value}
             onClick={() => onTypeFilterChange(ft.value)}
           >
             {ft.label}
@@ -43,12 +46,12 @@ export function FilterBar({
         ))}
       </div>
 
-      <div className="flex flex-nowrap items-center gap-3">
-        <Select
+      <div className="flex flex-nowrap items-center gap-2">
+        {folders.length > 0 && <Select
           value={folderId ?? '_all'}
           onValueChange={(v) => onFolderChange(v === '_all' ? null : v)}
         >
-          <SelectTrigger className="w-[132px] sm:w-[180px] h-8 shrink-0 text-xs rounded-lg border-border/50">
+          <SelectTrigger className="w-[116px] sm:w-[172px] min-h-[44px] shrink-0 text-xs rounded-lg border-border/60">
             <SelectValue placeholder="全部文件夹" />
           </SelectTrigger>
           <SelectContent className="rounded-lg">
@@ -57,17 +60,43 @@ export function FilterBar({
               <SelectItem key={f.id} value={f.id} className="text-xs">{f.name}</SelectItem>
             ))}
           </SelectContent>
-        </Select>
+        </Select>}
 
-        <div className="relative min-w-0 flex-1 sm:max-w-[260px]">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/60" />
+        <div className="relative min-w-0 flex-1 sm:max-w-[280px]">
+          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="搜索资料..."
+            aria-label="搜索资料"
+            placeholder="搜索名称或备注"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="h-8 text-xs pl-9 rounded-xl bg-muted/30 border-border/40 focus-visible:ring-accent/30"
+            className="min-h-[44px] text-sm pl-9 pr-9 rounded-lg bg-muted/30 border-border/60 focus-visible:ring-ring/40"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="清除搜索关键词"
+              onClick={() => onSearchChange('')}
+              className="absolute right-0 top-1/2 flex size-[44px] -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
+
+        {hasFilter && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-[44px] shrink-0 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              onTypeFilterChange('all')
+              onSearchChange('')
+            }}
+          >
+            重置
+          </Button>
+        )}
       </div>
     </div>
   )

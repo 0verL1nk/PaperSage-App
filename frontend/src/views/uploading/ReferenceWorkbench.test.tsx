@@ -489,7 +489,7 @@ describe('ReferenceWorkbench', () => {
     expect(screen.getByLabelText('引用键')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '上传 PDF 并绑定' }))
-    expect(screen.getByText(/还没有可绑定的文献/)).toBeInTheDocument()
+    expect(screen.getByText(/暂无可绑定的文献/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '去新建文献' })).toBeInTheDocument()
   })
 
@@ -590,7 +590,7 @@ describe('ReferenceWorkbench', () => {
     const view = renderWorkbench()
 
     expect(screen.getByText('索引中')).toBeInTheDocument()
-    expect(screen.getByText(/正在建立页码索引，稍后引用就能带页码/)).toBeInTheDocument()
+    expect(screen.getByText(/正在建立页码索引；索引就绪后引用可带页码/)).toBeInTheDocument()
 
     act(() => { vi.advanceTimersByTime(2_000) })
     expect(mocks.list.refetch).toHaveBeenCalled()
@@ -619,7 +619,7 @@ describe('ReferenceWorkbench', () => {
 
     act(() => { vi.advanceTimersByTime(120_000) })
 
-    expect(screen.getByText(/页码索引还在进行中，已经等了两分钟/)).toBeInTheDocument()
+    expect(screen.getByText(/页码索引仍在进行中（已超过两分钟）/)).toBeInTheDocument()
     expect(screen.getByText('索引中')).toBeInTheDocument()
   })
 
@@ -634,7 +634,8 @@ describe('ReferenceWorkbench', () => {
     renderWorkbench()
 
     expect(screen.getByText('页码不可用')).toBeInTheDocument()
-    expect(screen.getByText(/这份 PDF 里没有可抽取的文字，引用带不上页码/)).toBeInTheDocument()
+    expect(screen.getByText(/这份 PDF 没有可提取的文字，无法建立页码索引/)).toBeInTheDocument()
+    expect(screen.getByText(/可改绑含文字的 PDF/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '重试建立索引' }))
 
@@ -852,7 +853,7 @@ describe('ReferenceWorkbench', () => {
     const user = userEvent.setup()
     renderWorkbench()
 
-    expect(screen.getByText('还没绑定 PDF 资料，这条引用暂时带不上页码。')).toBeInTheDocument()
+    expect(screen.getByText('还没绑定 PDF 资料，暂不提供页码。')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '绑定 PDF' }))
     await user.click(screen.getByRole('combobox', { name: /绑定哪份 PDF/ }))
     await user.click(await screen.findByRole('option', { name: 'my-paper.pdf' }))
@@ -870,7 +871,7 @@ describe('ReferenceWorkbench', () => {
     await user.click(screen.getByRole('button', { name: '绑定 PDF' }))
 
     expect(
-      await screen.findByText('项目里还没有上传的 PDF。先关掉这个窗口，在资料页上传 PDF，再回到这里绑定。'),
+      await screen.findByText('项目暂无已上传的 PDF。请先在资料库上传 PDF，再返回绑定。'),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '绑定这份 PDF' })).not.toBeInTheDocument()
   })
@@ -988,7 +989,7 @@ describe('ReferenceWorkbench', () => {
     fireEvent.change(screen.getByLabelText('DOI 或 arXiv 编号'), { target: { value: '10.1000/xyz123' } })
     fireEvent.click(screen.getByRole('button', { name: '查找文献' }))
 
-    expect(await screen.findByText(/网络好像断开了/)).toBeInTheDocument()
+    expect(await screen.findByText(/网络连接已断开/)).toBeInTheDocument()
     expect(screen.getByLabelText('DOI 或 arXiv 编号')).toHaveValue('10.1000/xyz123')
     expect(screen.getByRole('button', { name: '查找文献' })).toBeEnabled()
     expect(screen.queryByText('确认要导入的文献')).not.toBeInTheDocument()
@@ -1001,7 +1002,7 @@ describe('ReferenceWorkbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '同步到 references.bib' }))
 
-    expect(await screen.findByText(/网络好像断开了/)).toBeInTheDocument()
+    expect(await screen.findByText(/网络连接已断开/)).toBeInTheDocument()
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '同步到 references.bib' })).toBeEnabled()
 
