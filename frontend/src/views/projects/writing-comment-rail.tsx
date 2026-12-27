@@ -25,6 +25,7 @@ export interface WritingCommentRailProps {
   onUndo: (proposal: AgentChangeProposal) => Promise<void>
   onRecheck: () => void
   onRegenerate: (proposal: AgentChangeProposal) => void
+  guest?: boolean
   onClose?: () => void
   className?: string
 }
@@ -32,7 +33,7 @@ export interface WritingCommentRailProps {
 /** 写作批注栏：桌面右栏 / 窄屏抽屉 / 移动 Sheet 共用同一份内容。 */
 export function WritingCommentRail({
   proposals, activeFilePath, activeId, anchorOf, notice, checking, isLoading, isError, onRetry,
-  onActivate, onApply, onReject, onUndo, onRecheck, onRegenerate, onClose, className,
+  onActivate, onApply, onReject, onUndo, onRecheck, onRegenerate, onClose, guest, className,
 }: WritingCommentRailProps) {
   const fileProposals = proposals.filter((proposal) => proposal.filePath === activeFilePath)
   const otherFilePendingCount = proposals.filter(
@@ -59,7 +60,7 @@ export function WritingCommentRail({
 
   return (
     <div className={cn('flex h-full min-h-0 flex-col bg-card', className)}>
-      <header className="flex min-h-11 flex-none items-center gap-2 border-b border-border/40 px-3">
+      <header className="flex min-h-[44px] flex-none items-center gap-2 border-b border-border/40 px-3">
         <MessageSquare size={14} className="text-muted-foreground" />
         <span className="text-[12px] font-medium">写作批注</span>
         <span className="text-[11px] text-muted-foreground">{pending.length} 条待处理</span>
@@ -67,7 +68,7 @@ export function WritingCommentRail({
           <Button
             variant="ghost"
             size="icon-xs"
-            className="ml-auto size-9 rounded-md text-muted-foreground"
+            className="ml-auto size-[44px] rounded-md text-muted-foreground"
             aria-label="收起写作批注"
             onClick={onClose}
           >
@@ -121,7 +122,7 @@ export function WritingCommentRail({
           <StateBlock
             compact
             title={otherFilePendingCount > 0 ? '当前文件还没有写作批注' : '还没有写作批注'}
-            description="先切到「编辑」，把光标放在正文段落里，再点编辑区下方的「批注本段」。"
+            description={guest ? '登录后可以在正文中使用「批注本段」。' : '把光标放在正文段落里，再点编辑区下方的「批注本段」。'}
           />
         )}
 

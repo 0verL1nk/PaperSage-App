@@ -166,12 +166,16 @@ test('写作批注：默认不自动、手动批注、依据展开、采纳/撤�
   // 忽略原因。
   status = 'pending'
   await page.reload()
-  await page.getByText('写作批注', { exact: true }).click()
+  await page.getByRole('button', { name: '批注 1 条待处理', exact: true }).click()
+  await expect(page.getByText('写作批注', { exact: true })).toBeVisible()
+  await expect(page.getByText(PROPOSAL.reason)).toBeVisible()
   await page.getByRole('button', { name: '忽略' }).click()
   await page.getByRole('button', { name: '不够具体' }).click()
   await page.getByRole('button', { name: '确认忽略' }).click()
   await expect.poll(() => rejectBodies.length).toBe(1)
   expect(rejectBodies[0].reasonCode).toBe('too_vague')
+  await expect(page.getByRole('button', { name: '批注 0 条待处理', exact: true })).toBeVisible()
+  await expect(page.getByText(PROPOSAL.reason)).toHaveCount(0)
 })
 
 test('自动批注：段落完成 3 秒触发，不抢焦点、不弹 toast', async ({ page }) => {
@@ -242,12 +246,14 @@ test('窄屏点击行内批注弹出浮层，Esc 关闭且不挤压编辑区', a
   await expect(dialog).toHaveCount(0)
 })
 
-test('桌面 1280：折叠后点底栏计数或正文锚点都能重新打开批注栏', async ({ page }) => {
+test('桌面 1280：折叠后点侧栏计数或正文锚点都能重新打开批注栏', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1280, height: 800 })
   await mockBackend(page, { posts: [], proposals: () => [PROPOSAL] })
 
   await page.goto(WRITING_URL)
+  await expect(page.getByText(PROPOSAL.reason)).toHaveCount(0)
+  await page.getByRole('button', { name: /批注.*1/ }).click()
   await expect(page.getByText(PROPOSAL.reason)).toBeVisible({ timeout: 30_000 })
 
   await page.getByRole('button', { name: '收起写作批注' }).click()

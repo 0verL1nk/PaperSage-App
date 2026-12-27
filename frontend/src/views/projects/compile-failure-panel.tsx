@@ -46,7 +46,7 @@ interface DiagnosisState {
 const IDLE_DIAGNOSIS: DiagnosisState = { status: 'idle', result: null, message: '', decision: null }
 
 function isNavigable(issue: CompileIssue): boolean {
-  return issue.filePath !== null && issue.line !== null
+  return !!issue.filePath && issue.line !== null && Number.isInteger(issue.line) && issue.line > 0
 }
 
 function issueLocation(issue: CompileIssue): string {
@@ -79,8 +79,8 @@ function IssueRow({ issue, onSelectIssue, action }: {
     <>
       {icon}
       <span className="min-w-0">
-        <span className="block truncate font-mono text-[11px] text-muted-foreground">{issueLocation(issue)}</span>
-        <span className={cn('mt-0.5 block break-words text-xs', isError ? 'text-destructive/90' : 'text-muted-foreground')}>
+        <span className="block break-all font-mono text-[11px] text-muted-foreground">{issueLocation(issue)}</span>
+        <span className={cn('mt-0.5 block [overflow-wrap:anywhere] text-xs', isError ? 'text-destructive/90' : 'text-muted-foreground')}>
           {issue.message}
         </span>
         {!isNavigable(issue) && (
@@ -92,11 +92,7 @@ function IssueRow({ issue, onSelectIssue, action }: {
     </>
   )
   return (
-    <li className={cn(
-      'grid items-start gap-2 rounded-lg border border-border/40 bg-background/60 p-2',
-      // 网格的 minmax(0,1fr) 让文字列可收缩，操作按钮独占一列，窄预览列不会被挤出可视区。
-      action ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-1',
-    )}>
+    <li className="min-w-0 space-y-1 border-l-2 border-border/70 pl-2">
       {isNavigable(issue) ? (
         <button
           type="button"
@@ -105,11 +101,12 @@ function IssueRow({ issue, onSelectIssue, action }: {
           className="flex min-h-[44px] min-w-0 items-start gap-2 rounded-md px-1 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {body}
+          <span className="shrink-0 text-xs text-primary">跳转</span>
         </button>
       ) : (
         <div className="flex min-h-[44px] min-w-0 items-start gap-2 px-1">{body}</div>
       )}
-      {action && <div className="shrink-0">{action}</div>}
+      {action && <div className="pl-5">{action}</div>}
     </li>
   )
 }
@@ -163,6 +160,9 @@ export function CompileFailurePanel({
   const rawLog = compileRawLogText(error, logs)
   const errors = issues.filter((issue) => issue.severity === 'error')
   const warnings = issues.filter((issue) => issue.severity === 'warning')
+  // Use the most precise location from this log. Keep the remaining errors in log order.
+  const primary = errors.find(isNavigable) ?? errors.find((issue) => issue.line !== null || issue.filePath) ?? errors[0]
+  const remaining = errors.filter((issue) => issue !== primary)
   const canDiagnose = !isGuest && compiler !== null && rootFile !== null
 
   const runDiagnosis = async (issue: CompileIssue, key: string) => {
@@ -218,63 +218,76 @@ export function CompileFailurePanel({
     }
   }
 
+  function errorRow(issue: CompileIssue) {
+    const key = `error-${errors.indexOf(issue)}`
+    return (
+      <IssueRow
+        key={key}
+        issue={issue}
+        onSelectIssue={onSelectIssue}
+        action={
+          <Button
+            type="button" variant="ghost" size="sm" className="min-h-[44px] gap-1 px-2 text-xs"
+            disabled={!canDiagnose || deciding || diagnosis.status === 'loading'}
+            title={isGuest ? '登录后可使用 AI 诊断' : undefined}
+            onClick={() => void runDiagnosis(issue, key)}
+          >
+            {diagnosis.status === 'loading' && activeKey === key
+              ? <Loader2 size={14} className="animate-spin" />
+              : <Sparkles size={14} />}
+            AI 诊断
+          </Button>
+        }
+      />
+    )
+  }
+
   return (
-    <div data-testid="compile-failure-panel" className="mx-auto mt-16 max-w-lg select-text rounded-xl border border-destructive/20 bg-destructive/5 p-6">
-      <div className="mb-3 flex items-center justify-between text-destructive">
+    <div data-testid="compile-failure-panel" className="mx-auto max-w-lg select-text px-1 [overflow-wrap:anywhere]">
+      <div className="flex items-center justify-between text-destructive">
         <div className="flex items-center gap-2">
           <AlertCircle size={16} />
           <h4 className="text-sm font-bold">编译错误</h4>
         </div>
         <button
           type="button"
-          className={cn('inline-flex items-center gap-1 rounded text-[10px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground', isMobile ? 'min-h-[44px] px-3' : 'px-2 py-1')}
-          onClick={() => {
-            void navigator.clipboard.writeText(rawLog)
-            toast.success('已复制到剪贴板')
+          className="inline-flex min-h-[44px] items-center gap-1 rounded px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(rawLog)
+              toast.success('已复制到剪贴板')
+            } catch {
+              toast.error('复制失败，请展开原始日志，选中文字后手动复制。')
+            }
           }}
         >
-          <Copy size={10} />
+          <Copy size={14} />
           复制
         </button>
       </div>
-      <p className="text-sm leading-6 text-destructive/90">{compileFailureMessage(failureKind)}</p>
+      <p className="text-sm leading-6">
+        {failureKind === 'latex' && primary && isNavigable(primary)
+          ? '先跳到报错行，检查并修改后重新编译。'
+          : compileFailureMessage(failureKind)}
+      </p>
 
       {errors.length > 0 && (
         <div className="mt-3">
-          <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">定位到 {errors.length} 处错误</p>
-          <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-            {errors.map((issue, index) => {
-              const key = `error-${index}`
-              return (
-                <IssueRow
-                  key={key}
-                  issue={issue}
-                  onSelectIssue={onSelectIssue}
-                  action={(
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className={cn('whitespace-nowrap gap-1', isMobile ? 'h-[44px]' : 'h-7 px-2 text-[11px]')}
-                      disabled={!canDiagnose || deciding || diagnosis.status === 'loading'}
-                      title={isGuest ? '登录后可使用 AI 诊断' : undefined}
-                      onClick={() => void runDiagnosis(issue, key)}
-                    >
-                      {diagnosis.status === 'loading' && activeKey === key
-                        ? <Loader2 size={12} className="animate-spin" />
-                        : <Sparkles size={12} />}
-                      AI 诊断
-                    </Button>
-                  )}
-                />
-              )
-            })}
+          <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">共 {errors.length} 处错误</p>
+          <ul className="space-y-1.5">
+            {errorRow(primary)}
           </ul>
+          {remaining.length > 0 && (
+            <details>
+              <summary className="min-h-[44px] cursor-pointer py-3 text-xs text-primary focus-visible:outline-ring">
+                查看其余 {remaining.length} 处错误
+              </summary>
+              <ul className="space-y-3">{remaining.map(errorRow)}</ul>
+            </details>
+          )}
         </div>
       )}
-      {warnings.length > 0 && (
-        <p className="mt-2 text-[11px] text-muted-foreground">另有 {warnings.length} 条警告，见预览顶部的警告摘要。</p>
-      )}
+      {warnings.length > 0 && <CompileWarningSummary issues={warnings} onSelectIssue={onSelectIssue} />}
       {issues.length === 0 && (failureKind === 'latex' || failureKind === 'bibtex') && (
         <p className="mt-3 rounded-lg border border-border/40 bg-background/60 p-2 text-xs text-muted-foreground">
           {failureKind === 'bibtex'
@@ -350,6 +363,10 @@ export function CompileFailurePanel({
         </div>
       )}
 
+      {diagnosticStatus && <details className="mt-2">
+        <summary className="min-h-[44px] cursor-pointer py-3 text-xs text-muted-foreground">
+          {diagnosticStatus === 'failed' ? '自动反馈失败，查看说明' : '诊断反馈说明'}
+        </summary>
       {diagnosticStatus === 'pending' && (
         <p className="mt-2 text-[10px] text-muted-foreground">正在自动上报诊断信息…</p>
       )}
@@ -364,11 +381,12 @@ export function CompileFailurePanel({
         </p>
       )}
 
-      <details className="mt-3">
-        <summary className={cn('w-fit cursor-pointer select-none text-[10px] text-muted-foreground transition-colors hover:text-foreground', isMobile && 'inline-flex min-h-[44px] items-center')}>
+      </details>}
+      <details>
+        <summary className="w-fit min-h-[44px] cursor-pointer select-none py-3 text-xs text-muted-foreground hover:text-foreground">
           查看原始日志
         </summary>
-        <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/30 p-3 font-mono text-[10px] leading-relaxed text-muted-foreground/70">
+        <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/30 p-3 font-mono text-[10px] leading-relaxed text-muted-foreground">
           {rawLog}
         </pre>
       </details>
@@ -377,7 +395,7 @@ export function CompileFailurePanel({
           variant="outline"
           size="sm"
           data-testid="reinit-latex-resources"
-          className={cn('mt-3 gap-2', isMobile ? 'h-[44px]' : 'h-8')}
+          className="mt-2 min-h-[44px] gap-2"
           onClick={onReinitResources}
           disabled={isCompiling}
         >
@@ -389,7 +407,7 @@ export function CompileFailurePanel({
           variant="outline"
           size="sm"
           data-testid="retry-browser-compile"
-          className={cn('mt-3 gap-2', isMobile ? 'h-[44px]' : 'h-8')}
+          className="mt-2 min-h-[44px] gap-2"
           onClick={onRetryCompile}
           disabled={isCompiling}
         >

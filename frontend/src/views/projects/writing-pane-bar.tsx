@@ -54,7 +54,7 @@ export function WritingPaneBar({ value, onChange, commentCount, compiling, compi
             data-testid={`writing-pane-${pane.key}`}
             onClick={() => onChange(pane.key)}
             className={cn(
-              'relative flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 text-[10px] font-medium transition-colors',
+              'relative flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none',
               active ? 'text-primary' : 'text-muted-foreground',
             )}
           >
@@ -73,7 +73,7 @@ export function WritingPaneBar({ value, onChange, commentCount, compiling, compi
               )}
             </span>
             {/* button 上的字号类会被全局 button { font: inherit } 覆盖，字号写在 span 上 */}
-            <span className="max-w-full truncate text-[10px] leading-none">{pane.label}</span>
+            <span className="max-w-full truncate text-[11px] leading-none">{pane.key === 'preview' && compileFailed ? '预览·失败' : pane.label}</span>
             {pane.key === 'preview' && compiling && <span className="sr-only">（编译中，点此查看进度）</span>}
             {pane.key === 'preview' && !compiling && compileFailed && <span className="sr-only">（编译失败，点此查看原因）</span>}
           </button>

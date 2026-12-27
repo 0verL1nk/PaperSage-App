@@ -7,12 +7,13 @@ import { Button } from '@/components/ui/button'
 export function EmptyPreview({ onCompile, disabled }: { onCompile: () => void; disabled: boolean }) {
   return (
     <StateBlock
+      compact
       title="还没有生成预览"
       description="首次编译会加载排版环境，后续自动缓存加速"
       icon={FileText}
-      className="mx-auto min-h-[480px] w-full max-w-[420px] justify-center"
+      className="mx-auto min-h-full w-full max-w-[420px] justify-center"
       action={
-        <Button className="h-[44px] gap-1.5 px-4 text-[13px] lg:h-8 lg:px-3 lg:text-sm" onClick={onCompile} disabled={disabled}>
+        <Button variant="outline" className="min-h-[44px] gap-1.5 px-4 text-sm" onClick={onCompile} disabled={disabled}>
           <Play size={13} className="fill-current" />
           编译当前项目
         </Button>

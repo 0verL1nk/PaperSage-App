@@ -68,6 +68,7 @@ test.describe('Compile diagnostics reporting', () => {
     expect(String(payload.log_excerpt)).not.toContain('secretSourceText')
     expect(String(payload.log_excerpt)).not.toContain('intro.tex')
     expect(String(payload.error_message)).toBe('! Undefined control sequence.')
+    await page.getByText('诊断反馈说明').click()
     await expect(page.getByText(/已自动上报诊断信息/)).toBeVisible({ timeout: 15_000 })
   })
 

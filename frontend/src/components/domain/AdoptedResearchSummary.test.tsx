@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AdoptedResearchSummary } from './AdoptedResearchSummary'
@@ -30,6 +30,10 @@ describe('AdoptedResearchSummary', () => {
     state.artifacts = [artifact(true)]
     render(<AdoptedResearchSummary projectId="p1" />)
     expect(screen.getByText(/已采用的写作计划/)).toBeInTheDocument()
+    const toggle = screen.getByRole('button', { name: /已采用的写作计划/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText(/已采用引言/)).not.toBeInTheDocument()
+    fireEvent.click(toggle)
     expect(screen.getByText(/已采用引言/)).toBeInTheDocument()
     expect(screen.queryByText(/候选引言/)).not.toBeInTheDocument()
   })

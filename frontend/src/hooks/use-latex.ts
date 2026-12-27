@@ -13,6 +13,7 @@ import {
   compileLatex,
   getPdfRangeSource,
   type CompileJobSubmitResponse,
+  type LatexFileContent,
   type LatexFileItem,
   type PdfRangeSource,
 } from '@/services/latex-api'
@@ -21,6 +22,9 @@ import { PAGE_QUERY_TIMEOUT_MS } from '@/services/client'
 import { latexKeys } from '@/lib/query-keys'
 import { pushFileToDisk } from '@/lib/folder-sync'
 import { UserFacingError } from '@/services/errors'
+import { GuestFileChangedError, saveGuestLatexFile, type GuestFileSource } from '@/services/guest-local-workspace'
+import { useSessionStore } from '@/store/session-store'
+import type { SaveInput } from './use-auto-save'
 import { versionRestoreReason } from '@/services/version-api'
 import i18n from '@/i18n'
 export { latexKeys }
@@ -36,7 +40,7 @@ export function useLatexFiles(projectId: string, enabled = true) {
 }
 
 export function useLatexFileContent(projectId: string, filePath: string | null, enabled = true) {
-  return useQuery({
+  return useQuery<LatexFileContent & { guestSource?: GuestFileSource }>({
     queryKey: latexKeys.content(projectId, filePath ?? ''),
     queryFn: () => fetchLatexFileContent(projectId, filePath!, { skipGlobalLoading: true, timeout: PAGE_QUERY_TIMEOUT_MS }),
     enabled: !!projectId && !!filePath && enabled,
@@ -48,7 +52,13 @@ export function useLatexFileContent(projectId: string, filePath: string | null, 
 export function useSaveLatexFile(projectId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-mutationFn: async ({ filePath, content }: { filePath: string; content: string }) => {
+    mutationFn: async ({ filePath, content, guestSource }: SaveInput) => {
+      const guest = useSessionStore.getState().isGuest
+      if (guest || guestSource) {
+        // Editing requires the original row. Never fall back to a path-only upsert.
+        if (!guest || !guestSource) throw new GuestFileChangedError()
+        return saveGuestLatexFile(projectId, filePath, content, guestSource)
+      }
       // 用文件列表缓存里的 revision 作为写入基准：别处已更新时后端会拒绝，
       // 避免静默覆盖。缓存里没有或为 0（存量文件尚未登记修订）就不带，
       // 交给后端判断——带 0 会让首次保存被判成冲突。
@@ -76,7 +86,10 @@ mutationFn: async ({ filePath, content }: { filePath: string; content: string })
       // （24 KB 正文 = 一次下行 + 一次跨域预检）。
       queryClient.setQueryData(
         latexKeys.content(projectId, variables.filePath),
-        { path: variables.filePath, content: variables.content },
+        {
+          path: variables.filePath, content: variables.content,
+          ...(variables.guestSource && { guestSource: variables.guestSource }),
+        },
       )
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })
       // 把新 revision 写回文件列表缓存，下一次保存以它为准；否则连续保存会

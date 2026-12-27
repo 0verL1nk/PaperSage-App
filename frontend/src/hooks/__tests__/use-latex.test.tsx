@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'
 import i18n from '@/i18n'
 import { FrontendApiError, UserFacingError } from '@/services/errors'
+import { useSessionStore } from '@/store/session-store'
 
 // Mock the latex-api module
 vi.mock('@/services/latex-api', () => ({
@@ -116,6 +117,22 @@ describe('use-latex hooks', () => {
   })
 
   describe('useSaveLatexFile', () => {
+    it('refuses an unbound guest draft even when a same-path row is cached', async () => {
+      const queryClient = new QueryClient()
+      queryClient.setQueryData(latexKeys.files('proj-1'), mockFileList)
+      const previous = useSessionStore.getState().isGuest
+      useSessionStore.setState({ isGuest: true })
+      try {
+        const { result } = renderHook(() => useSaveLatexFile('proj-1'), { wrapper: createWrapper(queryClient) })
+        await expect(result.current.mutateAsync({ filePath: 'main.tex', content: 'draft' }))
+          .rejects.toThrow(/原文件/)
+        expect(mockedSaveLatexFile).not.toHaveBeenCalled()
+        expect(queryClient.getQueryData(latexKeys.content('proj-1', 'main.tex'))).toBeUndefined()
+      } finally {
+        useSessionStore.setState({ isGuest: previous })
+      }
+    })
+
     it('calls saveLatexFile and invalidates queries', async () => {
       mockedSaveLatexFile.mockResolvedValue({
         id: '1',

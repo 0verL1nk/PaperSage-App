@@ -15,8 +15,9 @@ import type { AllSettings } from '@/services/settings-api'
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 vi.mock('@/services/settings-api', () => ({ getSettings: vi.fn(), updateCategory: vi.fn(), resetCategory: vi.fn() }))
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
+const conversations = vi.hoisted(() => [] as { id: string; title: string }[])
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: () => ({ data: [], refetch: vi.fn() }),
+  useQuery: () => ({ data: conversations, refetch: vi.fn() }),
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
 vi.mock('@/views/settings/model-selector', () => ({
@@ -51,6 +52,7 @@ afterEach(() => {
 })
 
 beforeEach(() => {
+  conversations.length = 0
   void i18n.changeLanguage('zh-CN')
   useSettingsStore.getState().clear()
   useSettingsStore.setState({ settings: structuredClone(settings), error: null, patchCategory: originalPatch })
@@ -58,6 +60,24 @@ beforeEach(() => {
   vi.mocked(updateCategory).mockReset()
   vi.mocked(toast.error).mockClear()
   Element.prototype.scrollIntoView = vi.fn()
+})
+
+describe('writing assistant', () => {
+  it('keeps the exact user title and restores a draft without sending it', () => {
+    const title = '我的观察记录与讨论（第二次修订）'
+    conversations.push({ id: 'c1', title })
+    const send = vi.fn()
+    useChatStore.setState({ conversationId: 'c1', send })
+    const onChange = vi.fn()
+    render(<AiPanel projectId="p" draft={{ value: '留到稍后再问', onChange }} />)
+    expect(screen.getByRole('heading', { name: 'AI 助手' })).toBeVisible()
+    expect(screen.getByTitle(title)).toHaveTextContent(title)
+    const input = screen.getByPlaceholderText('问点什么…')
+    expect(input).toHaveValue('留到稍后再问')
+    fireEvent.change(input, { target: { value: '改写问题' } })
+    expect(onChange).toHaveBeenCalledWith('改写问题')
+    expect(send).not.toHaveBeenCalled()
+  })
 })
 
 describe('AI panel server fallback', () => {

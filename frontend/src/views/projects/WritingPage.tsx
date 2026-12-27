@@ -11,12 +11,14 @@ import {
   Plus, Upload, Files, Monitor, ZoomIn, ZoomOut, Maximize, AlertCircle,
 Check, Cloud, CloudUpload, FolderPlus, FolderSync, AlertTriangle,
   HardDrive, X, MessageSquare, ChevronLeft, ChevronRight, Crosshair, Wand2,
-  Table2,
+  Table2, Eye, Pin, PinOff, BookOpen, PenLine,
 } from 'lucide-react'
 import { getSynctexNavigation, type PdfLocation } from '@/lib/synctex/synctex-index'
 import {
   clientPointToPdfPoint, pageSize, regionToCssBox, supportsPreciseNavigation, type PdfPageBox,
 } from '@/lib/synctex/coordinates'
+import { useWritingLayout } from './writing-layout'
+import { useWritingEditorSession } from './writing-editor-session'
 import { EmptyPreview } from './empty-preview'
 import { PdfPreviewError } from './pdf-preview-error'
 import { CompileProgress, CompileTimingSummary, EngineLicenseLinks } from './compile-progress'
@@ -79,7 +81,7 @@ import { useChatStore } from '@/store/chat-store'
 import { useSessionStore } from '@/store'
 import { LatexEnvironmentSetup } from '@/components/domain/latex-environment-setup'
 import { FolderSyncDialog } from '@/components/domain/folder-sync-dialog'
-import { classifyCompileFailure, compileFailureMessage, isLatexAuxiliaryFile } from '@/lib/latex/compile-error'
+import { classifyCompileFailure, isLatexAuxiliaryFile } from '@/lib/latex/compile-error'
 import { createLatexFile, deleteLatexFile, fetchLatexFileBytes, fetchLatexFileContent, saveLatexFile, uploadLatexFile } from '@/services/latex-api'
 // 实验表格对话框依赖 CSV 解析与十进制运算库，只在用户打开时才加载，避免撑大首屏入口包。
 const ExperimentTableDialog = lazy(() =>
@@ -106,6 +108,18 @@ import { guestScenarioFiles } from '@/services/guest-scenarios'
 import { loadCompileRoot, saveCompileRoot } from '@/lib/compile-root'
 import { base64File, getDesktopService, isDesktop, onDesktopFilesDropped } from '@/lib/desktop'
 import { useProject } from '@/services/projects-api'
+
+function downloadLocalBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = name
+    link.click()
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = ''
@@ -215,7 +229,6 @@ function isPdfFile(path: string): boolean {
   return path.toLowerCase().endsWith('.pdf')
 }
 
-type SidebarTab = 'files' | 'ai'
 
 const NO_RESOURCES: ProjectCompileState['resources'] = {}
 const NO_ISSUES: CompileIssue[] = []
@@ -224,6 +237,10 @@ const NO_ISSUES: CompileIssue[] = []
 
 export function WritingPage() {
   const { projectId = '' } = useParams({ strict: false })
+  return <WritingWorkspace key={projectId} projectId={projectId} />
+}
+
+function WritingWorkspace({ projectId }: { projectId: string }) {
   // 检查页的「定位到该行」通过 ?file=&line= 把人和光标一起带过来。
   const search = useSearch({ strict: false }) as { file?: string; line?: number }
   const isGuest = useSessionStore((session) => session.isGuest)
@@ -245,44 +262,26 @@ export function WritingPage() {
     })
   }, [writingState, saveWritingState])
 
-  // UI state：tab 与面板布局持久化，切回写作页仍停在原处。
-  const [activeTab, setActiveTab] = useState<SidebarTab>(() => {
-    if (typeof window === 'undefined') return 'files'
-    return window.localStorage.getItem('papersage.writing-tab') === 'ai' ? 'ai' : 'files'
-  })
-  useEffect(() => {
-    window.localStorage.setItem('papersage.writing-tab', activeTab)
-  }, [activeTab])
-  // 大屏（≥1280）四栏；手机（<1024）底部五分栏；中间档批注走浮层，不挤压编辑区。
   const isMobile = useIsMobile()
   const isWide = useIsWide()
-  // 面板布局持久化：库 v4 移除了 autoSaveId，用 defaultLayout + onLayoutChanged 等价实现。
-  // 四栏与三栏布局项数不同，分开存储，避免旧布局错位。
-  const [savedLayout] = useState<Resizable.Layout | null>(() => {
-    if (typeof window === 'undefined') return null
-    try {
-      const raw = window.localStorage.getItem(isWide ? 'papersage.writing-panels-v2' : 'papersage.writing-panels')
-      return raw ? (JSON.parse(raw) as Resizable.Layout) : null
-    } catch {
-      return null
-    }
-  })
+  const compileState = useProjectCompile(projectId)
+  const split = useWritingLayout(isMobile, isWide, !!compileState?.pdf || isCompileActive(compileState?.phase))
+  const openTool = split.open
+  const [reading, setReading] = useState(false)
+  const [question, setQuestion] = useState('')
   const [mobileView, setMobileView] = useState<WritingPane>('editor')
   const [popover, setPopover] = useState<{ proposalId: string; x: number; y: number } | null>(null)
   // 浮层实际尺寸算出的落点；不能用「视口高 - 固定值」猜高度。
   const [popoverLayout, setPopoverLayout] = useState<{ left: number; top: number; maxHeight: number } | null>(null)
   // Monaco 在手机端切页签会卸载重挂；自增后让装饰 effect 重新落锚点。
   const [editorMountVersion, setEditorMountVersion] = useState(0)
-  const [commentsOpen, setCommentsOpen] = useState(false)
-  const autoLayoutAppliedRef = useRef<string | null>(null)
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null)
   const [flashProposalId, setFlashProposalId] = useState<string | null>(null)
   const [ariaAnnouncement, setAriaAnnouncement] = useState('')
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const popoverReturnFocus = useRef<HTMLElement | null>(null)
-  const sidebarPanel = Resizable.usePanelRef()
   const [activeFilePath, setActiveFilePath] = useState<string | null>(null)
-  // 手机端编辑面板点「新建文件」：等文件面板挂载后再调 createLeaf。
+  // 编辑面板点「新建文件」：等文件面板挂载后再调 createLeaf。
   const pendingCreateRef = useRef(false)
   const [compiler, setCompiler] = useState(() => loadCompileRoot(projectId)?.compiler === 'xelatex' ? 'xelatex' : 'pdflatex')
   const [compileRoot, setCompileRoot] = useState<string | null>(() => loadCompileRoot(projectId)?.path ?? null)
@@ -314,7 +313,6 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
 
   // Refs
   const fileTreeRef = useRef<FileTreeHandle>(null)
-  const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null)
   const decorationsRef = useRef<MonacoEditor.IEditorDecorationsCollection | null>(null)
   const lineHighlightRef = useRef<MonacoEditor.IEditorDecorationsCollection | null>(null)
   const highlightedLineKeyRef = useRef('')
@@ -361,7 +359,27 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     if (!completionSnapshot.error) setDismissedCompletionNotice(false)
   }, [completionSnapshot.error])
   const isEditable = activeFilePath ? isEditableFile(activeFilePath) : false
-  const { data: fileContent, isPending: isContentLoading, refetch: refetchFileContent } = useLatexFileContent(projectId, isEditable ? activeFilePath : null)
+  const { data: fileContent, isPending: isContentLoading, error: contentError, refetch: refetchFileContent } = useLatexFileContent(projectId, isEditable ? activeFilePath : null)
+
+  const saveMutation = useSaveLatexFile(projectId)
+  const autoSave = useAutoSave(saveMutation)
+  const activeConflict = autoSave.guestConflicts.find((failure) => failure.filePath === activeFilePath)
+  const failedSave = activeConflict ?? (saveMutation.isError ? saveMutation.variables : autoSave.guestConflicts[0])
+  const conflict = autoSave.guestConflicts.find((failure) => failure.filePath === failedSave?.filePath)
+  const fileId = isGuest
+    ? activeConflict?.guestSource?.fileId ?? fileContent?.guestSource?.fileId
+    : files.find((file) => file.file_path === activeFilePath)?.id
+  const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null)
+  const session = useWritingEditorSession(
+    editorRef, editorMountVersion,
+    isEditable && fileId ? JSON.stringify([projectId, fileId, activeFilePath]) : null,
+    !isMobile || mobileView === 'editor', editorContent,
+  )
+  const previewVisible = isMobile ? mobileView === 'preview' : split.right === 'preview'
+  const openPreview = useCallback(() => {
+    if (isMobile) setMobileView('preview')
+    else openTool('preview')
+  }, [isMobile, openTool])
 
   // 动态写作建议：只在登录、有可编辑文件时启用；默认手动触发。
   const getSuggestionFocus = useCallback(() => {
@@ -492,38 +510,11 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   openPopoverRef.current = openPopover
 
   const openComments = useCallback(() => {
-    if (isWide) {
-      setCommentsOpen(true)
-      return
-    }
-    // 手机端批注是底部栏的一个面板，不再用覆盖式浮层。
-    if (isMobile) {
-      setMobileView('comments')
-      return
-    }
-    const pending = writingSuggestion.visible.filter(
-      (item) => item.status === 'pending' && item.filePath === activeFilePathRef.current,
-    )
-    const target = pending.find((item) => item.id === activeProposalId) ?? pending[0]
-    if (target) openPopover(target.id)
-  }, [activeProposalId, isMobile, isWide, openPopover, writingSuggestion.visible])
-  const closeComments = useCallback(() => {
-    if (isWide) setCommentsOpen(false)
-  }, [isWide])
+    if (isMobile) setMobileView('comments')
+    else openTool('comments')
+  }, [isMobile, openTool])
   const openCommentsRef = useRef(openComments)
   openCommentsRef.current = openComments
-
-  // 进入页面/切换文件时按当前文件是否有 pending 决定展开；停留期间新建议只更新计数，不自动展开。
-  useEffect(() => {
-    if (!isWide || writingSuggestion.isLoading) return
-    const key = activeFilePath ?? ''
-    if (!key || autoLayoutAppliedRef.current === key) return
-    autoLayoutAppliedRef.current = key
-    const hasPending = writingSuggestion.visible.some(
-      (item) => item.filePath === key && item.status === 'pending',
-    )
-    setCommentsOpen(hasPending)
-  }, [activeFilePath, isWide, writingSuggestion.isLoading, writingSuggestion.visible])
 
   const closePopover = useCallback(() => {
     setPopover(null)
@@ -609,7 +600,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
 
   const revealProposal = useCallback((id: string) => {
     setActiveProposalId(id)
-    if (isWide) setCommentsOpen(true)
+    if (!isMobile) openTool('comments')
     const proposal = writingSuggestion.visible.find((item) => item.id === id)
     const editor = editorRef.current
     const model = editor?.getModel()
@@ -625,7 +616,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     setFlashProposalId(id)
     window.setTimeout(() => setFlashProposalId((current) => (current === id ? null : current)), 1500)
     setAriaAnnouncement(`已定位到第 ${start.lineNumber} 行`)
-  }, [isWide, writingSuggestion.visible])
+  }, [isMobile, openTool, writingSuggestion.visible])
 
   // 行内锚点：只装饰当前文件、待处理且能确定性定位的批注。
   useEffect(() => {
@@ -685,6 +676,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
       onUndo={writingSuggestion.undoComment}
       onRecheck={() => void writingSuggestion.checkNow()}
       onRegenerate={(proposal) => writingSuggestion.regenerate(proposal.id)}
+      guest={isGuest}
       onClose={onClose}
     />
   )
@@ -707,8 +699,6 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const popoverIndex = Math.max(0, popoverProposals.findIndex((item) => item.id === popover?.proposalId))
   const popoverCurrent = popoverProposals[popoverIndex]
 
-  const saveMutation = useSaveLatexFile(projectId)
-  const autoSave = useAutoSave(saveMutation)
   useEffect(() => { beforeApplyRef.current = () => autoSave.saveNow() }, [autoSave])
 
   // 打开版本历史前先落盘；保存失败也打开，由面板顶部如实提示。
@@ -742,7 +732,6 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
 
   // Browser compile state belongs to the module-level manager so it survives
   // leaving this page; the page only renders it.
-  const compileState = useProjectCompile(projectId)
   const isBrowserCompiling = compileState?.phase === 'preparing' || compileState?.phase === 'compiling'
   const isRetryingBrowserUpload = compileState?.retryingUpload ?? false
   const isCompiling = isCompileActive(compileState?.phase) || isRetryingBrowserUpload
@@ -833,19 +822,20 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     }
   }, [files, autoSave])
 
-  // 手机端编辑面板点「新建文件」时文件树还没挂载，先切面板，挂载后再触发创建。
+  // 编辑面板点「新建文件」时文件树还没挂载，先切面板，挂载后再触发创建。
   useEffect(() => {
-    if (!isMobile || mobileView !== 'files' || !pendingCreateRef.current) return
+    if ((isMobile ? mobileView : split.left) !== 'files' || !pendingCreateRef.current) return
     pendingCreateRef.current = false
     fileTreeRef.current?.createLeaf()
-  }, [isMobile, mobileView])
+  }, [isMobile, mobileView, split.left])
 
   // Sync editor with loaded file content (skip if user has local edits)
   useEffect(() => {
-    if (fileContent?.content !== undefined) {
-      const applied = autoSave.applyServerContent(fileContent.content)
+    if (fileContent?.content !== undefined && fileContent.path === activeFilePathRef.current) {
+      const applied = autoSave.applyServerContent(fileContent.content, false, fileContent.guestSource)
       if (applied) {
         queueMicrotask(() => {
+          if (fileContent.path !== activeFilePathRef.current) return
           setEditorContent(fileContent.content)
           // 已经为模板指定了编译入口时，不让占位 main.tex 的内容覆盖入口的编译器。
           if (activeFilePathRef.current === 'main.tex' && !compileRootRef.current) {
@@ -866,7 +856,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   // Ctrl+Wheel zoom
   useEffect(() => {
     const container = previewContainerRef.current
-    if (!container) return
+    if (!container || !previewVisible) return
     const handleWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault()
@@ -876,7 +866,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     }
     container.addEventListener('wheel', handleWheel, { passive: false })
     return () => container.removeEventListener('wheel', handleWheel)
-  }, [])
+  }, [previewVisible])
 
   // Ctrl+S / Cmd+S interception
   useEffect(() => {
@@ -936,7 +926,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     toast.success('已插入当前文件', { description: '插入后可继续编辑，Ctrl+Z 可撤销。' })
   }, [autoSave])
 
-  const handleSelectFile = useCallback((filePath: string) => {
+  const handleSelectFile = useCallback((filePath: string | null) => {
     // 手动切文件时取消尚未完成的报错跳行，避免稍后把用户强行拉回别的文件。
     pendingRevealRef.current = null
     if (pendingRevealTimerRef.current !== null) {
@@ -977,7 +967,14 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   /** 跳到项目内某个文件的某一行；文件不在本项目时返回 false。 */
   const navigateToLine = useCallback((filePath: string, line: number): boolean => {
     if (!files.some((file) => file.file_path === filePath)) return false
-    if (filePath === activeFilePathRef.current) return latexEditor.reveal(line)
+    if (line < 1 || !Number.isInteger(line)) return false
+    if (filePath === activeFilePathRef.current && editorRef.current) {
+      if (line > (editorRef.current.getModel()?.getLineCount() ?? 0)) {
+        toast.error('行号超出当前文件范围，请重新编译后再定位。')
+        return true
+      }
+      return latexEditor.reveal(line)
+    }
     handleSelectFile(filePath)
     pendingRevealRef.current = { filePath, line }
     if (pendingRevealTimerRef.current !== null) window.clearTimeout(pendingRevealTimerRef.current)
@@ -1004,6 +1001,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   useEffect(() => {
     const pending = pendingRevealRef.current
     if (!pending || activeFilePath !== pending.filePath || fileContent?.path !== pending.filePath) return
+    if (!editorRef.current || editorRef.current.getValue() !== editorContent) return
     const timer = window.setTimeout(() => {
       if (pendingRevealRef.current !== pending) return
       pendingRevealRef.current = null
@@ -1011,10 +1009,12 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         window.clearTimeout(pendingRevealTimerRef.current)
         pendingRevealTimerRef.current = null
       }
-      if (!latexEditor.reveal(pending.line)) toast.error('编辑器尚未准备好，无法跳转到报错行')
+      if (pending.line > (editorRef.current?.getModel()?.getLineCount() ?? 0)) {
+        toast.error('行号超出当前文件范围，请重新编译后再定位。')
+      } else if (!latexEditor.reveal(pending.line)) toast.error('编辑器尚未准备好，无法跳转到报错行')
     }, 50)
     return () => window.clearTimeout(timer)
-  }, [fileContent, activeFilePath, editorContent, latexEditor])
+  }, [fileContent, activeFilePath, editorContent, latexEditor, editorMountVersion])
 
   // --- SyncTeX 双向定位 ---------------------------------------------------
   // 映射属于当前显示的那份 PDF：新编译换新数组，旧高亮绝不套到新 PDF 上。
@@ -1022,14 +1022,15 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const projectFilePaths = useMemo(() => new Set(files.map((file) => file.file_path)), [files])
 
   useEffect(() => {
-    if (!synctexHighlight) return
+    if (!synctexHighlight || !previewVisible || !numPages) return
     const frame = requestAnimationFrame(() => {
-      pageWrapperRefs.current.get(synctexHighlight.page)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      pageWrapperRefs.current.get(synctexHighlight.page)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' })
     })
     return () => cancelAnimationFrame(frame)
-  }, [synctexHighlight])
+  }, [synctexHighlight, previewVisible, numPages])
 
   const handleLocateInPdf = useCallback(async () => {
+    if (!isMobile) openPreview()
     setSynctexNotice(null)
     if (!synctexBytes) {
       setSynctexNotice('本次编译没有生成定位数据，暂时无法在 PDF 中定位。请重新编译后再试。')
@@ -1066,7 +1067,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     } finally {
       setIsSynctexBusy(false)
     }
-  }, [synctexBytes, isEditable, activeFilePath, isMobile])
+  }, [synctexBytes, isEditable, activeFilePath, isMobile, openPreview])
 
   const handlePdfDoubleClick = useCallback(async (page: number, event: React.MouseEvent<HTMLDivElement>) => {
     setSynctexNotice(null)
@@ -1142,12 +1143,13 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     const editor = editorRef.current
     const model = editor?.getModel()
     if (!editor || !model) return
+    if (isContentLoading || !editorContent || highlightedLineKeyRef.current === `${target}#${line}`) return
     const lineNumber = Math.min(Math.max(1, line), model.getLineCount())
     editor.revealLineInCenter(lineNumber)
     editor.setPosition({ lineNumber, column: 1 })
     editor.focus()
     // 每个跳转目标只高亮一次；用户开始输入或 2.5 秒后自动消失。
-    const key = `${target}#${lineNumber}`
+    const key = `${target}#${line}`
     if (highlightedLineKeyRef.current !== key) {
       highlightedLineKeyRef.current = key
       lineHighlightRef.current?.clear()
@@ -1160,7 +1162,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         lineHighlightRef.current = null
       }, 2500)
     }
-  }, [search.file, search.line, activeFilePath, editorContent])
+  }, [search.file, search.line, activeFilePath, editorContent, editorMountVersion, isContentLoading])
 
   const filesRef = useRef(files)
   filesRef.current = files
@@ -1363,12 +1365,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         }
         pdfBlob = await pdfEntry.async('blob')
       }
-      const url = URL.createObjectURL(pdfBlob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'output.pdf'
-      a.click()
-      URL.revokeObjectURL(url)
+      downloadLocalBlob(pdfBlob, 'output.pdf')
     } catch {
       toast.error('下载失败')
     } finally {
@@ -1448,6 +1445,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         toast.error('先处理上一次 PDF 的上传，再启动新的编译')
         return
       }
+      openPreview()
       void retryBrowserUpload(projectId)
       return
     }
@@ -1499,7 +1497,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
       return
     }
     // 手机端编辑与预览分屏：编译开始后直接停在进度视图，避免用户以为没点上。
-    if (isMobile) setMobileView('preview')
+    openPreview()
   }
 
   handleCompileRef.current = handleCompile
@@ -1547,7 +1545,8 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
 
   const handleTreeCreateFile = async (path: string, content?: string): Promise<LatexFileItem> => {
     const result: unknown = await createMutation.mutateAsync({ path, content: content ?? '' })
-    setActiveFilePath(path)
+    if (isGuest) handleSelectFile(path)
+    else setActiveFilePath(path)
     return result as LatexFileItem
   }
 
@@ -1561,6 +1560,14 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
 
   const handleTreeMoveFile = async (filePath: string, newDir: string) => {
     return moveMutation.mutateAsync({ filePath, newDir })
+  }
+
+  const selectAfterDelete = (next: string | null) => {
+    if (isGuest) handleSelectFile(next)
+    else {
+      setActiveFilePath(next)
+      activeFilePathRef.current = next
+    }
   }
 
   const handleDeleteFile = (filePath: string) => {
@@ -1581,8 +1588,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
               })
               const fallback = files.find((f) => f.file_path === 'main.tex' && f.file_path !== filePath)
               const next = sibling?.file_path ?? fallback?.file_path ?? null
-              setActiveFilePath(next)
-              activeFilePathRef.current = next
+              selectAfterDelete(next)
             }
           },
         })
@@ -1602,8 +1608,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
             if (activeFilePath?.startsWith(folderPath + '/') || activeFilePath === folderPath) {
               const fallback = files.find((f) => f.file_path === 'main.tex' && !f.file_path.startsWith(folderPath + '/'))
               const next = fallback?.file_path ?? null
-              setActiveFilePath(next)
-              activeFilePathRef.current = next
+              selectAfterDelete(next)
             }
           },
         })
@@ -1652,22 +1657,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     (resource) => resource.state === 'failed' && !isLatexAuxiliaryFile(resource.name),
   )
   const compileFailureKind = classifyCompileFailure(compileError, compileLogs, hasMissingResource)
-  const compileFailureText = compileFailureMessage(compileFailureKind)
-
-  // 手机端默认停在「编辑」页，失败卡片在「预览」面板里；不提示的话学生看不到任何变化。
-  const compileFailureVisible = !isMobile || mobileView === 'preview'
-  const showCompileFailureBadge = Boolean(compileError) && !isCompiling && !compileFailureVisible
-  const notifiedCompileErrorRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!compileError || isCompiling || compileFailureVisible) return
-    if (notifiedCompileErrorRef.current === compileError) return
-    notifiedCompileErrorRef.current = compileError
-    toast.error('编译失败', {
-      description: compileFailureText,
-      duration: 10_000,
-      action: { label: '查看原因', onClick: () => setMobileView('preview') },
-    })
-  }, [compileError, compileFailureText, isCompiling, compileFailureVisible])
+  const showCompileFailureBadge = Boolean(compileError) && !isCompiling && !previewVisible
 
   const compileToolbar = (
     <>
@@ -1948,7 +1938,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     </>
   ) : null
 
-  const sidebarBody = activeTab === 'files' ? (
+  const sidebarBody = (isMobile ? mobileView : split.left) === 'files' ? (
     <div
       className="flex-1 flex flex-col h-full overflow-hidden relative"
       data-file-drop-target="writing"
@@ -1961,12 +1951,12 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
           <p className="text-xs text-accent-foreground/70 font-medium">拖放文件、文件夹或 ZIP 工程到此处导入</p>
         </div>
       )}
-      <div className="h-10 px-3 border-b border-border/40 flex items-center justify-between flex-none bg-card/50">
-        <h3 className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">文件</h3>
+      <div className="min-h-[44px] px-2 border-b border-border/40 flex items-center justify-between flex-none bg-card/50">
+        <h3 aria-label="文件" className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">项目文件</h3>
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon-xs" className="h-7 w-7 rounded-md" title="新建文件" onClick={() => fileTreeRef.current?.createLeaf()}><Plus size={14} /></Button>
-          <Button variant="ghost" size="icon-xs" className="h-7 w-7 rounded-md" title="新建文件夹" onClick={() => fileTreeRef.current?.createInternal()}><FolderPlus size={14} /></Button>
-          <Button variant="ghost" size="icon-xs" className="h-7 w-7 rounded-md" aria-label="上传文件或导入 ZIP 工程" title="上传文件或导入 ZIP 工程" onClick={handleUploadClick}><Upload size={14} /></Button>
+          <Button variant="ghost" size="icon-xs" className="size-[44px] rounded-md" title="新建文件" onClick={() => fileTreeRef.current?.createLeaf()}><Plus size={14} /></Button>
+          <Button variant="ghost" size="icon-xs" className="size-[44px] rounded-md" title="新建文件夹" onClick={() => fileTreeRef.current?.createInternal()}><FolderPlus size={14} /></Button>
+          <Button variant="ghost" size="icon-xs" className="size-[44px] rounded-md" aria-label="上传文件或导入 ZIP 工程" title="上传文件或导入 ZIP 工程" onClick={handleUploadClick}><Upload size={14} /></Button>
           <FileInput ref={uploadInputRef} multiple aria-label="上传文件或导入 ZIP 工程" onChange={handleUploadChange} />
         </div>
       </div>
@@ -1998,42 +1988,65 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   ) : (
     <div className="flex h-full min-h-0 flex-col">
       <AdoptedResearchSummary projectId={projectId} />
-      <div className="min-h-0 flex-1"><AiPanel projectId={projectId} /></div>
+      <div className="min-h-0 flex-1"><AiPanel projectId={projectId} draft={{ value: question, onChange: setQuestion }} /></div>
     </div>
   )
 
   return (
     <div className="relative flex h-full w-full bg-background overflow-hidden select-none font-sans">
       {mobileChrome}
-      {/* Activity Bar：桌面端保留；手机端改用底部五分栏 */}
-      <aside className="hidden flex-none w-12 border-r border-border/40 bg-muted/20 flex-col items-center py-4 gap-4 z-30 lg:flex">
-        <TabButton testId="writing-tab-files" label="文件侧栏" icon={<Files size={20} />} active={activeTab === 'files'} onClick={() => { setActiveTab('files'); sidebarPanel.current?.expand() }} />
-        <TabButton testId="writing-tab-ai" label="AI 助手侧栏" icon={<Sparkles size={20} />} active={activeTab === 'ai'} onClick={() => { setActiveTab('ai'); sidebarPanel.current?.expand() }} />
-      </aside>
-
-      <div className="flex-1 min-w-0 flex flex-col">
-        <div className="flex-1 min-h-0">
+      {!isMobile && (
+        <nav aria-label="撰写工具" className="flex w-[68px] shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border/40 bg-muted/20 py-2">
+          <TabButton testId="writing-tab-files" label="文件" icon={<Files size={18} />} active={split.left === 'files'} onClick={() => split.toggle('files')} />
+          <TabButton testId="writing-tab-ai" label="AI 助手" icon={<Sparkles size={18} />} active={split.left === 'ai'} onClick={() => split.toggle('ai')} />
+          <TabButton testId="writing-tab-comments" label="批注" icon={<MessageSquare size={18} />} active={split.right === 'comments'} onClick={() => split.toggle('comments')} badge={writingSuggestion.pendingCount} />
+          <TabButton testId="writing-tab-preview" label="预览" icon={<Eye size={18} />} active={previewVisible} onClick={() => split.toggle('preview')}
+            status={compileError && !isCompiling ? (pendingBrowserResult ? '上传失败' : '编译失败') : isCompiling ? '编译中' : null} />
+          {(split.left || split.pinned) && (
+            <TabButton testId="writing-pin" label={split.pinned ? '取消固定' : '固定左栏'} icon={split.pinned ? <PinOff size={16} /> : <Pin size={16} />} active={!!split.pinned} onClick={split.togglePin} />
+          )}
+        </nav>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {failedSave && (
+          <div role="alert" className="flex shrink-0 flex-wrap items-center gap-x-2 bg-destructive/5 px-3 text-xs text-destructive">
+            <span className="min-w-0 flex-1 basis-48 break-words py-1">
+              {conflict && !activeConflict && `「${conflict.filePath}」`}
+              {conflict ? conflict.error.message : <>保存失败，请保留此页，检查{isGuest ? '浏览器存储空间' : '网络连接'}后重试。</>}
+            </span>
+            <div className="flex items-center gap-2">
+              {activeConflict && (
+                <Button variant="ghost" className="min-h-[44px]" onClick={() => {
+                  try {
+                    downloadLocalBlob(new Blob([autoSave.getContent()], { type: 'text/plain;charset=utf-8' }), `草稿-${activeConflict.filePath.split('/').pop()}`)
+                  } catch {
+                    toast.error('未能下载草稿，请保留此页并复制正文。')
+                  }
+                }}>下载草稿</Button>
+              )}
+              <Button variant="ghost" className="min-h-[44px]" disabled={saveMutation.isPending && failedSave.filePath === activeFilePath} onClick={() => {
+                if (failedSave.filePath !== activeFilePath) handleSelectFile(failedSave.filePath)
+                else autoSave.retryFailedSave(failedSave)
+              }}>{failedSave.filePath !== activeFilePath ? '回到原稿' : '重试保存'}</Button>
+            </div>
+          </div>
+        )}
+        <div className="flex-1 min-h-0" ref={split.container}>
         <Resizable.Group
           orientation="horizontal"
           id={isMobile ? 'writing-layout-mobile' : 'writing-layout-v9'}
-          defaultLayout={!isMobile && savedLayout ? savedLayout : undefined}
-          onLayoutChanged={
-            isMobile
-              ? undefined
-              : (layout) => window.localStorage.setItem(
-                isWide ? 'papersage.writing-panels-v2' : 'papersage.writing-panels',
-                JSON.stringify(layout),
-              )
-          }
+          groupRef={split.group}
+          defaultLayout={isMobile ? undefined : split.layout}
+          onLayoutChanged={split.remember}
         >
-          {!isMobile && (
+          {!isMobile && split.left && (
             <>
-              <Resizable.Panel id="sidebar" defaultSize={isWide ? 15 : 18} minSize={12} collapsible panelRef={sidebarPanel}>
-                <aside className="h-full bg-card flex flex-col overflow-hidden border-r">
+              <Resizable.Panel id="sidebar" minSize={split.leftMin ?? undefined}>
+                <aside className="h-full bg-card flex flex-col overflow-hidden">
                   {sidebarBody}
                 </aside>
               </Resizable.Panel>
-              <ResizeHandle />
+              <ResizeHandle onStart={split.beginResize} />
             </>
           )}
 
@@ -2045,23 +2058,28 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
           )}
 
           {(!isMobile || mobileView === 'editor') && (
-          <Resizable.Panel id="editor" defaultSize={isMobile ? 100 : isWide ? 38 : 42} minSize={25}>
+          <Resizable.Panel id="editor" minSize={isMobile ? 0 : 400}>
             <section className="h-full flex flex-col min-w-0 bg-background relative select-text border-r">
-              {/* 手机端 24px 轻提示（文件名 + 保存态），不单独占一层工具条 */}
-              <div className={cn(
-                'flex flex-none items-center justify-between border-b border-border/40 bg-muted/10',
-                isMobile ? 'h-[24px] px-3' : 'h-10 px-4',
-              )}>
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className={cn('truncate text-muted-foreground', isMobile ? 'max-w-[65vw] text-[10px] font-medium' : 'max-w-[200px] text-[10px] font-bold')}>
-                      {filesPending && !activeFilePath ? '加载中…' : activeFilePath || '无文件'}
-                    </span>
-                    <SavingStatus isSaving={saveMutation.isPending} />
-                  </div>
+              <div className="flex min-h-[44px] flex-none flex-wrap items-center justify-between gap-x-2 border-b border-border/40 bg-muted/10 px-2">
+                <div className="flex min-w-0 flex-auto items-center gap-2">
+                  <span className="min-w-0 max-w-[200px] truncate text-xs font-medium" title={activeFilePath ?? undefined}>
+                    {filesPending && !activeFilePath ? '加载中…' : activeFilePath || '无文件'}
+                  </span>
+                  {isEditable && !contentError && !isContentLoading && !saveMutation.isError && !activeConflict && (
+                    <SavingStatus isSaving={saveMutation.isPending} dirty={!!fileContent && editorContent !== fileContent.content} saved={saveMutation.isSuccess && saveMutation.variables?.filePath === activeFilePath} />
+                  )}
+                  {isEditable && !contentError && (
+                    <Button variant="ghost" size="sm" className="min-h-[44px] gap-1 px-2 text-xs" aria-pressed={reading} onClick={() => {
+                      setReading(!reading)
+                      editorRef.current?.focus()
+                    }}>
+                      {reading ? <PenLine size={14} /> : <BookOpen size={14} />}
+                      {reading ? '编辑' : '阅读'}
+                    </Button>
+                  )}
                 </div>
                 {!isMobile && (
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex max-w-full flex-wrap items-center gap-1 [@media(pointer:coarse)]:[&_button]:min-h-[44px] [@media(pointer:coarse)]:[&_button]:min-w-11">
                     {compileToolbar}
                   </div>
                 )}
@@ -2095,11 +2113,11 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
                         type="button"
                         size="sm"
                         onClick={() => {
-                          if (isMobile) {
+                          if (fileTreeRef.current) fileTreeRef.current.createLeaf()
+                          else {
                             pendingCreateRef.current = true
-                            setMobileView('files')
-                          } else {
-                            fileTreeRef.current?.createLeaf()
+                            if (isMobile) setMobileView('files')
+                            else openTool('files')
                           }
                         }}
                       >
@@ -2111,7 +2129,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
                         variant="outline"
                         onClick={() => {
                           if (isMobile) setMobileView('files')
-                          else sidebarPanel.current?.expand()
+                          else openTool('files')
                         }}
                       >
                         打开文件列表
@@ -2122,14 +2140,22 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
                   <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
                     选择一个文件开始编辑
                   </div>
-                ) : (isEditable && isContentLoading) ? (
+                ) : (isEditable && isContentLoading && !activeConflict) ? (
                   <LoadingSpinner text="正在获取文件内容" className="h-full" />
+                ) : isEditable && contentError && !fileContent && !activeConflict ? (
+                  <div role="alert" className="flex h-full flex-col items-center justify-center gap-2 px-3 text-sm">
+                    无法读取正文，请重试。
+                    <Button variant="outline" className="min-h-[44px]" onClick={() => void refetchFileContent()}>重新读取</Button>
+                  </div>
                 ) : isEditable ? (
                   <Editor
+                    key={session.props.path ?? activeFilePath}
+                    {...session.props}
                     height="100%" language={getLanguageByExt(activeFilePath)} theme={editorDark ? 'vs-dark' : 'vs'}
                     value={editorContent} onChange={handleEditorChange}
-onMount={(editor) => {
+                    onMount={(editor) => {
                       editorRef.current = editor
+                      session.attach(editor)
                       decorationsRef.current = editor.createDecorationsCollection([])
                       // 手机端切页签会重挂编辑器；通知装饰 effect 重新落锚点。
                       setEditorMountVersion((version) => version + 1)
@@ -2173,12 +2199,12 @@ onMount={(editor) => {
                       // 编译报错行内标记与跳行复用同一 Monaco 实例，不另建 editor ref。
                       latexEditor.onMount(editor)
                     }}
-                    options={{ ariaLabel: '论文正文编辑器', minimap: { enabled: false }, fontSize: 14, lineHeight: 1.6, padding: { top: 20 }, wordWrap: 'on', automaticLayout: true, folding: true, lineNumbers: 'on', glyphMargin: true, scrollbar: { vertical: 'visible', useShadows: false } }}
+                    options={{ ariaLabel: '论文正文编辑器', readOnly: reading, lineNumbersMinChars: isMobile ? 2 : 3, lineDecorationsWidth: isMobile ? 4 : 8, minimap: { enabled: false }, fontSize: 14, lineHeight: 1.6, padding: { top: 20 }, wordWrap: 'on', automaticLayout: true, folding: true, lineNumbers: 'on', glyphMargin: true, scrollbar: { vertical: 'visible', useShadows: false } }}
                   />
                 ) : (
                   <BinaryFilePlaceholder path={activeFilePath} projectId={projectId} />
                 )}
-                {isEditable && !isMobile && selectionAnchor && (
+                {isEditable && !isMobile && !reading && selectionAnchor && (
                   <SelectionRewriteToolbar
                     variant="floating"
                     position={selectionAnchor}
@@ -2193,7 +2219,7 @@ onMount={(editor) => {
               {isMobile && isGuest ? (
                 <Link
                   to="/auth"
-                  className="flex min-h-11 flex-none items-center justify-center gap-1.5 border-t border-border/40 bg-muted/10 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  className="flex min-h-[44px] flex-none items-center justify-center gap-1.5 border-t border-border/40 bg-muted/10 px-2 text-[11px] text-muted-foreground hover:text-foreground"
                 >
                   <Sparkles size={14} />
                   登录后可用 AI 批注
@@ -2201,16 +2227,16 @@ onMount={(editor) => {
               ) : isMobile && !activeFilePath ? null : (
               <div className={cn(
                 'flex flex-none items-center border-t border-border/40 bg-muted/10',
-                isMobile ? 'min-h-11 flex-wrap gap-1.5 px-2' : 'min-h-[44px] flex-wrap gap-x-2 gap-y-1 px-2 py-1',
+                isMobile ? 'min-h-[44px] flex-wrap gap-1.5 px-2' : 'min-h-[44px] flex-wrap gap-x-2 gap-y-1 px-2 py-1',
               )}>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className={cn('gap-1.5 px-2 text-[11px]', isMobile ? 'h-8' : 'min-h-[44px] sm:h-9 sm:min-h-9')}
+                  className="min-h-[44px] gap-1.5 px-2 text-[11px]"
                   title={isGuest ? '登录后可用 AI 批注' : undefined}
-                  disabled={!isEditable || isGuest || writingSuggestion.checking}
+                  disabled={reading || !isEditable || isGuest || writingSuggestion.checking}
                   onClick={() => {
-                    if (isWide) openComments()
+                    if (!isMobile) openComments()
                     void writingSuggestion.checkNow()
                   }}
                 >
@@ -2230,7 +2256,7 @@ onMount={(editor) => {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-11 min-h-11 gap-1 px-2 text-[11px]"
+                    className="h-11 min-h-[44px] gap-1 px-2 text-[11px]"
                     onClick={() => void openVersionHistory()}
                   >
                     <History size={14} />
@@ -2241,25 +2267,15 @@ onMount={(editor) => {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-8 gap-1 px-2 text-[11px]"
+                    className="min-h-[44px] gap-1 px-2 text-[11px]"
                     title={isGuest ? '登录后可用 AI 批注' : undefined}
-                    disabled={!isEditable || isGuest || writingSuggestion.checking}
+                    disabled={reading || !isEditable || isGuest || writingSuggestion.checking}
                     onClick={() => setRewriteSheetOpen(true)}
                   >
                     <Wand2 size={13} />
                     改写这段
                   </Button>
                 )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={cn('gap-1 px-2 text-[11px] text-muted-foreground', isMobile ? 'h-8' : 'min-h-[44px] sm:h-9 sm:min-h-9')}
-                  onClick={openComments}
-                >
-                  <MessageSquare size={13} />
-                  批注
-                  <span className="rounded-full bg-muted px-1.5 text-[10px]">{writingSuggestion.pendingCount}</span>
-                </Button>
                 <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -2284,17 +2300,7 @@ onMount={(editor) => {
           </Resizable.Panel>
           )}
 
-          {/* 写作批注栏：≥1280 独立第 4 栏；打开/关闭直接增删面板，避免折叠后无法展开。 */}
-          {isWide && commentsOpen && (
-            <>
-              <ResizeHandle />
-              <Resizable.Panel id="comments" defaultSize={18} minSize={14}>
-                <aside className="h-full border-r border-border/40">
-                  {commentsRail(closeComments)}
-                </aside>
-              </Resizable.Panel>
-            </>
-          )}
+          {!isMobile && split.right && <ResizeHandle onStart={split.beginResize} />}
 
           {/* Preview Panel */}
           {isMobile && rewriteSheetOpen && (
@@ -2307,16 +2313,16 @@ onMount={(editor) => {
             />
           )}
 
-          {isMobile && mobileView === 'comments' && (
-            <Resizable.Panel id="comments" defaultSize={100} minSize={20}>
-              <aside className="h-full border-border/40">{commentsRail()}</aside>
+          {(isMobile ? mobileView === 'comments' : split.right === 'comments') && (
+            <Resizable.Panel id="comments" minSize={isMobile ? 0 : split.rightMin ?? undefined}>
+              <aside className="h-full border-border/40">{commentsRail(isMobile ? undefined : () => split.toggle('comments'))}</aside>
             </Resizable.Panel>
           )}
 
-          {(!isMobile || mobileView === 'preview') && (
-          <Resizable.Panel id="preview" defaultSize={isMobile ? 100 : isWide ? 26 : 40} minSize={20}>
+          {previewVisible && (
+          <Resizable.Panel id="preview" minSize={isMobile ? 0 : split.rightMin ?? undefined}>
             <aside className="h-full border-l border-border/40 bg-muted/20 flex flex-col relative min-w-0">
-              <div className="h-10 border-b border-border/40 flex-none flex items-center justify-between px-4 bg-card/50">
+              <div className="min-h-[44px] border-b border-border/40 flex-none flex flex-wrap items-center justify-between px-2 bg-card/50">
                 <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">预览</span>
                 <div className="flex items-center gap-1">
                   <DropdownMenu
@@ -2327,7 +2333,7 @@ onMount={(editor) => {
                     }}
                   >
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="编译历史" title="编译历史">
+                      <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-8 [@media(pointer:coarse)]:size-[44px]" aria-label="编译历史" title="编译历史">
                         <History size={14} />
                       </Button>
                     </DropdownMenuTrigger>
@@ -2381,20 +2387,20 @@ onMount={(editor) => {
                       )}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="缩小预览" title={hasPdfPreview ? '缩小预览' : noPreviewHint} disabled={!hasPdfPreview} onClick={zoomOut}><ZoomOut size={14} /></Button>
+                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-8 [@media(pointer:coarse)]:size-[44px]" aria-label="缩小预览" title={hasPdfPreview ? '缩小预览' : noPreviewHint} disabled={!hasPdfPreview} onClick={zoomOut}><ZoomOut size={14} /></Button>
                   <span className="text-[10px] font-bold text-muted-foreground w-10 text-center">{hasPdfPreview ? `${Math.round(displayScale * 100)}%` : '—'}</span>
-                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="放大预览" title={hasPdfPreview ? '放大预览' : noPreviewHint} disabled={!hasPdfPreview} onClick={zoomIn}><ZoomIn size={14} /></Button>
+                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-8 [@media(pointer:coarse)]:size-[44px]" aria-label="放大预览" title={hasPdfPreview ? '放大预览' : noPreviewHint} disabled={!hasPdfPreview} onClick={zoomIn}><ZoomIn size={14} /></Button>
                   <div className="w-px h-3 bg-border mx-1" />
-                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="适应宽度" title={hasPdfPreview ? '适应宽度' : noPreviewHint} disabled={!hasPdfPreview} onClick={resetZoom}><Maximize size={14} /></Button>
+                  <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-8 [@media(pointer:coarse)]:size-[44px]" aria-label="适应宽度" title={hasPdfPreview ? '适应宽度' : noPreviewHint} disabled={!hasPdfPreview} onClick={resetZoom}><Maximize size={14} /></Button>
                   {(pdfBuildId || (isGuest && pdfFileSource instanceof Blob)) && (
-                    <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-7" aria-label="下载 PDF" title="下载 PDF" onClick={handleDownloadPdf} disabled={isDownloadingPdf}>
+                    <Button variant="ghost" className="size-[44px] rounded-md text-muted-foreground lg:size-8 [@media(pointer:coarse)]:size-[44px]" aria-label="下载 PDF" title="下载 PDF" onClick={handleDownloadPdf} disabled={isDownloadingPdf}>
                       {isDownloadingPdf ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
                     </Button>
                   )}
                 </div>
               </div>
 
-              <div ref={previewContainerRef} className="flex-1 select-text overflow-auto p-3 sm:p-8 bg-[#525659]/10 scrollbar-thin scrollbar-thumb-muted-foreground/20">
+              <div ref={previewContainerRef} className="flex-1 select-text overflow-auto p-3 bg-muted/30 scrollbar-thin scrollbar-thumb-muted-foreground/20">
                 {synctexNotice && (
                 <div className="sticky top-0 z-10 mb-5">
                   <div role="status" className="mx-auto flex max-w-2xl items-start gap-2 rounded-lg border border-warning/25 bg-background/95 p-3 text-sm shadow-sm backdrop-blur">
@@ -2402,7 +2408,7 @@ onMount={(editor) => {
                     <p className="flex-1 text-xs text-muted-foreground">{synctexNotice}</p>
                     <button
                       type="button"
-                      className={cn('shrink-0 rounded text-muted-foreground transition-colors hover:text-foreground', isMobile ? 'min-h-11 px-2' : 'p-1')}
+                      className={cn('shrink-0 rounded text-muted-foreground transition-colors hover:text-foreground', isMobile ? 'min-h-[44px] px-2' : 'p-1')}
                       aria-label="关闭提示"
                       onClick={() => setSynctexNotice(null)}
                     >
@@ -2508,7 +2514,7 @@ onMount={(editor) => {
                     onCancel={() => void cancelProjectCompile(projectId)}
                   />
                 ) : pdfFileSource ? (
-                  <div className="flex flex-col items-center gap-6 origin-top transition-transform duration-75 ease-out" style={{ transform: `scale(${displayScale / renderScale})` }}>
+                  <div className="flex flex-col items-center gap-6 origin-top transition-transform duration-75 ease-out motion-reduce:transition-none" style={{ transform: `scale(${displayScale / renderScale})` }}>
                     <Document
                       key={pdfReloadKey}
                       file={pdfFileSource ? toPdfFile(pdfFileSource) : null}
@@ -2577,7 +2583,6 @@ onMount={(editor) => {
             value={mobileView}
             onChange={(pane) => {
               setMobileView(pane)
-              if (pane === 'files' || pane === 'ai') setActiveTab(pane)
             }}
             commentCount={writingSuggestion.pendingCount}
             compiling={isBrowserCompiling}
@@ -2755,28 +2760,37 @@ onMount={(editor) => {
 
 // --- Sub-components ---
 
-function ResizeHandle() {
+function ResizeHandle({ onStart }: { onStart: () => void }) {
   return (
-    <Resizable.Separator className="w-1 bg-transparent hover:bg-primary/20 active:bg-primary/40 transition-colors relative z-50">
+    <Resizable.Separator onPointerDownCapture={onStart} onKeyDownCapture={onStart} className="w-1 focus-visible:bg-ring bg-transparent hover:bg-primary/20 active:bg-primary/40 transition-colors relative z-50">
       <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-border/40" />
     </Resizable.Separator>
   )
 }
 
-function TabButton({ icon, active, onClick, testId, label, badge = 0 }: { icon: React.ReactNode; active: boolean; onClick: () => void; testId?: string; label?: string; badge?: number }) {
+function TabButton({ icon, active, onClick, testId, label, badge, status }: {
+  icon: React.ReactNode
+  active: boolean
+  onClick: () => void
+  testId: string
+  label: string
+  badge?: number
+  status?: string | null
+}) {
   return (
     <button
+      type="button"
       data-testid={testId}
-      aria-label={label ? (badge > 0 ? `${label}，${badge} 条待处理建议` : label) : undefined}
+      aria-pressed={active}
+      aria-label={badge === undefined ? undefined : `${label} ${badge} 条待处理`}
       onClick={onClick}
-      className={cn("relative flex h-11 w-11 items-center justify-center rounded-xl transition-all hover:scale-110", active ? "bg-background text-primary shadow-sm ring-1 ring-border/50" : "text-muted-foreground hover:text-foreground")}
+      className={cn('relative flex min-h-14 w-[60px] shrink-0 flex-col items-center justify-center gap-1 rounded-lg py-1 transition-colors focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none',
+        active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}
     >
       {icon}
-      {badge > 0 && (
-        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-bold leading-none text-primary-foreground">
-          {badge > 9 ? '9+' : badge}
-        </span>
-      )}
+      <span className="text-xs font-medium">{label}</span>
+      {!!badge && <span className="absolute right-1 top-0 rounded-full bg-primary px-1 text-[11px] text-primary-foreground">{badge}</span>}
+      {status && <span role="status" className={cn('text-[11px]', status !== '编译中' && 'text-destructive')}>{status}</span>}
     </button>
   )
 }
@@ -2856,32 +2870,21 @@ function BinaryFilePlaceholder({ path, projectId }: { path: string, projectId: s
   )
 }
 
-function SavingStatus({ isSaving }: { isSaving: boolean }) {
+function SavingStatus({ isSaving, dirty, saved }: { isSaving: boolean; dirty: boolean; saved: boolean }) {
   const isGuest = useSessionStore((session) => session.isGuest)
-  const [showSaved, setShowSaved] = useState(false)
-  const lastSaving = useRef(isSaving)
-
-  useEffect(() => {
-    if (lastSaving.current && !isSaving) {
-      const showTimer = setTimeout(() => setShowSaved(true), 0)
-      const hideTimer = setTimeout(() => setShowSaved(false), 2000)
-      return () => { clearTimeout(showTimer); clearTimeout(hideTimer) }
-    }
-    lastSaving.current = isSaving
-  }, [isSaving])
-
   if (isSaving) {
     return (
-      <div className="flex items-center gap-1 text-[10px] text-primary/60 animate-pulse">
+      <div className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
         {isGuest ? <HardDrive size={12} /> : <CloudUpload size={12} />}
         <span>{isGuest ? '正在保存到本机…' : '正在保存…'}</span>
       </div>
     )
   }
 
-  if (showSaved) {
+  if (dirty) return <span className="shrink-0 text-xs text-muted-foreground">尚未保存</span>
+  if (saved) {
     return (
-      <div className="flex items-center gap-1 text-xs text-success animate-in fade-in zoom-in duration-300">
+      <div className="flex shrink-0 items-center gap-1 text-xs text-success">
         <Check size={12} />
         <span>{isGuest ? '已保存到本机' : '已保存'}</span>
       </div>
@@ -2889,7 +2892,7 @@ function SavingStatus({ isSaving }: { isSaving: boolean }) {
   }
 
   return (
-    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+    <div className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
       {isGuest ? <HardDrive size={12} /> : <Cloud size={12} />}
       <span>{isGuest ? '仅保存在本机' : '已同步'}</span>
     </div>
