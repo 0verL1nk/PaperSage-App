@@ -112,7 +112,7 @@ jobs:
           cache-dependency-path: server/go.sum
       - name: Install syft (goreleaser SBOM generator)
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-      - uses: goreleaser/goreleaser-action@v6
+      - uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: v2.19.0
