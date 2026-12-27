@@ -52,16 +52,16 @@ function ZoomControls({ scale, onZoomIn, onZoomOut, onReset }: {
 }) {
   return (
     <div className="flex items-center gap-0.5 bg-muted/60 rounded-full p-0.5">
-      <Button variant="ghost" size="icon-xs" aria-label="缩小" className="size-9 max-lg:size-[44px] rounded-full" onClick={onZoomOut} disabled={scale <= ZOOM_MIN}>
+      <Button variant="ghost" size="icon-xs" aria-label="缩小" className="size-[44px] rounded-full" onClick={onZoomOut} disabled={scale <= ZOOM_MIN}>
         <ZoomOut size={14} />
       </Button>
       <span className="text-caption text-muted-foreground w-11 text-center tabular-nums select-none">
         {Math.round(scale * 100)}%
       </span>
-      <Button variant="ghost" size="icon-xs" aria-label="放大" className="size-9 max-lg:size-[44px] rounded-full" onClick={onZoomIn} disabled={scale >= ZOOM_MAX}>
+      <Button variant="ghost" size="icon-xs" aria-label="放大" className="size-[44px] rounded-full" onClick={onZoomIn} disabled={scale >= ZOOM_MAX}>
         <ZoomIn size={14} />
       </Button>
-      <Button variant="ghost" size="icon-xs" aria-label="重置缩放" className="size-9 max-lg:size-[44px] rounded-full" onClick={onReset} disabled={scale === ZOOM_DEFAULT}>
+      <Button variant="ghost" size="icon-xs" aria-label="重置缩放" className="size-[44px] rounded-full" onClick={onReset} disabled={scale === ZOOM_DEFAULT}>
         <RotateCcw size={13} />
       </Button>
     </div>
@@ -491,7 +491,7 @@ export function DocumentPreviewPanel({ document: doc, folderLabel, onClose }: Do
               variant="ghost"
               size="sm"
               aria-label="关闭预览并返回列表"
-              className="min-h-[44px] lg:min-h-[36px] shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+              className="min-h-[44px] shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
               onClick={onClose}
             >
               <ChevronLeft size={15} />
@@ -505,7 +505,7 @@ export function DocumentPreviewPanel({ document: doc, folderLabel, onClose }: Do
           )}
         </div>
         <div className="px-1 space-y-1.5">
-          <h3 className="break-words [overflow-wrap:anywhere] text-body-sm font-semibold leading-snug text-foreground" title={doc.name}>
+          <h3 className="break-words [overflow-wrap:anywhere] text-body font-semibold leading-relaxed text-foreground" title={doc.name}>
             {doc.name}
           </h3>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
