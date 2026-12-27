@@ -33,7 +33,7 @@ function adoptedBody(artifact: ResearchArtifact) {
 /** 撰写侧栏：只展示用户已采用的章节计划/摘要，不把较新候选冒充正式计划。 */
 export function AdoptedResearchSummary({ projectId }: { projectId: string }) {
   const { data: artifacts = [] } = useResearchArtifacts(projectId)
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const adopted = artifacts.filter((artifact) =>
     artifact.adoptedRevision != null &&
     (artifact.kind === 'chapter_plan' || artifact.kind === 'chapter_digest'),
@@ -41,10 +41,11 @@ export function AdoptedResearchSummary({ projectId }: { projectId: string }) {
   if (adopted.length === 0) return null
   return (
     <div className="flex-none border-b border-border/40 bg-muted/10">
-      <button className="flex w-full items-center gap-2 px-4 py-2 text-left" onClick={() => setOpen((prev) => !prev)} aria-expanded={open}>
+      <button className="flex min-h-[44px] w-full items-center gap-2 px-3 text-left hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" onClick={() => setOpen((prev) => !prev)} aria-expanded={open}>
         {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
         <ClipboardCheck className="size-3.5 text-primary" />
         <span className="text-xs font-semibold">已采用的写作计划</span>
+        {!open && adopted.some((item) => item.needsRecheck) && <span className="text-[11px] text-warning-strong">待复查</span>}
         <span className="ml-auto text-[10px] text-muted-foreground">{adopted.length} 项</span>
       </button>
       {open ? (

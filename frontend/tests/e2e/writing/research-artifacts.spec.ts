@@ -56,6 +56,7 @@ test('采用章节计划后，撰写侧栏只显示已采用版本', async ({ pa
   await page.goto(`/project/${TEST_PROJECT_ID}/writing`)
   await page.getByTestId('writing-tab-ai').click()
   await expect(page.getByText('已采用的写作计划')).toBeVisible()
+  await page.getByRole('button', { name: /已采用的写作计划/ }).click()
   await expect(page.getByText(/引言/)).toBeVisible()
 })
 

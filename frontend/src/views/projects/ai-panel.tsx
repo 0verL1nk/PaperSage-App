@@ -30,7 +30,8 @@ import { ProposalCard } from './proposal-card'
  * 三层信息密度（参考架构 §5.4）：对话主线 → 消息内活动（工具卡片/子 agent 活动）
  * → 按需展开的执行细节。默认简洁，工具细节折叠起来，不把执行轨迹倒进主线。
  */
-export function AiPanel({ projectId, mode = 'default' }: {
+export function AiPanel({ projectId, mode = 'default', draft }: {
+  draft?: { value: string; onChange: (value: string) => void }
   projectId: string
   mode?: 'default' | 'preparation' | 'review'
 }) {
@@ -54,7 +55,10 @@ export function AiPanel({ projectId, mode = 'default' }: {
 
   const chat = useChatStore()
   const queryClient = useQueryClient()
-  const [input, setInput] = useState('')
+  const [localInput, setLocalInput] = useState('')
+  const input = draft?.value ?? localInput
+  const setInput = draft?.onChange ?? setLocalInput
+  const writing = mode === 'default'
   const [pickerOpen, setPickerOpen] = useState(false)
   const selectedProvider = agent?.active_provider_id
     ? providers.find((p) => p.id === agent.active_provider_id)
@@ -75,6 +79,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
 
   // 新对话时不要回退到 conversations[0]，否则 reset 会立刻被自动重开。
   const activeConversationId = chat.conversationId ?? (chat.isNewConversation ? null : conversations[0]?.id ?? null)
+  const conversationTitle = conversations.find((item) => item.id === activeConversationId)?.title ?? '新对话'
   const processedWritingStateTools = useRef(new Set<string>())
 
   // 打开面板即接上最近一次会话（没有就等用户发第一条）
@@ -147,7 +152,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
   if (isGuest) {
     return (
       <div className="flex-1 flex flex-col h-full overflow-hidden">
-        <PanelHeader />
+        <PanelHeader writing={writing} />
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="max-w-[240px] text-center">
             <Sparkles size={18} className="mx-auto mb-4 text-muted-foreground" />
@@ -165,7 +170,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
   if (!settings && !hasHistory) {
     return (
       <div className="flex-1 flex flex-col h-full overflow-hidden">
-        <PanelHeader />
+        <PanelHeader writing={writing} />
         <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6">
           {settingsError ? <>
             <p role="alert" className="text-sm text-destructive">设置加载失败，请重试。</p>
@@ -180,7 +185,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
     // 未配置模型：引导去设置，而不是给一个发不出去的空输入框
     return (
       <div className="flex-1 flex flex-col h-full overflow-hidden">
-        <PanelHeader />
+        <PanelHeader writing={writing} />
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="max-w-[240px] text-center">
             <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center mx-auto mb-4">
@@ -202,13 +207,14 @@ export function AiPanel({ projectId, mode = 'default' }: {
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden">
       <PanelHeader
+        writing={writing}
         right={
           <>
             <DropdownMenu open={pickerOpen} onOpenChange={setPickerOpen}>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-7 gap-1 text-xs text-muted-foreground max-w-[96px]">
+                <Button variant="ghost" size="sm" title={conversationTitle} className={writing ? 'min-h-[44px] min-w-0 flex-1 justify-start gap-1 text-xs text-muted-foreground' : 'h-7 gap-1 text-xs text-muted-foreground max-w-[96px]'}>
                   <span className="truncate">
-                    {conversations.find((c) => c.id === activeConversationId)?.title ?? '新对话'}
+                    {conversationTitle}
                   </span>
                   <ChevronDown className="size-3 shrink-0" />
                 </Button>
@@ -217,7 +223,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
                 <DropdownMenuLabel>对话</DropdownMenuLabel>
                 {conversations.map((c) => (
                   <DropdownMenuItem key={c.id} onSelect={() => void chat.open(c.id, projectId)}>
-                    <span className="truncate">{c.title}</span>
+                    <span className={writing ? 'whitespace-normal [overflow-wrap:anywhere]' : 'truncate'}>{c.title}</span>
                   </DropdownMenuItem>
                 ))}
                 <DropdownMenuItem onSelect={() => chat.reset()}>
@@ -229,7 +235,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
               <Button
                 variant="ghost"
                 size="icon-xs"
-                className="h-7 w-7 rounded-md text-muted-foreground"
+                className={writing ? 'size-[44px] text-muted-foreground' : 'h-7 w-7 rounded-md text-muted-foreground'}
                 title="删除这段对话"
                 onClick={async () => {
                   await agentApi.deleteConversation(activeConversationId)
@@ -405,7 +411,7 @@ export function AiPanel({ projectId, mode = 'default' }: {
           />
           <Button
             size="icon-xs"
-            className="absolute right-3 bottom-3 rounded-xl shadow-lg shadow-primary/20"
+            className={writing ? 'absolute bottom-1.5 right-1.5 size-[44px] rounded-xl' : 'absolute right-3 bottom-3 rounded-xl shadow-lg shadow-primary/20'}
             disabled={chat.restoring || chat.restoreFailed || chat.cancelling || (!chat.streaming && (savingModel || !hasModel || !input.trim()))}
             onClick={() => (chat.streaming ? void chat.cancel() : void send())}
             aria-label={chat.cancelling ? '正在停止' : chat.streaming ? '停止生成' : '发送消息'}
@@ -419,7 +425,18 @@ export function AiPanel({ projectId, mode = 'default' }: {
   )
 }
 
-function PanelHeader({ right, model }: { right?: React.ReactNode; model?: React.ReactNode }) {
+function PanelHeader({ right, model, writing }: { right?: React.ReactNode; model?: React.ReactNode; writing: boolean }) {
+  if (writing) return (
+    <div className="shrink-0 border-b border-border/40 px-3">
+      <div className="flex min-h-[44px] items-center justify-between gap-2">
+        <h3 className="flex shrink-0 items-center gap-2 text-xs font-medium">
+          <Sparkles size={15} className="text-primary" />AI 助手
+        </h3>
+        {model && <div className="min-w-0">{model}</div>}
+      </div>
+      {right && <div className="flex min-w-0 items-center gap-1">{right}</div>}
+    </div>
+  )
   return (
     <div className="@container flex min-h-14 flex-none items-center justify-between gap-2 overflow-hidden border-b border-border/40 bg-card/50 px-4">
       <h3 className="flex shrink-0 items-center gap-2 text-[11px] font-bold text-muted-foreground uppercase tracking-widest">
