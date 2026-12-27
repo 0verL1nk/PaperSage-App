@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, CircleAlert, RefreshCw, ShieldCheck } from 'lucide-react'
+import { ArrowRight, CircleAlert, RefreshCw } from 'lucide-react'
 
+import { PageHeading } from '../PageHeading'
 import { Button } from '@/components/ui/button'
-import { ErrorState, LoadingState, PageContainer, PageHeader, SectionCard, StatusBadge } from '@/components/shared'
+import { ErrorState, LoadingState, PageContainer, SectionCard } from '@/components/shared'
 import { friendlyErrorMessage } from '@/services/errors'
 import { useResearchArtifacts } from '@/services/research-api'
 import {
@@ -211,7 +212,7 @@ const startReview = () => {
   }
 
   const disabledReason = isGuest
-    ? '登录后才能运行检查。'
+    ? '登录后可使用 AI 审阅。'
     : settingsPending
       ? '正在确认模型配置…'
       : !modelReady
@@ -247,16 +248,13 @@ const startReview = () => {
 
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
-      <PageContainer size="wide" className="max-w-6xl space-y-5 py-5 sm:space-y-7 sm:py-8">
-        <PageHeader
-          eyebrow="检查完善"
-          icon={ShieldCheck}
+      <PageContainer size="wide" className="max-w-6xl space-y-4 py-4 [overflow-wrap:anywhere] sm:space-y-6 sm:py-7">
+        <PageHeading
           title="提交前检查"
-          description="格式结构自检与 AI 逐章审阅"
           actions={(
-            <Button asChild className="min-h-[44px]">
+            <Button asChild variant="outline" className="min-h-[44px] gap-2 px-3">
               <Link to="/project/$projectId/writing" params={{ projectId }}>
-                打开论文撰写 <ArrowRight className="ml-2 size-4" />
+                打开论文撰写 <ArrowRight aria-hidden />
               </Link>
             </Button>
           )}
@@ -264,21 +262,20 @@ const startReview = () => {
 
         {isGuest ? (
           <>
-            <SectionCard title="登录后使用提交前检查">
-              <p className="text-body-sm leading-relaxed text-secondary-text">
-                登录后开启 AI 审阅；下方格式自检本地可用
-              </p>
-              <Button asChild className="mt-3 min-h-[44px]">
-                <Link to="/auth" search={{ redirect: `/project/${projectId}/review` }}>去登录</Link>
-              </Button>
-            </SectionCard>
             <SelfCheckCard
               result={guestPreflight}
               loading={guestSnapshot.isPending}
               error={guestSnapshot.error ? friendlyErrorMessage(guestSnapshot.error) : ''}
               onRetry={() => void guestSnapshot.refetch()}
               projectId={projectId}
+              local
             />
+            <section aria-label="AI 审阅" className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <p className="text-body-sm text-secondary-text">登录后可使用 AI 审阅</p>
+              <Button asChild variant="ghost" className="min-h-[44px] text-primary">
+                <Link to="/auth" search={{ redirect: `/project/${projectId}/review` }}>去登录</Link>
+              </Button>
+            </section>
           </>
         ) : (
           <>
@@ -415,10 +412,11 @@ const startReview = () => {
           </>
         )}
 
-        <p className="flex items-start gap-2 px-1 pb-2 text-caption leading-5 text-muted-foreground">
-          <StatusBadge tone="neutral" className="mt-0.5 shrink-0">提示</StatusBadge>
-          AI 检查意见仅供参考，请结合原文核对
-        </p>
+        {!isGuest && (
+          <p className="px-1 pb-2 text-caption leading-5 text-muted-foreground">
+            AI 检查意见仅供参考，请结合原文核对
+          </p>
+        )}
 
         <ProvenanceSheet
           finding={drawerFinding}

@@ -210,11 +210,16 @@ describe('ReviewPage 检查工作台', () => {
     expect(text).not.toMatch(/全部通过|已通过/)
   })
 
-  it('游客只看到登录引导', () => {
+  it('游客先看到本机自检，仅 AI 审阅需要登录', () => {
     mocks.session.isGuest = true
     renderPage()
 
-    expect(screen.getByText('登录后使用提交前检查')).toBeTruthy()
+    const local = screen.getByRole('heading', { name: '格式与结构自检' })
+    expect(screen.getByText(/在本机核对/)).toBeVisible()
+    const gate = screen.getByRole('region', { name: 'AI 审阅' })
+    expect(gate).toHaveTextContent('登录后可使用 AI 审阅')
+    expect(local.compareDocumentPosition(gate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText('登录后使用提交前检查')).toBeNull()
     expect(screen.queryByRole('button', { name: /开始检查/ })).toBeNull()
     const loginLink = screen.getByRole('link', { name: '去登录' })
     expect(loginLink.getAttribute('data-to')).toBe('/auth')
