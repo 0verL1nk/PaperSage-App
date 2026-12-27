@@ -618,9 +618,7 @@ async function mockWritingLoop(page: Page) {
 
 /** 文献库侧：DOI 导入并写入 .bib，然后把已绑定的 PDF 接到这条引用上。 */
 async function importAndBindDocument(page: Page, state: MockState) {
-  // 弹窗一打开就会盖住这个触发器，命中检测会让普通 click 反复重试；这里用 force 跳过命中检测，
-  // 真正的断言在后面：对话框标题与内容必须出现。
-  await page.getByRole('button', { name: '打开文献库' }).click({ force: true })
+  await page.getByRole('button', { name: '打开文献库' }).click()
   await expect(page.getByRole('heading', { name: '文献库' })).toBeVisible()
 
   await page.getByLabel('DOI 或 arXiv 编号').fill('10.1000/xyz123')
@@ -640,8 +638,9 @@ async function importAndBindDocument(page: Page, state: MockState) {
 
 /** 写作页侧：批注卡展示标题/引用键/原句/第 7 页，并能展开页码局限说明。 */
 async function expectPageCitedEvidence(page: Page, narrow: boolean) {
-  const commentsTab = page.getByTestId('writing-pane-comments')
-  if (narrow && (await commentsTab.count()) > 0) await commentsTab.click()
+  const commentsTab = page.getByTestId(narrow ? 'writing-pane-comments' : 'writing-tab-comments')
+  await expect(commentsTab.getByText('1', { exact: true })).toBeVisible()
+  await commentsTab.click()
 
   await expect(page.getByText(EVIDENCE_PROPOSAL.reason)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('材料《A Large Study of Things》')).toBeVisible()

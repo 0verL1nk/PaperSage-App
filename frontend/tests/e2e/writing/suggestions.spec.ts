@@ -166,12 +166,16 @@ test('写作批注：默认不自动、手动批注、依据展开、采纳/撤�
   // 忽略原因。
   status = 'pending'
   await page.reload()
-  await page.getByText('写作批注', { exact: true }).click()
+  await page.getByRole('button', { name: '批注 1 条待处理', exact: true }).click()
+  await expect(page.getByText('写作批注', { exact: true })).toBeVisible()
+  await expect(page.getByText(PROPOSAL.reason)).toBeVisible()
   await page.getByRole('button', { name: '忽略' }).click()
   await page.getByRole('button', { name: '不够具体' }).click()
   await page.getByRole('button', { name: '确认忽略' }).click()
   await expect.poll(() => rejectBodies.length).toBe(1)
   expect(rejectBodies[0].reasonCode).toBe('too_vague')
+  await expect(page.getByRole('button', { name: '批注 0 条待处理', exact: true })).toBeVisible()
+  await expect(page.getByText(PROPOSAL.reason)).toHaveCount(0)
 })
 
 test('自动批注：段落完成 3 秒触发，不抢焦点、不弹 toast', async ({ page }) => {
