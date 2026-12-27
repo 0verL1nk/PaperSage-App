@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { useDeleteProject } from '@/services/projects-api'
 import type { Project } from '@/types/projects'
 import { Button } from '@/components/ui/button'
-import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { ProjectDeleteDialog } from './ProjectDeleteDialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,6 +18,7 @@ interface ProjectCardProps {
   project: Project
   primary?: boolean
   single?: boolean
+  showCoverMenu?: boolean
   layout?: 'cover' | 'row' | 'grid'
   artwork?: number
   /** Callback when clicked */
@@ -36,7 +37,7 @@ function formatUpdatedAt(value: string): string {
   return `${date.getMonth() + 1} 月 ${date.getDate()} 日更新`
 }
 
-export function ProjectCard({ project, onClick, onContinue, primary, single, layout, artwork = 0 }: ProjectCardProps) {
+export function ProjectCard({ project, onClick, onContinue, primary, single, showCoverMenu = single, layout, artwork = 0 }: ProjectCardProps) {
   const deleteProject = useDeleteProject(project.id)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
@@ -66,7 +67,7 @@ export function ProjectCard({ project, onClick, onContinue, primary, single, lay
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem variant="destructive" onSelect={() => setShowDeleteConfirm(true)}>
+        <DropdownMenuItem variant="destructive" className="min-h-[44px]" onSelect={() => setShowDeleteConfirm(true)}>
           <Trash2 className="size-3.5" />{en ? 'Delete project' : '删除项目'}
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -79,7 +80,7 @@ export function ProjectCard({ project, onClick, onContinue, primary, single, lay
   </>
   return (
     <>
-      {cover ? <article data-project-cover className={cn('project-cover relative flex min-h-[198px] flex-col items-start justify-center overflow-hidden rounded-2xl p-5',
+      {cover ? <article data-project-cover className={cn('project-cover relative col-span-full flex min-h-[198px] flex-col items-start justify-center overflow-hidden rounded-2xl p-5',
         single ? 'sm:min-h-[296px] sm:p-11' : 'sm:min-h-[230px] sm:px-9 sm:py-7')}>
         <img src={single ? '/art/lake-single.webp' : '/art/lake.webp'} alt=""
           className="absolute inset-0 -z-10 size-full object-cover object-right" />
@@ -88,46 +89,43 @@ export function ProjectCard({ project, onClick, onContinue, primary, single, lay
         </div>
         <h2 className={cn('mt-3 w-full text-h1 font-manuscript font-semibold sm:w-[54%]', single ? 'sm:mt-6 sm:text-display' : 'sm:text-h1')}>
           <button type="button" onClick={onClick} title={project.name}
-            className="block max-w-full rounded text-left text-balance leading-snug [overflow-wrap:anywhere] hover:underline">
+            className="block min-h-[44px] min-w-[44px] max-w-full rounded text-left text-balance leading-snug max-sm:break-all [overflow-wrap:anywhere] hover:underline">
             {project.name}
           </button>
         </h2>
         <p className="mt-1 max-w-full text-body-sm [overflow-wrap:anywhere] sm:max-w-[52%]">
           {updatedLabel}
         </p>
-        <Button className="mt-7 bg-cover-action text-cover-paper hover:bg-cover-action/90 active:bg-cover-action/90"
+        <Button className="mt-6 min-h-[44px] bg-cover-action text-cover-paper hover:bg-cover-action/90 active:bg-cover-action/90"
           aria-label={action} onClick={onContinue ?? onClick}>{action}<ArrowRight aria-hidden /></Button>
-        {single && <div className="absolute right-2 top-2 rounded-lg bg-cover-paper/90">{more}</div>}
-      </article> : <article className={cn('relative flex min-w-0 gap-x-4', grid ? 'flex-col' : 'min-h-[80px] items-center py-3')}>
+        {showCoverMenu && <div className="absolute right-2 top-2 rounded-lg bg-cover-paper/90">{more}</div>}
+      </article> : <article className={cn('relative flex min-w-0 gap-x-2 sm:gap-x-4', grid ? 'flex-col' : 'min-h-[80px] items-center py-3 max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto]')}>
         <img alt="" loading="lazy" src={`/art/${grid ? 'wide' : 'book'}-${artwork % 6}.webp`}
-          className={cn('shrink-0 object-cover', grid ? 'mb-3 aspect-video w-full rounded-xl' : 'h-[50px] w-10 rounded-md')} />
-        <div className="min-w-0 flex-1">
-          <h3 className="text-body font-semibold">
+          className={cn('shrink-0 object-cover', grid ? 'mb-3 aspect-video w-full rounded-xl' : 'row-span-2 h-[50px] w-10 self-start rounded-md sm:self-center')} />
+        <div className={cn('min-w-0 flex-1', !grid && 'max-sm:contents')}>
+          <h3 className="col-span-2 min-w-0 text-body font-semibold">
             <button type="button" onClick={onClick} title={project.name}
-              className="block w-full rounded text-left leading-normal [overflow-wrap:anywhere] after:absolute after:inset-0 hover:text-primary">
+              className="block w-full rounded text-left leading-relaxed [overflow-wrap:anywhere] after:absolute after:inset-0 hover:text-primary">
               {project.name}
             </button>
           </h3>
-          <div className={cn('flex items-center', grid ? 'flex-wrap gap-x-1' : 'mt-1')}>
+          <div className={cn('flex min-w-0 items-center', grid ? 'flex-wrap gap-x-1' : 'sm:mt-1')}>
             <p className="min-w-0 grow text-body-sm text-muted-foreground [overflow-wrap:anywhere]">
               {metadata}{!grid && updatedLabel && <span className="sm:hidden"> · {updatedLabel}</span>}
             </p>
-            {grid && actions}
+            {grid && <div className="ml-auto flex">{actions}</div>}
           </div>
         </div>
         {!grid && <>
           <span className="hidden shrink-0 text-body-sm text-muted-foreground sm:inline">{updatedLabel}</span>
-          {actions}
+          <div className="flex justify-end gap-1">{actions}</div>
         </>}
       </article>}
 
-      <ConfirmDialog
+      <ProjectDeleteDialog
         open={showDeleteConfirm}
         onOpenChange={setShowDeleteConfirm}
-        title="删除项目"
-        description={`确定要删除 "${project.name}" 吗？删除后可从回收站恢复。`}
-        confirmText="删除"
-        variant="destructive"
+        name={project.name}
         onConfirm={handleDelete}
         isPending={deleteProject.isPending}
       />

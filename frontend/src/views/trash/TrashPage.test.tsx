@@ -15,7 +15,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 const { mutateAsync } = vi.hoisted(() => ({ mutateAsync: vi.fn() }))
 
-// Mock the API hooks（ConfirmDialog 用真实组件，验证失败态确实渲染在对话框内）
+// Mock the API hooks（ProjectDeleteDialog 用真实组件，验证失败态确实渲染在对话框内）
 vi.mock('@/services/projects-api', () => ({
   useTrash: vi.fn(),
   useRestoreProject: vi.fn(() => ({
@@ -42,7 +42,7 @@ vi.mock('lucide-react', () => ({
   LoaderCircle: () => <span>LoaderCircle</span>,
 }))
 
-// 真实 ConfirmDialog 依赖 useTranslation
+// 真实 ProjectDeleteDialog 依赖 useTranslation
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
