@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectDocument } from '@/types/files'
@@ -124,6 +124,128 @@ describe('UploadDropzone partial upload failure', () => {
     return { documents, add, onClose, unmount }
   }
 
+  function selectFiles(container: HTMLElement, ...names: string[]) {
+    const files = names.map(name => new File([name], name, { type: 'text/plain' }))
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files } })
+  }
+
+  function holdUpload() {
+    let release!: (receipt: unknown) => void
+    const response = new Promise(resolve => { release = resolve })
+    mocks.uploadMutateAsync.mockReturnValueOnce(response)
+    return (receipt: unknown) => act(async () => { release(receipt) })
+  }
+
+  it.each(['取消', '卸载'])('%s时停止已选队列，清理已就绪和迟到的暂存件', async (action) => {
+    const documents = new Map([['original', 'uploaded'], ['ready', 'staged'], ['late', 'staged']])
+    mocks.deleteMutate.mockImplementation((id: string) => documents.delete(id))
+    mocks.uploadMutateAsync.mockResolvedValueOnce({ id: 'ready', status: 'staged' })
+    const release = holdUpload()
+    const onClose = vi.fn()
+    const { container, unmount } = render(<UploadDropzone projectId="p1" folderId={null} onClose={onClose} />)
+    selectFiles(container, '就绪.txt', '在途.txt', '排队.txt')
+    expect(await screen.findByText('1 个已就绪 · 2 个上传中')).toBeVisible()
+    if (action === '取消') {
+      await userEvent.click(screen.getByRole('button', { name: '取消' }))
+      expect(onClose).toHaveBeenCalledOnce()
+    } else {
+      unmount()
+    }
+    expect([...documents.keys()]).toEqual(['original', 'late'])
+    await release({ id: 'late', status: 'staged' })
+    if (action === '取消') unmount()
+    expect(mocks.uploadMutateAsync).toHaveBeenCalledTimes(2)
+    expect(mocks.confirmMutateAsync).not.toHaveBeenCalled()
+    expect(mocks.deleteMutate.mock.calls).toEqual([['ready'], ['late']])
+    expect([...documents]).toEqual([['original', 'uploaded']])
+    expect(useUploadStore.getState().isUploading).toBe(false)
+  })
+
+  it('上一批单份迟到时不覆盖下一批同名文件的进度、入库和原件', async () => {
+    const documents = new Map([['original', '原文'], ['late', '取消的内容'], ['next', '新内容']])
+    mocks.deleteMutate.mockImplementation((id: string) => documents.delete(id))
+    const finishFirst = holdUpload()
+    const finishNext = holdUpload()
+    const first = render(<UploadDropzone projectId="p1" folderId={null} onClose={vi.fn()} />)
+    selectFiles(first.container, '笔记.txt')
+    await waitFor(() => expect(mocks.uploadMutateAsync).toHaveBeenCalledOnce())
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    first.unmount()
+
+    const onClose = vi.fn()
+    const next = render(<UploadDropzone projectId="p1" folderId={null} onClose={onClose} />)
+    selectFiles(next.container, '笔记.txt')
+    await waitFor(() => expect(mocks.uploadMutateAsync).toHaveBeenCalledTimes(2))
+    const [oldUpload, newUpload] = mocks.uploadMutateAsync.mock.calls
+    act(() => {
+      newUpload[0].onUploadProgress({ loaded: 1, total: 4 })
+      oldUpload[0].onUploadProgress({ loaded: 4, total: 4 })
+    })
+    await finishFirst({ id: 'late', status: 'staged', duplicate: true })
+    expect(useUploadStore.getState().isUploading).toBe(true)
+    expect(useUploadStore.getState().uploadProgress.get('笔记.txt')).toBe(25)
+    expect(screen.getByText('1 个上传中')).toBeVisible()
+    await finishNext({ id: 'next', status: 'staged', duplicate: true })
+    expect(screen.getByText('与已有文件重复')).toBeVisible()
+    mocks.confirmMutateAsync.mockResolvedValueOnce({ id: 'next', status: 'uploaded' })
+    await userEvent.click(screen.getByRole('button', { name: '添加 1 个' }))
+    expect(onClose).toHaveBeenCalledOnce()
+    next.unmount()
+    expect(mocks.deleteMutate.mock.calls).toEqual([['late']])
+    expect(mocks.confirmMutateAsync.mock.calls).toEqual([['next']])
+    expect([...documents]).toEqual([['original', '原文'], ['next', '新内容']])
+  })
+
+  it.each([
+    ['没有回执', undefined],
+    ['无法识别的编号', { id: ' ', status: 'staged' }],
+    ['原列表中的暂存件', { id: 'existing', status: 'staged' }],
+    ['已入库', { id: 'old', status: 'uploaded' }],
+    ['缺少暂存状态', { id: 'old' }],
+    ['其他项目', { id: 'old', status: 'staged', projectId: 'p2' }],
+    ['文件不符', { id: 'old', status: 'staged', name: '别的文件.txt' }],
+  ])('取消后收到%s的响应时保留文件并提示核对', async (_, receipt) => {
+    const release = holdUpload()
+    const { container, unmount } = render(
+      <UploadDropzone projectId="p1" folderId={null} existingDocuments={[{ id: 'existing' }]} onClose={vi.fn()} />,
+    )
+    selectFiles(container, '笔记.txt')
+    await waitFor(() => expect(mocks.uploadMutateAsync).toHaveBeenCalledOnce())
+    unmount()
+    await release(receipt)
+    expect(mocks.deleteMutate).not.toHaveBeenCalled()
+    expect(mocks.confirmMutateAsync).not.toHaveBeenCalled()
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    expect(mocks.toastWarning).toHaveBeenCalledWith(expect.stringContaining('刷新资料库核对'))
+  })
+
+  it('取消后上传请求超时只提示核对，不重发、不继续排队', async () => {
+    const release = holdUpload()
+    const { container, unmount } = render(<UploadDropzone projectId="p1" folderId={null} onClose={vi.fn()} />)
+    selectFiles(container, '笔记.txt', '排队.txt')
+    await waitFor(() => expect(mocks.uploadMutateAsync).toHaveBeenCalledOnce())
+    unmount()
+    await release(Promise.reject(new Error('请求超时')))
+    expect(mocks.uploadMutateAsync).toHaveBeenCalledOnce()
+    expect(mocks.deleteMutate).not.toHaveBeenCalled()
+    expect(mocks.confirmMutateAsync).not.toHaveBeenCalled()
+    expect(mocks.toastWarning).toHaveBeenCalledWith(expect.stringContaining('刷新资料库核对'))
+  })
+
+  it('逐行移除在途和排队文件，不取消仍要添加的文件', async () => {
+    const release = holdUpload()
+    mocks.uploadMutateAsync.mockResolvedValueOnce({ id: 'keep', status: 'staged' })
+    const { container } = render(<UploadDropzone projectId="p1" folderId={null} onClose={vi.fn()} />)
+    selectFiles(container, '在途.txt', '跳过.txt', '保留.txt')
+    await userEvent.click(await screen.findByRole('button', { name: '移除 在途.txt' }))
+    await userEvent.click(screen.getByRole('button', { name: '移除 跳过.txt' }))
+    await release({ id: 'late', status: 'staged' })
+    expect(await screen.findByRole('button', { name: '添加 1 个' })).toBeEnabled()
+    expect(mocks.uploadMutateAsync.mock.calls.map(([input]) => input.file.name)).toEqual(['在途.txt', '保留.txt'])
+    expect(mocks.deleteMutate.mock.calls).toEqual([['late']])
+    expect(screen.getByText('保留.txt')).toBeVisible()
+  })
+
   it('确认已写入但响应丢失时，移除失败行只清除列表中的记录', async () => {
     const { documents, add, onClose, unmount } = await stageFiles('draft')
     mocks.confirmMutateAsync.mockImplementationOnce(async (id: string) => {
@@ -231,8 +353,8 @@ describe('UploadDropzone partial upload failure', () => {
   it('部分入库失败时保留失败项、给出警示提示，并允许直接重试入库而不重复上传', async () => {
     const onClose = vi.fn()
     mocks.uploadMutateAsync
-      .mockResolvedValueOnce({ id: 'staged-1', duplicate: false })
-      .mockResolvedValueOnce({ id: 'staged-2', duplicate: true })
+      .mockResolvedValueOnce({ id: 'staged-1', status: 'staged', duplicate: false })
+      .mockResolvedValueOnce({ id: 'staged-2', status: 'staged', duplicate: true })
     mocks.confirmMutateAsync
       .mockResolvedValueOnce({ id: 'staged-1', status: 'uploaded' })
       .mockRejectedValueOnce(new Error('网络中断'))

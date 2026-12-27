@@ -455,9 +455,7 @@ export function UploadingPage() {
         </>
       )}
 
-      <Dialog open={uploadOpen} onOpenChange={open => {
-        if (!useUploadStore.getState().isUploading) setUploadOpen(open)
-      }}>
+      <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
         <DialogContent
           className="sm:max-w-md"
           aria-describedby={undefined}
@@ -467,7 +465,16 @@ export function UploadingPage() {
           }}
         >
           <DialogTitle>上传资料</DialogTitle>
-          <UploadDropzone projectId={projectId} folderId={selectedFolderId} onClose={() => setUploadOpen(false)} />
+          {/* 关闭时立即结束队列，不等弹框的退出动画。 */}
+          {uploadOpen && (
+            <UploadDropzone
+              key={`${projectId}:${selectedFolderId}`}
+              projectId={projectId}
+              folderId={selectedFolderId}
+              existingDocuments={documents}
+              onClose={() => setUploadOpen(false)}
+            />
+          )}
         </DialogContent>
       </Dialog>
 
