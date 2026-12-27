@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/shared'
 import { getApiUnavailableReason, getOptionalApiBaseUrl } from '@/lib/env'
 import { apiClient } from '@/services/client'
-import { fetchDocumentPreviewBlob } from '@/services/files-api'
+import { getGuestDocumentBlob, GuestStorageError } from '@/services/guest-local-workspace'
 import { useSessionStore } from '@/store'
 import { toast } from 'sonner'
 import { LoadingSpinner } from '@/components/shared/loading-spinner'
@@ -124,12 +124,16 @@ function LazyPage({ pageNumber, scale, width, className }: {
   )
 }
 
-function PdfRenderer({ url, onPageCount }: { url: string; onPageCount?: (count: number) => void }) {
+function PdfRenderer({ url, local, onPageCount, onRetry }: {
+  url: string
+  local: boolean
+  onPageCount: (count: number) => void
+  onRetry: () => void
+}) {
   const [numPages, setNumPages] = useState(0)
   const [scale, setScale] = useState(ZOOM_DEFAULT)
   const [appliedScale, setAppliedScale] = useState(ZOOM_DEFAULT)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [retryKey, setRetryKey] = useState(0)
   const [loadProgress, setLoadProgress] = useState(0)
   const [containerWidth, setContainerWidth] = useState<number | undefined>()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -153,8 +157,8 @@ function PdfRenderer({ url, onPageCount }: { url: string; onPageCount?: (count: 
 
   const fileConfig = useMemo(() => ({
     url,
-    httpHeaders: authHeaders(),
-  }), [url])
+    httpHeaders: local ? {} : authHeaders(),
+  }), [url, local])
 
   const handleZoomIn = useCallback(() => {
     setScale((s) => Math.min(s + ZOOM_STEP, ZOOM_MAX))
@@ -175,34 +179,24 @@ function PdfRenderer({ url, onPageCount }: { url: string; onPageCount?: (count: 
   }, [scale])
 
   const handleLoadError = useCallback((error: Error) => {
+    if (!containerRef.current) return
     const msg = error.message || 'PDF 加载失败'
     setLoadError(msg)
     showErrorToast(msg)
   }, [])
 
-  if (loadError) {
-    return (
-      <ErrorState
-        message={loadError}
-        onRetry={() => {
-          setLoadError(null)
-          setLoadProgress(0)
-          setRetryKey((k) => k + 1)
-        }}
-      />
-    )
-  }
+  if (loadError) return <ErrorState message={loadError} onRetry={onRetry} />
 
   return (
     <div className="flex flex-col h-full">
       <div ref={containerRef} className="flex-1 overflow-auto p-4">
         <Document
-          key={retryKey}
           file={fileConfig}
           options={pdfDocumentOptions}
           onLoadSuccess={({ numPages: n }) => {
+            if (!containerRef.current) return
             setNumPages(n)
-            onPageCount?.(n)
+            onPageCount(n)
           }}
           onLoadError={handleLoadError}
           onLoadProgress={({ loaded, total }) => {
@@ -246,12 +240,11 @@ function ErrorState({ message, onRetry }: { message: string; onRetry?: () => voi
   )
 }
 
-function DocxRenderer({ url }: { url: string }) {
+function DocxRenderer({ blob, onRetry }: { blob: Blob; onRetry: () => void }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [retryKey, setRetryKey] = useState(0)
   const [scale, setScale] = useState(ZOOM_DEFAULT)
   // fit-to-width：面板宽 / 纸张自然宽（Letter 816px 塞进 ~485px 的
   // 预览面板曾溢出 300+px 出横向滚动条；用 CSS zoom 缩到面板宽，
@@ -281,13 +274,9 @@ function DocxRenderer({ url }: { url: string }) {
     const container = containerRef.current
     if (!container) return
     let destroyed = false
-    setLoading(true)
 
     async function render() {
       try {
-        const { data: blob } = await apiClient.get<Blob>(url, { responseType: 'blob' })
-        if (destroyed) return
-
         const { renderAsync } = await import('docx-preview')
         if (destroyed || !container) return
 
@@ -307,7 +296,7 @@ function DocxRenderer({ url }: { url: string }) {
         if (!destroyed) setLoading(false)
       } catch (err) {
         if (destroyed) return
-        const msg = err instanceof Error ? err.message : 'DOCX 预览失败'
+        const msg = err instanceof Error && err.message ? err.message : 'DOCX 预览失败'
         setError(msg)
         showErrorToast(msg)
         setLoading(false)
@@ -315,8 +304,11 @@ function DocxRenderer({ url }: { url: string }) {
     }
 
     render()
-    return () => { destroyed = true }
-  }, [url, retryKey])
+    return () => {
+      destroyed = true
+      container.replaceChildren()
+    }
+  }, [blob])
 
   const handleZoomIn = useCallback(() => setScale((s) => Math.min(s + ZOOM_STEP, ZOOM_MAX)), [])
   const handleZoomOut = useCallback(() => setScale((s) => Math.max(s - ZOOM_STEP, ZOOM_MIN)), [])
@@ -327,18 +319,7 @@ function DocxRenderer({ url }: { url: string }) {
   const zoomRef = useRef(1)
   zoomRef.current = zoom
 
-  if (error) {
-    return (
-      <ErrorState
-        message={error}
-        onRetry={() => {
-          setError(null)
-          setLoading(true)
-          setRetryKey((k) => k + 1)
-        }}
-      />
-    )
-  }
+  if (error) return <ErrorState message={error} onRetry={onRetry} />
 
   return (
     <div className="flex flex-col h-full bg-background overflow-x-hidden relative">
@@ -388,40 +369,7 @@ function DocxRenderer({ url }: { url: string }) {
   )
 }
 
-function TxtRenderer({ url }: { url: string }) {
-  const [text, setText] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [retryKey, setRetryKey] = useState(0)
-
-  useEffect(() => {
-    let cancelled = false
-
-    apiClient.get(url, { responseType: 'text' }).then((res) => {
-      if (!cancelled) setText(res.data as string)
-    }).catch((err) => {
-      if (cancelled) return
-      const msg = err instanceof Error ? err.message : 'TXT 预览失败'
-      setError(msg)
-      showErrorToast(msg)
-    })
-
-    return () => { cancelled = true }
-  }, [url, retryKey])
-
-  if (error) {
-    return (
-      <ErrorState
-        message={error}
-        onRetry={() => {
-          setError(null)
-          setText(null)
-          setRetryKey((k) => k + 1)
-        }}
-      />
-    )
-  }
-  if (text === null) return <div className="flex items-center justify-center h-full text-sm text-muted-foreground">正在加载文本…</div>
-
+function TxtRenderer({ text }: { text: string }) {
   return (
     <pre className="flex-1 overflow-auto p-5 text-[13px] leading-relaxed font-mono whitespace-pre-wrap break-words text-foreground">
       {text}
@@ -441,46 +389,111 @@ function UnsupportedRenderer({ type }: { type: string }) {
   )
 }
 
-function PreviewContent({ doc, url, onPageCount }: { doc: ProjectDocument; url: string; onPageCount?: (count: number) => void }) {
-  const type = doc.type.toLowerCase()
+type Preview =
+  | { kind: 'pdf'; url: string }
+  | { kind: 'docx'; blob: Blob }
+  | { kind: 'text'; text: string }
+  | { kind: 'error'; message: string }
 
-  if (type === 'application/pdf') return <PdfRenderer url={url} onPageCount={onPageCount} />
-  if (type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return <DocxRenderer url={url} />
-  if (type === 'text/plain' || type === 'text/markdown') return <TxtRenderer url={url} />
-  return <UnsupportedRenderer type={type} />
+function previewFormat(type: string) {
+  switch (type.toLowerCase()) {
+    case 'application/pdf': return 'pdf'
+    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': return 'docx'
+    case 'text/plain':
+    case 'text/markdown': return 'text'
+    default: return null
+  }
 }
 
-export function DocumentPreviewPanel({ document: doc, folderLabel, onClose }: DocumentPreviewPanelProps) {
-  const isGuest = useSessionStore((state) => state.isGuest)
-  const [guestPreview, setGuestPreview] = useState<{ documentId: string; url: string; error?: string } | null>(null)
-  const [guestRetryKey, setGuestRetryKey] = useState(0)
-  const [pageCountInfo, setPageCountInfo] = useState<{ documentId: string; count: number } | null>(null)
-  const statusMeta = describeDocumentStatus(doc)
+function localReadError(error: unknown) {
+  // 存储层会把原件缺失也包装成存储访问异常。保留具体原因，避免把浏览器内部报错直接展示出来。
+  const cause = error instanceof GuestStorageError ? error.cause : error
+  if (cause instanceof Error && !(cause instanceof DOMException) && cause.message.trim()) return cause.message
+  return '无法读取本机文件，请重试或重新添加资料。'
+}
+
+function PreviewContent({ doc, isGuest, onPageCount, onRetry }: {
+  doc: ProjectDocument
+  isGuest: boolean
+  onPageCount: (count: number) => void
+  onRetry: () => void
+}) {
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const format = previewFormat(doc.type)
+  const unavailable = isGuest ? '' : getApiUnavailableReason()
+  const remoteUrl = isGuest || unavailable ? null : buildPreviewUrl(doc.id)
 
   useEffect(() => {
-    let disposed = false
-    let objectUrl = ''
-    if (!isGuest) return
-    void fetchDocumentPreviewBlob(doc.id).then((blob) => {
-      if (disposed) return
-      objectUrl = URL.createObjectURL(blob)
-      setGuestPreview({ documentId: doc.id, url: objectUrl })
-    }).catch((error: unknown) => {
-      if (disposed) return
-      const message = error instanceof Error ? error.message : '本地文件读取失败'
-      setGuestPreview({ documentId: doc.id, url: '', error: message })
-      showErrorToast(message)
-    })
+    if (!format || unavailable || (remoteUrl && format === 'pdf')) return
+
+    const controller = new AbortController()
+    const { signal } = controller
+    let objectUrl: string | undefined
+
+    async function read() {
+      try {
+        if (remoteUrl) {
+          const result: Preview = format === 'text'
+            ? { kind: 'text', text: (await apiClient.get<string>(remoteUrl, { responseType: 'text', signal })).data }
+            : { kind: 'docx', blob: (await apiClient.get<Blob>(remoteUrl, { responseType: 'blob', signal })).data }
+          if (!signal.aborted) setPreview(result)
+          return
+        }
+
+        // 本机原件直接交给渲染器。只有 PDF 需要临时地址，不能把它交给带服务地址的请求客户端。
+        const blob = await getGuestDocumentBlob(doc.id)
+        if (signal.aborted) return
+        if (!(blob instanceof Blob)) throw new Error('找不到该资料。')
+        if (format === 'pdf') {
+          objectUrl = URL.createObjectURL(blob)
+          setPreview({ kind: 'pdf', url: objectUrl })
+        } else if (format === 'docx') {
+          setPreview({ kind: 'docx', blob })
+        } else {
+          const text = await blob.text()
+          if (!signal.aborted) setPreview({ kind: 'text', text })
+        }
+      } catch (error) {
+        if (signal.aborted) return
+        const message = remoteUrl
+          ? (error instanceof Error && error.message.trim()) || '文件预览失败'
+          : localReadError(error)
+        setPreview({ kind: 'error', message })
+        showErrorToast(message)
+      }
+    }
+    void read()
     return () => {
-      disposed = true
+      controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [doc.id, isGuest, guestRetryKey])
+  }, [doc.id, format, remoteUrl, unavailable])
 
-  const guestResult = guestPreview?.documentId === doc.id ? guestPreview : null
-  const previewError = isGuest ? guestResult?.error ?? '' : getApiUnavailableReason()
-  const previewUrl = isGuest ? guestResult?.url ?? '' : previewError ? '' : buildPreviewUrl(doc.id)
-  const visiblePageCount = pageCountInfo?.documentId === doc.id ? pageCountInfo.count : null
+  if (unavailable) return <ErrorState message={`预览暂时不可用：${unavailable}`} />
+  if (!format) return <UnsupportedRenderer type={doc.type} />
+  if (remoteUrl && format === 'pdf') {
+    return <PdfRenderer url={remoteUrl} local={false} onPageCount={onPageCount} onRetry={onRetry} />
+  }
+  if (!preview) return <LoadingSpinner text="读取文件中" className="p-8" />
+  switch (preview.kind) {
+    case 'error': return <ErrorState message={preview.message} onRetry={onRetry} />
+    case 'pdf': return <PdfRenderer url={preview.url} local onPageCount={onPageCount} onRetry={onRetry} />
+    case 'docx': return <DocxRenderer blob={preview.blob} onRetry={onRetry} />
+    case 'text': return <TxtRenderer text={preview.text} />
+  }
+}
+
+export function DocumentPreviewPanel(props: DocumentPreviewPanelProps) {
+  const isGuest = useSessionStore((state) => state.isGuest)
+  const { id, type } = props.document
+  // 同名文件也有独立的加载、错误和页数状态。切换后旧渲染任务只能写入已卸载的容器。
+  return <PreviewPanel key={`${isGuest}:${id}:${type}`} {...props} isGuest={isGuest} />
+}
+
+function PreviewPanel({ document: doc, folderLabel, onClose, isGuest }: DocumentPreviewPanelProps & { isGuest: boolean }) {
+  const [attempt, setAttempt] = useState(0)
+  const [pageCount, setPageCount] = useState<number | null>(null)
+  const statusMeta = describeDocumentStatus(doc)
 
   return (
     <div className="flex flex-col h-full">
@@ -498,9 +511,9 @@ export function DocumentPreviewPanel({ document: doc, folderLabel, onClose }: Do
               返回列表
             </Button>
           </div>
-          {visiblePageCount !== null && (
+          {pageCount !== null && (
             <span className="shrink-0 self-center text-caption tabular-nums text-muted-foreground px-1">
-              共 {visiblePageCount} 页
+              共 {pageCount} 页
             </span>
           )}
         </div>
@@ -517,23 +530,16 @@ export function DocumentPreviewPanel({ document: doc, folderLabel, onClose }: Do
         </div>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {previewError ? (
-          <ErrorState
-            message={isGuest ? previewError : `预览暂时不可用：${previewError}`}
-            onRetry={isGuest ? () => {
-              setGuestPreview(null)
-              setGuestRetryKey((k) => k + 1)
-            } : undefined}
-          />
-        ) : previewUrl ? (
-          <PreviewContent
-            doc={doc}
-            url={previewUrl}
-            onPageCount={(count) => setPageCountInfo({ documentId: doc.id, count })}
-          />
-        ) : (
-          <LoadingSpinner text="读取文件中" className="p-8" />
-        )}
+        <PreviewContent
+          key={attempt}
+          doc={doc}
+          isGuest={isGuest}
+          onPageCount={setPageCount}
+          onRetry={() => {
+            setPageCount(null)
+            setAttempt((previous) => previous + 1)
+          }}
+        />
       </div>
     </div>
   )

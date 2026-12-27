@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { coverIssues } from './cover'
 
 test.use({ hasTouch: true, storageState: { cookies: [], origins: [] } })
@@ -241,15 +241,25 @@ test('a single local manuscript can be checked and opened before AI sign-in', as
   await expect(page).toHaveURL(/\/prepare$/)
 })
 
-test('duplicate uploads keep their identity, filter and focus when leaving preview', async ({ page }) => {
+async function uploadDuplicateNotes(page: Page) {
+  const previewRequests: string[] = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (/^https?:$/.test(url.protocol) && (url.pathname.includes('/blob:') || url.pathname.includes('/api/v1/documents/'))) {
+      previewRequests.push(url.pathname)
+    }
+  })
   await page.goto('/guest')
   await expect(page).toHaveURL(/\/app\/projects$/)
   const name = '观察日记-' + 'LongObservationSheet'.repeat(3) + '.txt'
   const id = await page.evaluate(async () => {
     const local = await import('/src/services/guest-local-workspace.ts')
-    return (await local.createGuestProject({ name: '资料列表' })).id
+    const { router } = await import('/src/app/router.tsx')
+    const project = await local.createGuestProject({ name: '资料列表' })
+    await router.navigate({ to: '/project/$projectId/uploading', params: { projectId: project.id } })
+    return project.id
   })
-  await page.goto(`/project/${id}/uploading`)
+  await expect(page).toHaveURL(`/project/${id}/uploading`)
   const rows = page.locator('[data-preview-id]')
   for (const [index, note] of ['南门', '北门另一次'].entries()) {
     await page.getByRole('button', { name: index ? '上传' : '上传第一份资料', exact: true }).click()
@@ -269,7 +279,12 @@ test('duplicate uploads keep their identity, filter and focus when leaving previ
   const search = page.getByLabel('搜索资料', { exact: true })
   await search.fill('日记')
   await page.getByRole('button', { name: 'TXT', exact: true }).click()
-  for (const width of [1440, 390, 320]) {
+  return { rows, notes, search, name, previewRequests }
+}
+
+for (const width of [1440, 390, 320]) {
+  test(`duplicate uploads keep their identity, filter and focus when leaving preview at ${width}px`, async ({ page }) => {
+    const { rows, notes, search, name, previewRequests } = await uploadDuplicateNotes(page)
     await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 844 : 640 })
     await expect(rows.filter({ hasText: '同名文件' })).toHaveCount(2)
     for (const note of notes) {
@@ -278,6 +293,7 @@ test('duplicate uploads keep their identity, filter and focus when leaving previ
       expect(await title.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
       await row.click()
       await expect(page.getByText(note.text, { exact: true })).toBeVisible()
+      expect(previewRequests).toEqual([])
       await expect(page.getByText('暂无文件夹', { exact: true })).toHaveCount(0)
       const back = page.getByRole('button', { name: '关闭预览并返回列表' })
       expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44)
@@ -287,9 +303,16 @@ test('duplicate uploads keep their identity, filter and focus when leaving previ
       await expect(search).toHaveValue('日记')
       await expect(page.getByRole('button', { name: 'TXT', exact: true })).toHaveAttribute('aria-pressed', 'true')
     }
-  }
+    expect(previewRequests).toEqual([])
+  })
+}
 
+test('duplicate uploads switch in place and keep folder selection available', async ({ page }) => {
+  const { rows, notes, previewRequests } = await uploadDuplicateNotes(page)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(rows.filter({ hasText: '同名文件' })).toHaveCount(2)
   await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(page.getByRole('main').getByRole('button', { name: '上传', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '文件夹', exact: true }).click()
   const create = page.getByRole('dialog', { name: '新建文件夹' })
   const close = create.getByRole('button', { name: '关闭', exact: true })
@@ -299,7 +322,13 @@ test('duplicate uploads keep their identity, filter and focus when leaving previ
   await create.getByRole('button', { name: '创建', exact: true }).click()
   const folder = page.getByRole('button', { name: '现场记录', exact: true })
   await expect(folder).toBeVisible()
-  await rows.first().click()
+  // 桌面预览保持打开时直接切换同名资料，逐份核对实际正文。
+  for (const row of [rows.last(), rows.first()]) {
+    const id = await row.getAttribute('data-preview-id')
+    const note = notes.find(item => item.id === id)!
+    await row.click()
+    await expect(page.locator('pre')).toHaveText(note.text)
+  }
   await expect(folder).toBeHidden()
   await page.getByRole('combobox', { name: '按文件夹筛选' }).click()
   await expect(page.getByRole('option', { name: '现场记录' })).toBeVisible()
@@ -307,6 +336,7 @@ test('duplicate uploads keep their identity, filter and focus when leaving previ
   await page.getByRole('button', { name: '关闭预览并返回列表' }).click()
   await expect(folder).toBeVisible()
   await expect(rows.first()).toBeFocused()
+  expect(previewRequests).toEqual([])
 })
 
 test('trash actions and settings tabs remain reachable on a small screen', async ({ page }) => {
