@@ -75,7 +75,7 @@ describe('PreparePage', () => {
     expect(screen.queryByText(/研究顾问/)).not.toBeInTheDocument()
     expect(screen.getByText('找到一个值得研究的问题')).toBeInTheDocument()
     expect(screen.getByText('接下来可以聊')).toBeInTheDocument()
-    expect(screen.getByText('暂无研究蓝图，可从右侧对话开始')).toBeInTheDocument()
+    expect(screen.getByText('暂无研究蓝图，可从 AI 助手对话开始。')).toBeInTheDocument()
     expect(screen.queryByLabelText('研究主题')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '进入资料库' })).toHaveAttribute('href', '/project/$projectId/uploading')
   })
@@ -111,6 +111,7 @@ describe('PreparePage', () => {
     expect(screen.getByRole('link', { name: '去登录' }).getAttribute('data-search')).toContain('"redirect":"/project/project-1/prepare"')
     // 游客不能对话，左侧不能出现「接下来可以聊」这类引导。
     expect(screen.queryByText('接下来可以聊')).not.toBeInTheDocument()
+    expect(screen.getByText('暂无研究蓝图，可直接撰写。')).toBeVisible()
     expect(screen.getByText('蓝图待补内容')).toBeInTheDocument()
     // 登录不是唯一出路：游客可以先用本地编辑与编译。
     expect(screen.getByRole('link', { name: '先去论文撰写' })).toHaveAttribute('href', '/project/$projectId/writing')

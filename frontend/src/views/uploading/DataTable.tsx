@@ -139,7 +139,7 @@ export function DataTable({
         data-testid="documents-scroll-container"
         className="flex-1 overflow-y-auto overflow-x-auto"
       >
-        <Table className="max-lg:table-fixed">
+        <Table className={mobile || compact ? 'table-fixed' : undefined}>
           <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur-sm">
             {table.getHeaderGroups().map((hg) => (
               <TableRow key={hg.id} className="border-b border-border/60 hover:bg-transparent">
@@ -152,7 +152,7 @@ export function DataTable({
                   return (
                     <TableHead
                       key={header.id}
-                      style={{ width: mobile && header.id === 'name' ? undefined : header.getSize() !== 150 ? header.getSize() : undefined }}
+                      style={{ width: (mobile || compact) && header.id === 'name' ? undefined : header.getSize() !== 150 ? header.getSize() : undefined }}
                       className={cn(
                         'h-10 select-none px-2 text-caption font-medium text-muted-foreground max-lg:px-1',
                         header.id === 'remark' && 'hidden xl:table-cell',
@@ -163,7 +163,7 @@ export function DataTable({
                         <button
                           type="button"
                           onClick={header.column.getToggleSortingHandler()}
-                          className="inline-flex min-h-[32px] max-lg:min-h-[44px] items-center gap-1 rounded px-1 -mx-1 text-left transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded px-1 -mx-1 text-left transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <span>{label}</span>
                           {sortDir === 'asc' ? '↑' : sortDir === 'desc' ? '↓' : ''}

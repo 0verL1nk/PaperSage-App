@@ -54,11 +54,6 @@ vi.mock('lucide-react', async importOriginal => ({
   PenLine: () => <span>PenLine</span>,
 }))
 
-// Mock ConfirmDialog
-vi.mock('@/components/ui/confirm-dialog', () => ({
-  ConfirmDialog: () => null,
-}))
-
 import { useProjects, useGroups } from '@/services/projects-api'
 import { ProjectListPage } from './ProjectListPage'
 

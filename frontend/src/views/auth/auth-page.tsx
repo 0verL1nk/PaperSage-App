@@ -118,7 +118,7 @@ function AllowedDomainsHint() {
 const fieldInputClass = 'h-[44px] px-3'
 const fieldLabelClass = 'text-body-sm font-medium text-foreground/80'
 /** 轻文字切换：绝不用大块分段控件表达模式切换。 */
-const textSwitchClass = 'h-auto px-0 text-body-sm font-normal text-muted-foreground hover:text-foreground hover:underline'
+const textSwitchClass = 'h-auto min-h-[44px] px-0 text-body-sm font-normal text-muted-foreground hover:text-foreground hover:underline'
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null
@@ -394,7 +394,7 @@ export function AuthPage() {
   return (
     <div className="relative h-full w-full bg-background font-sans">
       <AuthShell footer={!isDesktop() ? <ApiTargetToggle prominent /> : undefined}>
-        <section className="space-y-7" aria-labelledby="auth-title">
+        <section className="space-y-5" aria-labelledby="auth-title">
           <header className="space-y-2">
             <h1 id="auth-title" className="text-h1 font-bold tracking-tight text-foreground">{title}</h1>
             <p className="text-body-sm leading-6 text-muted-foreground">{subtitle}</p>
@@ -529,7 +529,7 @@ export function AuthPage() {
                         hint={
                           <Link
                             to="/auth/forgot-password"
-                            className="text-caption font-medium text-muted-foreground transition-colors hover:text-foreground hover:underline"
+                            className="-my-2 inline-flex min-h-[44px] items-center text-caption font-medium text-muted-foreground transition-colors hover:text-foreground hover:underline"
                           >
                             忘记密码？
                           </Link>
@@ -660,7 +660,7 @@ export function AuthPage() {
                     </form>
                   )}
 
-                  <div className="relative my-6" aria-hidden="true">
+                  <div className="relative my-5" aria-hidden="true">
                     <Separator />
                     <span className="absolute inset-0 flex items-center justify-center">
                       <span className="bg-background px-2.5 text-caption text-muted-foreground">或</span>
@@ -680,11 +680,11 @@ export function AuthPage() {
                     disabled={guestStarting}
                     loading={guestStarting}
                     aria-label="以游客身份免注册体验"
-                    className="h-[44px] w-full"
+                    className="mb-2 h-[44px] w-full"
                   >
                     免注册体验
                   </Button>
-                  <p className="mt-2 text-center text-caption text-muted-foreground">
+                  <p className="text-center text-caption text-muted-foreground">
                     项目仅保存在此设备，可稍后导入账号
                   </p>
                 </>
@@ -746,14 +746,14 @@ function PasswordInput({
         aria-describedby={describedBy}
         {...registration}
         placeholder={placeholder}
-        className={cn(fieldInputClass, 'pr-11')}
+        className={cn(fieldInputClass, 'pr-12')}
       />
       <button
         type="button"
         onClick={onToggle}
         aria-label={show ? '隐藏密码' : '显示密码'}
         aria-pressed={show}
-        className="absolute right-1 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="absolute right-0 top-1/2 flex size-[44px] -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         {show ? <EyeOff aria-hidden className="size-4" /> : <Eye aria-hidden className="size-4" />}
       </button>

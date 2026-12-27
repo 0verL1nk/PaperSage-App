@@ -57,7 +57,7 @@ function FolderTreeNode({
         <button
           type="button"
           className={`
-            flex min-h-[36px] max-lg:min-h-[44px] min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-caption
+            flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-caption
             transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
             ${isSelected
               ? 'bg-muted font-medium text-foreground'
@@ -77,7 +77,7 @@ function FolderTreeNode({
           type="button"
           aria-label={`删除文件夹 ${folder.name}`}
           title={`删除文件夹 ${folder.name}`}
-          className="flex size-8 max-lg:size-[44px] shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex size-[44px] shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => onDelete(folder)}
         >
           <Trash2 size={13} />
@@ -123,14 +123,14 @@ export function FolderTree({ projectId, folders, onCreateFolder }: FolderTreePro
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex min-h-12 items-center justify-between px-3 border-b border-border/40">
+      <div className="flex min-h-[56px] items-center justify-between px-3 border-b border-border/40">
         <span className="text-caption font-semibold text-muted-foreground">
           文件夹
         </span>
         <Button
           variant="ghost"
           size="icon-xs"
-          className="size-9 max-lg:size-[44px] rounded-md text-muted-foreground hover:text-foreground"
+          className="size-[44px] rounded-md text-muted-foreground hover:text-foreground"
           aria-label="新建文件夹"
           title="新建文件夹"
           onClick={onCreateFolder}
@@ -144,7 +144,7 @@ export function FolderTree({ projectId, folders, onCreateFolder }: FolderTreePro
         <button
           type="button"
           className={`
-            flex min-h-[36px] max-lg:min-h-[44px] w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-caption
+            flex min-h-[44px] w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-caption
             transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
             ${selectedFolderId === null
               ? 'bg-muted font-medium text-foreground'

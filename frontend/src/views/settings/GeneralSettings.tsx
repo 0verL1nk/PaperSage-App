@@ -107,12 +107,12 @@ export function GeneralSettings() {
               value={ui.language}
               onValueChange={handleLanguageChange}
             >
-              <SelectTrigger id="language" className="w-44 shrink-0">
+              <SelectTrigger id="language" className="min-h-[44px] w-44 shrink-0">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="zh-CN">{t('settings.langZh')}</SelectItem>
-                <SelectItem value="en-US">{t('settings.langEn')}</SelectItem>
+                <SelectItem className="min-h-[44px]" value="zh-CN">{t('settings.langZh')}</SelectItem>
+                <SelectItem className="min-h-[44px]" value="en-US">{t('settings.langEn')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -128,11 +128,11 @@ export function GeneralSettings() {
           <div className="flex items-center gap-3">
             <Checkbox
               id="sidebar-collapsed"
-              className="max-sm:after:-inset-4"
+              className="after:-inset-4"
               checked={ui.sidebar_collapsed}
               onCheckedChange={(v) => handleChange('sidebar_collapsed', !!v)}
             />
-            <Label htmlFor="sidebar-collapsed" className="min-h-[44px] cursor-pointer leading-snug sm:min-h-0">{t('settings.collapseSidebar')}</Label>
+            <Label htmlFor="sidebar-collapsed" className="min-h-[44px] cursor-pointer leading-snug">{t('settings.collapseSidebar')}</Label>
           </div>
         </CardContent>
       </Card>

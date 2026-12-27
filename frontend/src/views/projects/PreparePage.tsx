@@ -14,9 +14,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Label } from '@/components/ui/label'
 import { RecheckMarksPanel } from '@/components/domain/RecheckMarksPanel'
 import { ResearchArtifactsPanel } from '@/components/domain/ResearchArtifactsPanel'
-import { Badge } from '@/components/ui/badge'
+import { PageHeading } from '../PageHeading'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { useDocuments } from '@/services/files-api'
 import { formatDate } from '@/lib/format-date'
 import { friendlyErrorMessage } from '@/services/errors'
@@ -78,8 +78,8 @@ export function PreparePage() {
           <h2 className="mt-4 text-base font-semibold">暂时打不开这个项目的准备内容</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">{friendlyErrorMessage(error)}</p>
           <div className="mt-5 mb-auto flex flex-wrap justify-center gap-2">
-            <Button onClick={() => void refetch()}>重试</Button>
-            <Button variant="outline" asChild><Link to="/app/projects">返回项目列表</Link></Button>
+            <Button className="min-h-[44px]" onClick={() => void refetch()}>重试</Button>
+            <Button variant="outline" className="min-h-[44px]" asChild><Link to="/app/projects">返回项目列表</Link></Button>
           </div>
         </div>
       </div>
@@ -103,7 +103,7 @@ export function PreparePage() {
     state.brief.questions.length === 0 && '把兴趣收敛成可回答的研究问题',
     state.brief.goals.length === 0 && '明确预期成果',
     !state.brief.methods.trim() && '讨论可行的方法与数据',
-    state.requirements.length === 0 && '整理导师或学校的要求',
+    state.requirements.length === 0 && '整理课题与写作要求',
     confirmedDocuments.length === 0 && '将任务书、论文或其他材料加入资料库',
   ].filter((item): item is string => Boolean(item))
   const summary = briefSummary(state.brief)
@@ -131,7 +131,11 @@ export function PreparePage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-4 sm:p-5 lg:grid lg:gap-7 lg:grid-cols-[minmax(300px,0.9fr)_minmax(0,1.8fr)] lg:px-8 lg:py-7">
+    <div className={cn(
+      'flex h-full min-h-0 flex-col gap-3 overflow-hidden p-4 sm:p-5 lg:grid lg:grid-rows-[minmax(0,1fr)] lg:gap-7 lg:px-8 lg:py-7',
+      isGuest ? 'mx-auto max-w-6xl lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]'
+        : 'lg:grid-cols-[minmax(300px,0.9fr)_minmax(0,1.8fr)]',
+    )}>
       <div role="tablist" aria-label="研究准备视图" className="flex flex-none gap-1 rounded-xl bg-muted p-1 lg:hidden">
         <button
           type="button"
@@ -159,75 +163,65 @@ export function PreparePage() {
         </button>
       </div>
       <aside className={cn(
-        'order-2 min-w-0 space-y-4 lg:order-1 lg:block lg:overflow-y-auto lg:pr-1 lg:scroll-visible',
+        'order-2 min-h-0 min-w-0 space-y-5 px-1 py-1 [overflow-wrap:anywhere] lg:order-1 lg:block lg:overflow-y-auto lg:pr-1 lg:scroll-visible',
         mobileView === 'brief' ? 'flex-1 overflow-y-auto' : 'hidden',
       )}>
-        <div className="px-1 py-1">
-          <p className="text-caption font-medium text-primary">写作准备</p>
-          <h1 className="mt-2 font-manuscript text-h2 font-semibold">梳理研究思路</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            {isGuest ? '登录后可用 AI 梳理蓝图，或直接撰写' : '对话整理研究蓝图，确认后保存'}
-          </p>
-        </div>
-
-        <Card className="gap-2 rounded-xl border-0 bg-muted/60 py-0 shadow-none">
-          <CardHeader className="px-4 pb-2 pt-4">
-            <CardTitle className="text-sm">论文场景</CardTitle>
-            <CardDescription>决定默认章节结构与检查项</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center justify-between gap-2 px-4 pb-4">
-            <p className="text-sm font-medium">{currentLabel}</p>
-            <Button variant="outline" size="sm" className="min-h-11" onClick={openSwitch}>切换场景</Button>
-            {isGuest ? <p className="w-full text-[11px] leading-5 text-muted-foreground">仅保存在本机，切换不删内容</p> : null}
-          </CardContent>
-        </Card>
-
-        <Card className="gap-2 rounded-xl border-0 bg-muted/60 py-0 shadow-none">
-          <CardHeader className="px-4 pb-2 pt-4">
-            <CardTitle className="flex items-center gap-2 text-sm"><Sparkles className="size-4 text-primary" />研究蓝图</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 px-4 pb-4">
-            {summary.length ? summary.map(([label, value]) => (
-              <div key={label} className="border-b border-border/40 pb-2 last:border-0 last:pb-0">
-                <p className="text-caption font-medium text-muted-foreground">{label}</p>
-                <p className="mt-1 whitespace-pre-wrap text-sm leading-5">{value}</p>
-              </div>
-            )) : (
-              <p className="rounded-xl border border-dashed border-border px-3 py-4 text-sm leading-6 text-muted-foreground">
-                {isGuest ? '暂无研究蓝图，登录后可对话生成' : '暂无研究蓝图，可从右侧对话开始'}
-              </p>
-            )}
-            {state.requirements.length > 0 && (
-              <div className="rounded-xl bg-muted/40 p-3">
-                <p className="text-caption font-medium text-muted-foreground">已整理的课题要求</p>
-                <ul className="mt-2 space-y-2">
-                  {state.requirements.map((requirement) => (
-                    <li key={requirement.id} className="text-sm leading-5">
-                      <span>{requirement.text}</span>
-                      {requirement.source && <span className="ml-1 text-xs text-muted-foreground">· {requirement.source}</span>}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="gap-2 rounded-xl border-0 bg-muted/60 py-0 shadow-none">
-          <CardHeader className="px-4 pb-2 pt-4">
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="text-sm">{isGuest ? '蓝图待补内容' : '接下来可以聊'}</CardTitle>
-              <Badge variant="outline" className="font-normal">{missing.length ? `${missing.length} 个待探索方向` : '蓝图已较完整'}</Badge>
+        <PageHeading title="梳理研究思路" />
+        <section className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-body-sm font-semibold">论文场景</h2>
+              <p className="mt-1 text-sm">{currentLabel}</p>
             </div>
-          </CardHeader>
-          <CardContent className="px-4 pb-4">
-            {missing.length ? (
-              <ul className="space-y-2">
-                {missing.map((item) => <li key={item} className="flex gap-2 text-xs leading-5 text-muted-foreground"><span className="mt-1 size-1.5 shrink-0 rounded-full bg-warning" />{item}</li>)}
+            <Button variant="outline" size="sm" className="min-h-[44px]" onClick={openSwitch}>切换场景</Button>
+          </div>
+          <p className="text-body-sm text-muted-foreground">
+            影响默认章节和检查项，切换后保留已有内容。
+          </p>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-h3">研究蓝图</h2>
+          {summary.length ? (
+            <dl className="space-y-3">
+              {summary.map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-caption font-medium text-muted-foreground">{label}</dt>
+                  <dd className="mt-1 whitespace-pre-wrap text-body-sm leading-6">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="text-body-sm leading-6 text-muted-foreground">
+              {isGuest ? '暂无研究蓝图，可直接撰写。' : '暂无研究蓝图，可从 AI 助手对话开始。'}
+            </p>
+          )}
+          {state.requirements.length > 0 && (
+            <div>
+              <h3 className="text-body-sm font-medium">已整理的课题要求</h3>
+              <ul className="mt-2 space-y-2">
+                {state.requirements.map((requirement) => (
+                  <li key={requirement.id} className="text-body-sm leading-6">
+                    {requirement.text}
+                    {requirement.source && <span className="ml-1 text-caption text-muted-foreground">· {requirement.source}</span>}
+                  </li>
+                ))}
               </ul>
-            ) : <p className="flex items-center gap-2 text-xs text-success"><Check className="size-3.5" />核心项已齐，可进入撰写</p>}
-          </CardContent>
-        </Card>
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-xl bg-muted/60 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-body-sm font-semibold">{isGuest ? '蓝图待补内容' : '接下来可以聊'}</h2>
+            {missing.length > 0 && <span className="text-caption text-muted-foreground">可选 · {missing.length} 项</span>}
+          </div>
+          {missing.length ? (
+            <ul className="mt-2 list-disc space-y-1.5 pl-4 text-body-sm text-secondary-text">
+              {missing.map((item) => <li key={item}>{item}</li>)}
+            </ul>
+          ) : <p className="mt-2 flex items-center gap-2 text-body-sm text-success"><Check className="size-3.5" />已补充各项内容</p>}
+        </section>
 
         {!isGuest && <NormLibraryPanel projectId={projectId} />}
 
@@ -235,19 +229,20 @@ export function PreparePage() {
 
         {!isGuest && <ResearchArtifactsPanel projectId={projectId} />}
 
-        <Card className="gap-2 rounded-xl border-0 bg-muted/60 py-0 shadow-none">
+        <Card className="gap-2 rounded-xl py-0 shadow-none">
           <CardContent className="flex items-center justify-between gap-3 p-4">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/5 text-primary"><FileText className="size-4" /></div>
               <div className="min-w-0"><p className="text-sm font-semibold">{confirmedDocuments.length} 份可用资料</p><p className="mt-1 text-xs text-muted-foreground">最近更新：{latestDocumentDate ? formatDate(latestDocumentDate) : '暂无材料'}</p></div>
             </div>
-            <Button asChild variant="ghost" size="icon-sm" className="shrink-0" aria-label="进入资料库"><Link to="/project/$projectId/uploading" params={{ projectId }}><ArrowUpRight className="size-4" /></Link></Button>
+            <Button asChild variant="ghost" size="icon-sm" className="size-[44px] shrink-0" aria-label="进入资料库"><Link to="/project/$projectId/uploading" params={{ projectId }}><ArrowUpRight className="size-4" /></Link></Button>
           </CardContent>
         </Card>
       </aside>
 
       <section aria-label="研究准备对话" className={cn(
-        'order-1 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card lg:order-2 lg:flex lg:h-full lg:min-h-0',
+        'order-1 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card lg:order-2 lg:flex lg:min-h-0',
+        isGuest ? 'lg:max-h-full lg:self-start' : 'lg:h-full',
         mobileView === 'chat' ? 'flex flex-1 min-h-0' : 'hidden',
       )}>
         {isGuest ? (
@@ -269,7 +264,7 @@ export function PreparePage() {
       </section>
 
       <Dialog open={switchOpen} onOpenChange={setSwitchOpen}>
-        <DialogContent className="max-h-[90dvh] w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-border/40 bg-background p-5 shadow-strong sm:max-w-[440px] sm:p-6">
+        <DialogContent className="sm:[&>[data-slot=dialog-close]]:size-[44px] max-h-[90dvh] w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-border/40 bg-background p-5 shadow-strong sm:max-w-[440px] sm:p-6">
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold tracking-tight">切换论文场景</DialogTitle>
             <DialogDescription className="text-sm leading-6 text-muted-foreground">
@@ -281,22 +276,22 @@ export function PreparePage() {
             <div className="space-y-2">
               <Label htmlFor="target-scenario" className="text-[13px] font-medium">切换为</Label>
               <Select value={targetScenario} onValueChange={(value) => setTargetScenario(value as ProjectScenario)}>
-                <SelectTrigger id="target-scenario" aria-label="切换为" className="h-12 w-full rounded-lg border-border/40 bg-muted/40 px-3 text-sm">
+                <SelectTrigger id="target-scenario" aria-label="切换为" className="min-h-[44px] w-full rounded-lg border-border/40 bg-muted/40 px-3 text-sm">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent position="popper" align="start" className="w-[var(--radix-select-trigger-width)]">
                   {scenariosQuery.data?.map((profile) => (
-                    <SelectItem key={profile.key} value={profile.key}>{profile.label}</SelectItem>
+                    <SelectItem className="min-h-[44px]" key={profile.key} value={profile.key}>{profile.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
           </div>
           <DialogFooter className="gap-2 pt-2 sm:justify-end">
-            <Button variant="ghost" className="min-h-11" onClick={() => setSwitchOpen(false)} disabled={updateProject.isPending}>
+            <Button variant="ghost" className="min-h-[44px]" onClick={() => setSwitchOpen(false)} disabled={updateProject.isPending}>
               保留当前场景
             </Button>
-            <Button className="min-h-11" onClick={() => void switchScenario()} disabled={updateProject.isPending || targetScenario === state.scenario}>
+            <Button className="min-h-[44px]" onClick={() => void switchScenario()} disabled={updateProject.isPending || targetScenario === state.scenario}>
               {updateProject.isPending ? '正在切换…' : '切换场景'}
             </Button>
           </DialogFooter>

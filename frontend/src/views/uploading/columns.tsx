@@ -85,7 +85,7 @@ export function createColumns(
               <FileTypeIcon name={doc.name} />
             </span>
             <span className="min-w-0 flex-1 space-y-1">
-              <span className="block break-words [overflow-wrap:anywhere] text-body-sm font-medium leading-snug text-foreground lg:line-clamp-2">
+              <span className="block break-words [overflow-wrap:anywhere] text-body-sm font-medium leading-relaxed text-foreground">
                 {doc.name}
               </span>
               {isDuplicate && (
@@ -191,17 +191,17 @@ export function createColumns(
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => actions.onPreview(doc)}>
+              <DropdownMenuItem className="min-h-[44px]" onClick={() => actions.onPreview(doc)}>
                 <Eye size={14} className="mr-2" /> 预览
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => actions.onMove(doc)}>
+              <DropdownMenuItem className="min-h-[44px]" onClick={() => actions.onMove(doc)}>
                 <FolderInput size={14} className="mr-2" /> 移动
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => actions.onRemark(doc)}>
+              <DropdownMenuItem className="min-h-[44px]" onClick={() => actions.onRemark(doc)}>
                 <Pencil size={14} className="mr-2" /> 备注
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => actions.onDelete(doc)} className="text-destructive">
+              <DropdownMenuItem className="min-h-[44px] text-destructive" onClick={() => actions.onDelete(doc)}>
                 <Trash2 size={14} className="mr-2" /> 删除
               </DropdownMenuItem>
             </DropdownMenuContent>

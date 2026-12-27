@@ -39,22 +39,22 @@ export function SettingsPage() {
   }
 
   return (
-    <PageContainer size="narrow" className="space-y-6">
+    <PageContainer size="narrow" className="space-y-4">
       <PageHeader title={t('settings.pageTitle')} />
       <Tabs defaultValue={initialTab} className="w-full">
         {/* 窄屏 6 个页签改为单行横滑，触控高度 ≥44px；min-h 覆盖 TabsList 基础 h-8。 */}
-        <div className="relative mb-4">
+        <div className="relative mb-2">
           <TabsList
             ref={setTabListEl}
             onScroll={syncScrollHint}
-            className="min-h-[50px] w-full flex-nowrap justify-start overflow-x-auto sm:min-h-8 sm:w-fit"
+            className="min-h-[50px] w-full flex-nowrap justify-start overflow-x-auto sm:w-fit"
           >
-            <TabsTrigger value="ui" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabGeneral')}</TabsTrigger>
-            <TabsTrigger value="editor" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabEditor')}</TabsTrigger>
-            <TabsTrigger value="agent" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAgent')}</TabsTrigger>
-            <TabsTrigger value="aiUsage" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAiUsage')}</TabsTrigger>
-            <TabsTrigger value="account" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAccount')}</TabsTrigger>
-            <TabsTrigger value="about" className="min-h-[44px] flex-none sm:min-h-0">{t('settings.tabAbout')}</TabsTrigger>
+            <TabsTrigger value="ui" className="min-h-[44px] min-w-[44px] flex-none px-2 sm:px-3">{t('settings.tabGeneral')}</TabsTrigger>
+            <TabsTrigger value="editor" className="min-h-[44px] min-w-[44px] flex-none px-2 sm:px-3">{t('settings.tabEditor')}</TabsTrigger>
+            <TabsTrigger value="agent" className="min-h-[44px] min-w-[44px] flex-none px-2 sm:px-3">{t('settings.tabAgent')}</TabsTrigger>
+            <TabsTrigger value="aiUsage" className="min-h-[44px] min-w-[44px] flex-none px-2 sm:px-3">{t('settings.tabAiUsage')}</TabsTrigger>
+            <TabsTrigger value="account" className="min-h-[44px] min-w-[44px] flex-none px-2 sm:px-3">{t('settings.tabAccount')}</TabsTrigger>
+            <TabsTrigger value="about" className="min-h-[44px] min-w-[44px] flex-none px-2 sm:px-3">{t('settings.tabAbout')}</TabsTrigger>
           </TabsList>
           <span
             aria-hidden

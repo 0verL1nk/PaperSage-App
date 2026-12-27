@@ -43,6 +43,7 @@ const RULE_GROUPS: { label: string; rules: string[] }[] = [
 ]
 const OTHER_GROUP = RULE_GROUPS.length - 1
 const GROUP_THRESHOLD = 5
+const SEVERITY_ORDER = { blocking: 0, serious: 1, suggestion: 2 }
 
 function groupIssues(issues: PreflightIssue[]): { label: string; items: PreflightIssue[] }[] {
   const groups = RULE_GROUPS.map((group) => ({ label: group.label, items: [] as PreflightIssue[] }))
@@ -54,20 +55,20 @@ function groupIssues(issues: PreflightIssue[]): { label: string; items: Prefligh
 
 function IssueRow({ issue, projectId }: { issue: PreflightIssue; projectId: string }) {
   return (
-    <li className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-start">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       <StatusBadge tone={SEVERITY_TONE[issue.severity]} className="mt-0.5 shrink-0">
         {SEVERITY_LABEL[issue.severity]}
       </StatusBadge>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="text-body-sm font-medium">{issue.title}</p>
-        <p className="mt-0.5 break-words text-caption text-muted-foreground">{issue.detail}</p>
+        <p className="mt-1 text-caption leading-relaxed text-muted-foreground">{issue.detail}</p>
       </div>
       {issue.filePath ? (
         <Link
           to="/project/$projectId/writing"
           params={{ projectId }}
           search={{ file: issue.filePath, line: issue.line }}
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-caption font-medium text-primary hover:underline"
+          className="col-start-2 inline-flex min-h-[44px] items-center gap-1 justify-self-start text-body-sm sm:col-start-3 font-medium text-primary hover:underline"
         >
           定位到该行<ArrowRight className="size-3.5" />
         </Link>
@@ -85,14 +86,19 @@ export function SelfCheckCard({
   error,
   onRetry,
   projectId,
+  local = false,
 }: {
   result: PreflightResult | null
   loading: boolean
   error: string
   onRetry: () => void
   projectId: string
+  local?: boolean
 }) {
-  const issues = result?.issues ?? []
+  // 单篇稿件可能先返回场景说明。优先展示需要处理的问题，保留同级的原始顺序。
+  const issues = local
+    ? [...(result?.issues ?? [])].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
+    : result?.issues ?? []
   const count = (severity: PreflightIssue['severity']) => issues.filter((issue) => issue.severity === severity).length
   const blockingCount = count('blocking')
   const seriousCount = count('serious')
@@ -102,15 +108,14 @@ export function SelfCheckCard({
 
   return (
     <SectionCard
-      title="格式与结构自检"
-      description="仅核对格式与结构，非 AI 评价"
-      actions={result ? <StatusBadge tone="neutral">规则核对</StatusBadge> : null}
-      contentClassName="space-y-3"
+      title={<h2 className="text-h3">格式与结构自检</h2>}
+      description={local ? '在本机核对文件与引用，不评价内容' : '按规则核对文件与引用，不评价内容'}
+      contentClassName="space-y-3 [overflow-wrap:anywhere]"
     >
       {loading ? (
         <LoadingState title="正在读取项目文件…" compact variant="spinner" />
       ) : error ? (
-        <ErrorState title="文件没能读取" description={error} onRetry={onRetry} compact />
+        <ErrorState className="[&_button]:min-h-[44px]" title="文件没能读取" description={error} onRetry={onRetry} compact />
       ) : !result ? null : (
         <>
           {issues.length > 0 ? (
@@ -143,7 +148,7 @@ export function SelfCheckCard({
                   open={group.items.some((item) => item.severity !== 'suggestion')}
                   className="rounded-md border border-border/60"
                 >
-                  <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-3 text-caption font-medium">
+                  <summary className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 px-3 text-caption font-medium">
                     <span>{group.label}</span>
                     <span className="text-muted-foreground">{group.items.length} 条</span>
                   </summary>

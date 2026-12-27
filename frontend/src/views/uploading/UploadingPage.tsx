@@ -270,15 +270,15 @@ export function UploadingPage() {
 
   const tableContent = (
     <div className="flex flex-col h-full w-full" data-file-drop-target="references" data-drop-target="references">
-      {/* Header — 统一对齐线（48px）：文件夹与文献库保持清楚入口，上传在手机端收到工作区顶栏 */}
-      <div className="flex min-h-[48px] shrink-0 items-center justify-between gap-2 border-b border-border/40 px-4 lg:px-5 bg-background">
-        <h2 className="min-w-0 truncate text-body-sm font-semibold">{folders.find(folder => folder.id === selectedFolderId)?.name ?? (showTools ? `资料 · ${documents.length}` : '资料库')}</h2>
-        <div className="flex shrink-0 items-center gap-1.5">
+      {/* Header — 统一对齐线：文件夹与文献库保持清楚入口，上传在手机端收到工作区顶栏 */}
+      <div className="flex min-h-[56px] shrink-0 flex-wrap items-center justify-between gap-x-2 px-4 py-1 lg:px-5 bg-background">
+        <h2 className="min-w-0 flex-1 truncate text-body font-semibold">{folders.find(folder => folder.id === selectedFolderId)?.name ?? (showTools ? `资料 · ${documents.length}` : '资料库')}</h2>
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
           {isDesktop() && (
             <Button
               size="sm"
               variant="ghost"
-              className="min-h-[44px] lg:min-h-[36px] text-xs gap-1.5"
+              className="min-h-[44px] text-xs gap-1.5"
               onClick={() => void handleImportFolder()}
               disabled={importing}
             >
@@ -289,7 +289,7 @@ export function UploadingPage() {
             ref={referenceTriggerRef}
             size="sm"
             variant="ghost"
-            className="min-h-[44px] lg:min-h-[36px] gap-1.5 text-sm"
+            className="min-h-[44px] gap-1.5 text-sm"
             aria-label="打开文献库"
             onClick={() => setReferenceWorkbenchOpen(true)}
           >
@@ -300,12 +300,12 @@ export function UploadingPage() {
               <FolderOpen size={14} /> 文件夹
             </Button>
           ) : (
-            <Button size="sm" variant="ghost" className="min-h-[36px] text-sm gap-1.5" onClick={() => setCreateFolderOpen(true)}>
+            <Button size="sm" variant="ghost" className="min-h-[44px] text-sm gap-1.5" onClick={() => setCreateFolderOpen(true)}>
               <FolderPlus size={14} /> 文件夹
             </Button>
           )}
           {!isMobile && showTools && (
-            <Button size="sm" className="min-h-[36px] text-sm gap-1.5 rounded-lg" onClick={openUpload}>
+            <Button size="sm" className="min-h-[44px] text-sm gap-1.5 rounded-lg" onClick={openUpload}>
               <Upload size={14} /> 上传
             </Button>
           )}
@@ -404,23 +404,19 @@ export function UploadingPage() {
       ) : !folders.length && !selectedFolderId && !previewPanel ? (
         <div ref={tableRegion} className="flex-1 min-w-0 h-full">{tableContent}</div>
       ) : previewPanel ? (
-        /* Desktop with preview: three-pane resizable */
-        <Resizable.Group orientation="horizontal" id="uploading-layout-3">
-          <Resizable.Panel defaultSize={PANEL_SIZES.folder} minSize={PANEL_SIZES.minFolder}>
-            {folderTreePanel}
-          </Resizable.Panel>
-          <Resizable.Separator className="w-px bg-border/40 hover:bg-accent/30 transition-colors" />
-          <Resizable.Panel defaultSize={PANEL_SIZES.table} minSize={PANEL_SIZES.minTable}>
+        /* 预览时用筛选栏切换文件夹，留出完整的文件名和阅读区域。 */
+        <Resizable.Group key="preview" orientation="horizontal" id="uploading-preview">
+          <Resizable.Panel defaultSize="50%" minSize="380px">
             <div ref={tableRegion} className="h-full">{tableContent}</div>
           </Resizable.Panel>
           <Resizable.Separator className="w-px bg-border/40 hover:bg-accent/30 transition-colors" />
-          <Resizable.Panel defaultSize={PANEL_SIZES.preview} minSize={PANEL_SIZES.minPreview}>
+          <Resizable.Panel defaultSize="50%" minSize="300px">
             {previewPanel}
           </Resizable.Panel>
         </Resizable.Group>
       ) : (
         /* Desktop without preview: two-pane (folder tree + table) */
-        <Resizable.Group orientation="horizontal" id="uploading-layout-2">
+        <Resizable.Group key="folders" orientation="horizontal" id="uploading-layout-2">
           <Resizable.Panel defaultSize={PANEL_SIZES.folder} minSize={PANEL_SIZES.minFolder}>
             {folderTreePanel}
           </Resizable.Panel>
@@ -457,7 +453,7 @@ export function UploadingPage() {
 
       <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
         <DialogContent
-          className="sm:max-w-md"
+          className="sm:[&>[data-slot=dialog-close]]:size-[44px] sm:max-w-md"
           aria-describedby={undefined}
           onCloseAutoFocus={event => {
             event.preventDefault()

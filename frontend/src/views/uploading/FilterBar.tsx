@@ -25,8 +25,8 @@ export function FilterBar({
   const hasFilter = typeFilter !== 'all' || searchQuery.trim().length > 0
 
   return (
-    <div className="flex flex-col gap-2.5 px-4 lg:px-5 py-2.5 border-b border-border/40 bg-background">
-      <div className="flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible">
+    <div className="@container flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-b border-border/40 bg-background px-4 pb-3 pt-1 lg:px-5">
+      <div className="flex flex-wrap items-center gap-1">
         {FILE_TYPE_LABELS.map((ft) => (
           <Button
             key={ft.value}
@@ -46,23 +46,23 @@ export function FilterBar({
         ))}
       </div>
 
-      <div className="flex flex-nowrap items-center gap-2">
+      <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-2 @3xl:basis-96 @3xl:justify-end">
         {folders.length > 0 && <Select
           value={folderId ?? '_all'}
           onValueChange={(v) => onFolderChange(v === '_all' ? null : v)}
         >
-          <SelectTrigger className="w-[116px] sm:w-[172px] min-h-[44px] shrink-0 text-xs rounded-lg border-border/60">
+          <SelectTrigger aria-label="按文件夹筛选" className="min-h-[44px] w-full min-w-0 text-xs rounded-lg border-border/60 @md:w-36">
             <SelectValue placeholder="全部文件夹" />
           </SelectTrigger>
-          <SelectContent className="rounded-lg">
-            <SelectItem value="_all" className="text-xs">全部文件夹</SelectItem>
+          <SelectContent className="max-w-[calc(100vw-2rem)] rounded-lg">
+            <SelectItem value="_all" className="min-h-[44px] text-xs [overflow-wrap:anywhere]">全部文件夹</SelectItem>
             {folders.map((f) => (
-              <SelectItem key={f.id} value={f.id} className="text-xs">{f.name}</SelectItem>
+              <SelectItem key={f.id} value={f.id} className="min-h-[44px] text-xs [overflow-wrap:anywhere]">{f.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>}
 
-        <div className="relative min-w-0 flex-1 sm:max-w-[280px]">
+        <div className="relative min-w-0 flex-1 @3xl:max-w-sm">
           <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
             aria-label="搜索资料"
@@ -88,7 +88,7 @@ export function FilterBar({
             type="button"
             variant="ghost"
             size="sm"
-            className="min-h-[44px] shrink-0 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+            className="min-h-[44px] min-w-[44px] shrink-0 px-2.5 text-xs text-muted-foreground hover:text-foreground"
             onClick={() => {
               onTypeFilterChange('all')
               onSearchChange('')

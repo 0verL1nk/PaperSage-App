@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { BookMarked, LoaderCircle, Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
 
+import { PageHeading } from '../PageHeading'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -83,9 +84,9 @@ export function NormsPage() {
 
 function GuestNormsGate() {
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-[12px] p-[16px] sm:gap-4 sm:p-5">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8">
       {/* 整页已经是登录引导，右上角再放一个置灰的「新建规范包」只会让人以为坏了。 */}
-      <NormsPageHeader />
+      <PageHeading title="规范库" />
 
       <div className="flex flex-1 flex-col items-center justify-center pb-16 text-center">
         <div className="relative h-[104px] w-[92px]" aria-hidden="true">
@@ -102,19 +103,6 @@ function GuestNormsGate() {
         </Button>
       </div>
     </div>
-  )
-}
-
-function NormsPageHeader({ action }: { action?: ReactNode }) {
-  return (
-    <header className="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">学术规范</p>
-        <h1 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">规范库</h1>
-        <p className="mt-1 text-sm text-muted-foreground">管理内置与自建学术规范</p>
-      </div>
-      {action}
-    </header>
   )
 }
 
@@ -240,8 +228,10 @@ function NormsLibrary() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-[12px] overflow-y-auto p-[16px] sm:gap-4 sm:p-5 lg:h-full lg:min-h-0 lg:overflow-hidden">
-      <NormsPageHeader
-        action={
+      <PageHeading
+        title="规范库"
+        description="管理内置与自建学术规范"
+        actions={
           <Button className="min-h-[44px]" onClick={() => setPackDraft({ key: newPackKey(), name: '', scenario: 'undergraduate_thesis' })}>
             <Plus className="size-4" />新建规范包
           </Button>

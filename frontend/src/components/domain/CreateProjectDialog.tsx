@@ -96,7 +96,7 @@ export function CreateProjectDialog({ open, onOpenChange, groups, returnFocus }:
             returnFocus.current.focus()
           }
         }}
-        className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[468px]">
+        className="sm:[&>[data-slot=dialog-close]]:size-[44px] max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[468px]">
         <DialogHeader className="px-5 pt-5 pr-14 pb-3 sm:px-8 sm:pt-8">
           <DialogTitle className="text-xl font-semibold">新建项目</DialogTitle>
           <DialogDescription className="sr-only">新建论文项目</DialogDescription>
