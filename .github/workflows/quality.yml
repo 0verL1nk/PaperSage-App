@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 只需要门禁脚本，不拉全仓。
           sparse-checkout: scripts
@@ -71,7 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # 需要完整工作树：git ls-files / git grep 扫描全部被跟踪文件，不能用 sparse-checkout。
       - name: Self-test boundary script
         run: bash scripts/test-check-public-boundary.sh
@@ -88,7 +88,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 只需要门禁脚本，不拉全仓。
           sparse-checkout: scripts
@@ -100,7 +100,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # PR/push 只查仓库内相对链接，避免外链抖动把日常 PR 判红。
       - name: Check links (offline)
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -124,7 +124,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
         with:

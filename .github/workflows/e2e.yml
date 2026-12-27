@@ -65,7 +65,7 @@ jobs:
       PLAYWRIGHT_BASE_URL: http://localhost:5173
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # ── Backend (Go) setup ────────────────────────────────
       - name: Setup Go
