@@ -5,7 +5,7 @@
  * - 有文件后：拖拽区收缩为一条「继续添加」窄带，文件列表成为主体
  *   （双行：文件名 + 大小·状态；上传中的行有细进度条）
  * - 页脚：左侧汇总（就绪/上传中/重复），右侧「取消」+「添加 N 个」
- * - 添加成功后自动关闭；关闭即放弃（服务端暂存行随卸载清理）
+ * - 添加成功后自动关闭；关闭只清理尚未发起入库确认的暂存行
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -48,8 +48,9 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
   const [items, setItems] = useState<UploadItem[]>([])
   const idRef = useRef(0)
   const uploadMutation = useUploadDocument(projectId, folderId)
-  const deleteMutation = useDeleteDocument(projectId, folderId)
+  const { mutate: deleteDocument } = useDeleteDocument(projectId, folderId)
   const confirmMutation = useConfirmDocument(projectId, folderId)
+  const cancellableIds = useRef(new Set<string>())
   const { setUploading } = useUploadStore()
   const progressMap = useUploadStore((s) => s.uploadProgress)
 
@@ -65,6 +66,7 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
             }
           },
         })
+        if (doc?.id) cancellableIds.current.add(doc.id)
         setItems((prev) =>
           prev.map((u) =>
             u.file === file && u.status === 'uploading'
@@ -110,105 +112,82 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
     [setUploading, uploadFile],
   )
 
+  const confirmItem = useCallback(async (itemId: number, documentId: string) => {
+    try {
+      const doc = await confirmMutation.mutateAsync(documentId)
+      if (doc?.id !== documentId || doc.status !== 'uploaded') {
+        throw new Error('未收到有效的入库确认')
+      }
+      setItems((prev) => prev.filter((u) => u.id !== itemId))
+      return true
+    } catch (err) {
+      const error = err instanceof Error ? err.message : '未收到入库确认'
+      setItems((prev) => prev.map((u) =>
+        u.id === itemId ? { ...u, status: 'error', needsConfirm: true, error } : u,
+      ))
+      return false
+    }
+  }, [confirmMutation])
+
   const retry = useCallback(
     (item: UploadItem) => {
-      if (item.needsConfirm && item.documentId) {
-        setItems((prev) => prev.map((u) => (u.id === item.id ? { ...u, status: 'uploading', error: undefined } : u)))
-        void (async () => {
-          setUploading(true)
-          try {
-            await confirmMutation.mutateAsync(item.documentId!)
-            committedIdsRef.current.add(item.documentId!)
-            setItems((prev) => prev.filter((u) => u.id !== item.id))
-            toast.success(`已添加 ${item.file.name}`)
-          } catch (err) {
-            setItems((prev) =>
-              prev.map((u) =>
-                u.id === item.id
-                  ? { ...u, status: 'error', error: err instanceof Error ? err.message : '入库失败，请重试' }
-                  : u,
-              ),
-            )
-          } finally {
-            setUploading(false)
-          }
-        })()
-        return
-      }
       setItems((prev) => prev.map((u) => (u.id === item.id ? { ...u, status: 'uploading', error: undefined } : u)))
-      useUploadStore.getState().setProgress(item.file.name, 0)
       void (async () => {
         setUploading(true)
-        await uploadFile(item.file)
+        if (item.needsConfirm && item.documentId) {
+          if (await confirmItem(item.id, item.documentId)) toast.success(`已添加 ${item.file.name}`)
+        } else {
+          useUploadStore.getState().setProgress(item.file.name, 0)
+          await uploadFile(item.file)
+        }
         setUploading(false)
       })()
     },
-    [confirmMutation, setUploading, uploadFile],
+    [confirmItem, setUploading, uploadFile],
   )
 
-  // 丢弃：staged/待入库行删除服务端暂存；error 行仅移出列表
   const discard = useCallback(
     (item: UploadItem) => {
-      if ((item.status === 'staged' || item.needsConfirm) && item.documentId) {
-        deleteMutation.mutate(item.documentId)
+      if (item.documentId && cancellableIds.current.delete(item.documentId)) {
+        deleteDocument(item.documentId)
       }
       setItems((prev) => prev.filter((u) => u.id !== item.id))
     },
-    [deleteMutation],
+    [deleteDocument],
   )
 
-  // 添加：所有已就绪行入库；全部成功则自动关闭（Drive 行为）。
-  // 已入库 id 记入 committedIdsRef：commitAll 末尾同步调用 onClose，
-  // React 尚未重渲染、stagedIdsRef 还是旧值——卸载清理若不排除
-  // 已入库行，会把刚 confirm 的文件当暂存删掉（实测丢过第 6 个文件）
-  const committedIdsRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    const ids = cancellableIds.current
+    return () => {
+      for (const id of ids) deleteDocument(id)
+      ids.clear()
+    }
+  }, [deleteDocument])
+
   const commitAll = useCallback(async () => {
     const staged = items.filter((u) => u.status === 'staged' && u.documentId)
     if (!staged.length) return
     let succeeded = 0
-    let failed = 0
+    let unconfirmed = 0
     setUploading(true)
     for (const u of staged) {
-      try {
-        await confirmMutation.mutateAsync(u.documentId!)
-        committedIdsRef.current.add(u.documentId!)
-        succeeded++
-        setItems((prev) => prev.filter((x) => x.id !== u.id))
-      } catch (err) {
-        failed++
-        const message = err instanceof Error ? err.message : '入库失败，请重试'
-        setItems((prev) =>
-          prev.map((x) => (x.id === u.id ? { ...x, status: 'error', needsConfirm: true, error: message } : x)),
-        )
-      }
+      // 确认可能已生效但响应丢失。发请求前就移出可清理集合，排队时已取消的跳过。
+      if (!u.documentId || !cancellableIds.current.delete(u.documentId)) continue
+      if (await confirmItem(u.id, u.documentId)) succeeded++
+      else unconfirmed++
     }
     setUploading(false)
-    if (failed === 0) {
+    if (unconfirmed === 0) {
       onClose()
       return
     }
     if (succeeded > 0) {
-      toast.warning(`已添加 ${succeeded} 个，${failed} 个入库失败，请重试失败项`)
+      toast.warning(`已添加 ${succeeded} 个，${unconfirmed} 个入库结果待核对`)
     } else {
-      toast.error(`${failed} 个文件入库失败，请重试`)
+      toast.error(`${unconfirmed} 个文件入库结果待核对，请刷新资料库查看`)
     }
-  }, [items, setUploading, confirmMutation, onClose])
+  }, [items, setUploading, confirmItem, onClose])
 
-  useEffect(
-    () => () =>
-      discardByIdsRef.current(
-        stagedIdsRef.current.filter((id) => !committedIdsRef.current.has(id)),
-      ),
-    [],
-  )
-
-  // 关闭即放弃：卸载时清理尚未「添加」的暂存行（ref 持最新集合防闭包过期）
-  const stagedIdsRef = useRef<string[]>([])
-  stagedIdsRef.current = items.filter((u) => u.status === 'staged' && u.documentId).map((u) => u.documentId!)
-  const discardByIdsRef = useRef<(ids: string[]) => void>(() => {})
-  discardByIdsRef.current = (ids) => {
-    for (const id of ids) deleteMutation.mutate(id)
-  }
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
     accept: ACCEPTED_FILE_TYPES,
@@ -218,7 +197,8 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
 
   const stagedItems = items.filter((u) => u.status === 'staged')
   const uploadingCount = items.filter((u) => u.status === 'uploading').length
-  const errorCount = items.filter((u) => u.status === 'error').length
+  const errorCount = items.filter((u) => u.status === 'error' && !u.needsConfirm).length
+  const unconfirmedCount = items.filter((u) => u.status === 'error' && u.needsConfirm).length
   const dupCount = stagedItems.filter((u) => u.duplicate).length
   const hasItems = items.length > 0
 
@@ -227,6 +207,7 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
   if (stagedItems.length > 0) summary.push(`${stagedItems.length} 个已就绪`)
   if (uploadingCount > 0) summary.push(`${uploadingCount} 个上传中`)
   if (errorCount > 0) summary.push(`${errorCount} 个失败`)
+  if (unconfirmedCount > 0) summary.push(`${unconfirmedCount} 个待核对`)
   if (dupCount > 0) summary.push(`${dupCount} 个疑似重复`)
 
   return (
@@ -281,7 +262,7 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
                       </span>
                     )}
                     {u.status === 'error' && (
-                      <span className="text-destructive truncate" title={u.error}>
+                      <span className={cn('text-destructive', u.needsConfirm ? 'min-w-0 wrap-anywhere' : 'truncate')} title={u.error}>
                         · {u.error ?? '上传失败'}
                       </span>
                     )}
@@ -329,6 +310,12 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
             )
           })}
         </div>
+      )}
+
+      {unconfirmedCount > 0 && (
+        <p role="status" className="mt-3 text-xs leading-relaxed text-muted-foreground">
+          请刷新资料库核对入库结果。待核对的文件重试时不会重复上传，移除也不会删除资料。
+        </p>
       )}
 
       {/* 页脚：汇总 + 操作 */}

@@ -49,6 +49,7 @@ import { FolderTree } from '../FolderTree'
 import { UploadDropzone } from '../UploadDropzone'
 import { useUploadStore } from '@/store/upload-store'
 import { setApiTarget, setDesktopLocalApiBaseUrl } from '@/lib/env'
+import { createBackendEnvelopeError } from '@/services/errors'
 
 describe('describeDocumentStatus', () => {
   it('不把 uploaded（有无 sourceId）标成可检索', () => {
@@ -106,6 +107,127 @@ describe('UploadDropzone partial upload failure', () => {
     useUploadStore.setState({ isUploading: false, uploadProgress: new Map() })
   })
 
+  async function stageFiles(...ids: string[]) {
+    const documents = new Map<string, string>()
+    for (const id of ids) {
+      mocks.uploadMutateAsync.mockImplementationOnce(async () => {
+        documents.set(id, 'staged')
+        return { id, status: 'staged' }
+      })
+    }
+    mocks.deleteMutate.mockImplementation((id: string) => documents.delete(id))
+    const onClose = vi.fn()
+    const { container, unmount } = render(<UploadDropzone projectId="p1" folderId={null} onClose={onClose} />)
+    const files = ids.map(id => new File([id], `${id}.pdf`, { type: 'application/pdf' }))
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files } })
+    const add = await screen.findByRole('button', { name: `添加 ${ids.length} 个` })
+    return { documents, add, onClose, unmount }
+  }
+
+  it('确认已写入但响应丢失时，移除失败行只清除列表中的记录', async () => {
+    const { documents, add, onClose, unmount } = await stageFiles('draft')
+    mocks.confirmMutateAsync.mockImplementationOnce(async (id: string) => {
+      documents.set(id, 'uploaded')
+      throw new Error('网络中断')
+    })
+    await userEvent.click(add)
+    expect(await screen.findByText(/网络中断/)).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '移除 draft.pdf' }))
+    expect(screen.queryByText('draft.pdf')).not.toBeInTheDocument()
+    unmount()
+    expect(mocks.deleteMutate).not.toHaveBeenCalled()
+    expect(documents.get('draft')).toBe('uploaded')
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['冲突', () => Promise.reject(createBackendEnvelopeError({ code: 409, info: 'Document is not staged' }))],
+    ['再次超时', () => Promise.reject(new Error('请求超时'))],
+    ['空响应', () => Promise.resolve(undefined)],
+    ['其他文件的响应', () => Promise.resolve({ id: 'other', status: 'uploaded' })],
+    ['仍为暂存', () => Promise.resolve({ id: 'draft', status: 'staged' })],
+  ] as const)('重试返回%s时保留原文件和核对提示，不重复上传或报成功', async (_, retryResponse) => {
+    const { documents, add, onClose, unmount } = await stageFiles('draft')
+    mocks.confirmMutateAsync.mockImplementationOnce(async (id: string) => {
+      documents.set(id, 'uploaded')
+      throw new Error('网络中断')
+    }).mockImplementationOnce(retryResponse)
+    await userEvent.click(add)
+    await userEvent.click(await screen.findByRole('button', { name: '重试添加 draft.pdf' }))
+    expect(await screen.findByText(/刷新资料库核对/)).toBeVisible()
+    const remove = screen.getByRole('button', { name: '移除 draft.pdf' })
+    expect(remove).toBeEnabled()
+    expect(mocks.confirmMutateAsync.mock.calls).toEqual([['draft'], ['draft']])
+    expect(mocks.uploadMutateAsync).toHaveBeenCalledOnce()
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    await userEvent.click(remove)
+    expect(screen.queryByText('draft.pdf')).not.toBeInTheDocument()
+    unmount()
+    expect(mocks.deleteMutate).not.toHaveBeenCalled()
+    expect(documents.get('draft')).toBe('uploaded')
+  })
+
+  it('首次确认返回空响应时不报成功，关闭弹框也不删除已提交的文件', async () => {
+    const { documents, add, onClose, unmount } = await stageFiles('draft')
+    mocks.confirmMutateAsync.mockImplementationOnce(async (id: string) => {
+      documents.set(id, 'uploaded')
+      return undefined
+    })
+    await userEvent.click(add)
+    expect(await screen.findByText(/未收到有效的入库确认/)).toBeVisible()
+    expect(mocks.toastError).toHaveBeenCalledWith('1 个文件入库结果待核对，请刷新资料库查看')
+    expect(onClose).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(onClose).toHaveBeenCalledOnce()
+    unmount()
+    expect(mocks.deleteMutate).not.toHaveBeenCalled()
+    expect(documents.get('draft')).toBe('uploaded')
+  })
+
+  it('批量确认途中切页只清理未提交项，保留已成功和正在确认的文件', async () => {
+    const { documents, add, unmount } = await stageFiles('done', 'pending', 'queued')
+    let rejectPending!: (error: Error) => void
+    const pending = new Promise((_, reject) => { rejectPending = reject })
+    mocks.confirmMutateAsync.mockImplementation(async (id: string) => {
+      documents.set(id, 'uploaded')
+      return id === 'pending' ? pending : { id, status: 'uploaded' }
+    })
+    await userEvent.click(add)
+    await waitFor(() => expect(documents.get('pending')).toBe('uploaded'))
+    unmount()
+    rejectPending(new Error('请求超时'))
+    await waitFor(() => expect(useUploadStore.getState().isUploading).toBe(false))
+    expect(mocks.deleteMutate.mock.calls).toEqual([['queued']])
+    expect(mocks.confirmMutateAsync.mock.calls).toEqual([['done'], ['pending']])
+    expect([...documents]).toEqual([['done', 'uploaded'], ['pending', 'uploaded']])
+  })
+
+  it('丢弃和取消仍分别清理尚未确认的暂存文件', async () => {
+    const { documents, unmount } = await stageFiles('first', 'second')
+    await userEvent.click(screen.getByRole('button', { name: '丢弃 first.pdf' }))
+    expect([...documents]).toEqual([['second', 'staged']])
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    unmount()
+    expect(mocks.deleteMutate.mock.calls).toEqual([['first'], ['second']])
+    expect(documents.size).toBe(0)
+    expect(mocks.confirmMutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('正常确认成功后自动关闭并保留资料', async () => {
+    const { documents, add, onClose, unmount } = await stageFiles('draft')
+    mocks.confirmMutateAsync.mockImplementationOnce(async (id: string) => {
+      documents.set(id, 'uploaded')
+      return { id, status: 'uploaded' }
+    })
+    await userEvent.click(add)
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    unmount()
+    expect(mocks.deleteMutate).not.toHaveBeenCalled()
+    expect(documents.get('draft')).toBe('uploaded')
+  })
+
   it('部分入库失败时保留失败项、给出警示提示，并允许直接重试入库而不重复上传', async () => {
     const onClose = vi.fn()
     mocks.uploadMutateAsync
@@ -130,7 +252,7 @@ describe('UploadDropzone partial upload failure', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /添加 2 个/ }))
 
-    await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledWith('已添加 1 个，1 个入库失败，请重试失败项'))
+    await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledWith('已添加 1 个，1 个入库结果待核对'))
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.queryByText('good.pdf')).not.toBeInTheDocument()
     expect(screen.getByText('retry.pdf')).toBeInTheDocument()
@@ -140,6 +262,7 @@ describe('UploadDropzone partial upload failure', () => {
     await userEvent.click(retryBtn)
 
     await waitFor(() => expect(mocks.confirmMutateAsync).toHaveBeenCalledTimes(3))
+    expect(mocks.confirmMutateAsync.mock.calls).toEqual([['staged-1'], ['staged-2'], ['staged-2']])
     expect(mocks.uploadMutateAsync).toHaveBeenCalledTimes(2)
     expect(mocks.toastSuccess).toHaveBeenCalledWith('已添加 retry.pdf')
   })
