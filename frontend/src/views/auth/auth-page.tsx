@@ -394,9 +394,9 @@ export function AuthPage() {
   return (
     <div className="relative h-full w-full bg-background font-sans">
       <AuthShell footer={!isDesktop() ? <ApiTargetToggle prominent /> : undefined}>
-        <div className="space-y-7">
+        <section className="space-y-7" aria-labelledby="auth-title">
           <header className="space-y-2">
-            <h1 className="text-h1 font-bold tracking-tight text-foreground">{title}</h1>
+            <h1 id="auth-title" className="text-h1 font-bold tracking-tight text-foreground">{title}</h1>
             <p className="text-body-sm leading-6 text-muted-foreground">{subtitle}</p>
           </header>
 
@@ -702,7 +702,7 @@ export function AuthPage() {
               </Button>
             </div>
           )}
-        </div>
+        </section>
       </AuthShell>
 
       {isDesktop() && (

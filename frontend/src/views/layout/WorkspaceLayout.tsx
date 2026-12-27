@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { GuestModeChip, GuestSessionBadge, OPEN_GUEST_IMPORT_EVENT } from '@/components/domain/GuestSessionBadge'
 import { RailNav, RailToggle, ShellRail, ThemeSwitch } from './shell'
+import { useRailState } from './use-rail-state'
 import { UploadCloud } from 'lucide-react'
 import { useSessionStore } from '@/store'
 import { DesktopAppMenu, WindowControls } from '@/components/desktop/desktop-titlebar'
@@ -50,7 +51,6 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   const { t, i18n } = useTranslation()
   const en = i18n?.language?.startsWith('en')
   const wide = useIsWide()
-  const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const { projectId = 'default' } = useParams({ strict: false })
   const { data: project, isLoading, isError: projectFailed, error: projectError } = useProject(projectId)
@@ -101,12 +101,13 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   // window the rail opens over the workspace instead of squeezing its panes.
   const hasEditorSpace = useSyncExternalStore(watchEditorSpace, () => !!window.matchMedia?.(editorSpace).matches)
   const compact = !wide || (activeTab === 'writing' && !hasEditorSpace)
+  const { collapsed, toggleRail, toggleRef } = useRailState(compact)
   const railVisible = !compact && !collapsed
   const stages = [projectTabs[0], projectTabs[1], projectTabs[3], projectTabs[2]]
   const activeLabel = t(projectTabs.find(tab => tab.key === activeTab)?.labelKey ?? 'nav.tabPrepare')
   const closeRail = () => setDrawer(false)
   const rail = (overlay: boolean) => <ShellRail guest={isGuest} onNavigate={closeRail}
-    onCollapse={overlay ? undefined : () => setCollapsed(true)}>
+    toggleRef={railVisible && !overlay ? toggleRef : undefined} onCollapse={overlay ? undefined : toggleRail}>
     {project && !projectFailed && <Link to="/app/projects" onClick={closeRail} title={project.name}
       className="mb-5 flex items-center gap-2 rounded-lg px-1 py-3 hover:bg-border/50">
       <img src="/art/book-0.webp" alt="" className="h-10 w-8 shrink-0 rounded-sm object-cover" />
@@ -156,7 +157,7 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
             </Button>
 
             {!railVisible && <div className="hidden lg:block">
-              <RailToggle expanded={false} onToggle={() => compact ? setDrawer(true) : setCollapsed(false)} />
+              <RailToggle ref={toggleRef} expanded={false} onToggle={() => compact ? setDrawer(true) : toggleRail()} />
             </div>}
             {isLoading ? (
               <Skeleton className="h-4 w-24 rounded" />
@@ -284,7 +285,13 @@ export function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
         </div>
       </div>
       <Sheet open={drawer} onOpenChange={setDrawer}>
-        <SheetContent side="left" className="w-72 p-0">
+        <SheetContent side="left" className="w-72 p-0"
+          onCloseAutoFocus={event => {
+            if (toggleRef.current) {
+              event.preventDefault()
+              toggleRef.current.focus({ preventScroll: true })
+            }
+          }}>
           <SheetTitle className="sr-only">{t('layout.navigationMenu')}</SheetTitle>
           {rail(true)}
         </SheetContent>

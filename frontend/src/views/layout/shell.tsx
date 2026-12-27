@@ -1,5 +1,5 @@
 import { DesktopDownload } from './desktop-download'
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight, Moon, PanelLeft, Settings, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -29,15 +29,16 @@ export function ThemeSwitch({ showLabel = false }: { showLabel?: boolean }) {
   </Button>
 }
 
-export function RailToggle({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+export function RailToggle({ expanded, onToggle, ref }: { expanded: boolean; onToggle: () => void; ref?: Ref<HTMLButtonElement> }) {
   const { i18n } = useTranslation()
   const label = i18n?.language?.startsWith('en')
     ? (expanded ? 'Collapse sidebar' : 'Expand sidebar') : (expanded ? '收起侧栏' : '展开侧栏')
-  return <Button variant="ghost" size="icon" title={label} aria-label={label} aria-expanded={expanded}
+  return <Button variant="ghost" size="icon" ref={ref} title={label} aria-label={label} aria-expanded={expanded}
     className="size-[44px] text-muted-foreground" onClick={onToggle}><PanelLeft className="size-5" /></Button>
 }
 
-export function ShellRail({ children, onCollapse, guest, settings, onNavigate }: {
+export function ShellRail({ children, onCollapse, toggleRef, guest, settings, onNavigate }: {
+  toggleRef?: Ref<HTMLButtonElement>
   children: ReactNode; onCollapse?: () => void; guest: boolean; settings?: boolean; onNavigate?: () => void
 }) {
   const { t, i18n } = useTranslation()
@@ -48,7 +49,7 @@ export function ShellRail({ children, onCollapse, guest, settings, onNavigate }:
         className="desktop-no-drag flex min-h-[44px] items-center gap-2 rounded-lg text-xl font-bold tracking-tight text-foreground">
         <BrandMark className="size-8" />PaperSage
       </Link>
-      {onCollapse && <div className="desktop-no-drag"><RailToggle expanded onToggle={onCollapse} /></div>}
+      {onCollapse && <div className="desktop-no-drag"><RailToggle ref={toggleRef} expanded onToggle={onCollapse} /></div>}
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-4 [@media(max-height:600px)]:pb-1 -mx-1">{children}</div>
     <div className="mb-3 [@media(max-height:600px)]:mb-1 flex shrink-0 flex-wrap items-center justify-between">

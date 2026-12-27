@@ -63,10 +63,10 @@ export function GeneralSettings() {
   return (
     <div className="space-y-4">
       <Card>
-        <CardHeader>
+        <CardHeader className="max-sm:sr-only">
           <CardTitle>{t('settings.appearanceTitle')}</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-6">
+        <CardContent className="space-y-3 sm:space-y-6">
           <section className="space-y-3">
             <h3 className="text-body-sm font-semibold text-foreground">{t('settings.theme')}</h3>
             <RadioGroup.Root
@@ -119,18 +119,20 @@ export function GeneralSettings() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
+      {/* Leave room for the error notification above the mobile navigation. */}
+      <Card className="max-sm:flex-row max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:py-1">
+        <CardHeader className="max-sm:min-w-28 max-sm:pr-0">
           <CardTitle>{t('settings.navigationTitle')}</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="max-sm:pl-0">
           <div className="flex items-center gap-3">
             <Checkbox
               id="sidebar-collapsed"
+              className="max-sm:after:-inset-4"
               checked={ui.sidebar_collapsed}
               onCheckedChange={(v) => handleChange('sidebar_collapsed', !!v)}
             />
-            <Label htmlFor="sidebar-collapsed">{t('settings.collapseSidebar')}</Label>
+            <Label htmlFor="sidebar-collapsed" className="min-h-[44px] cursor-pointer leading-snug sm:min-h-0">{t('settings.collapseSidebar')}</Label>
           </div>
         </CardContent>
       </Card>

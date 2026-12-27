@@ -27,6 +27,7 @@ import {
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from '@/components/ui/sheet'
 import { ApiTargetToggle } from '@/components/shared/api-target-toggle'
 import { RailNav, RailToggle, ShellRail, ThemeSwitch } from './shell'
+import { useRailState } from './use-rail-state'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useMe } from '@/hooks/use-me'
@@ -110,7 +111,7 @@ export function MainLayout({ children }: MainLayoutProps) {
   const { data: projects = [], isLoading: loadingProjects, error: projectError, refetch } = useProjects()
   const { i18n } = useTranslation()
   const en = i18n?.language?.startsWith('en')
-  const [collapsed, setCollapsed] = useState(false)
+  const { collapsed, toggleRail, toggleRef } = useRailState(mobile)
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const searchFrom = useRef<HTMLElement>(null)
@@ -139,7 +140,7 @@ export function MainLayout({ children }: MainLayoutProps) {
   const closeMenu = () => setMobileMenuOpen(false)
   const rail = (drawer: boolean) => (
     <ShellRail guest={isGuest} settings={currentPath.startsWith('/app/settings')} onNavigate={closeMenu}
-      onCollapse={drawer ? undefined : () => setCollapsed(true)}>
+      toggleRef={drawer ? undefined : toggleRef} onCollapse={drawer ? undefined : toggleRail}>
       <button ref={drawer ? undefined : desktopSearch} className="mt-2 mb-6 [@media(max-height:600px)]:mt-0 [@media(max-height:600px)]:mb-1 flex min-h-[44px] w-full items-center gap-3 rounded-lg border bg-background px-3 text-body-sm text-muted-foreground shadow-xs hover:border-border-strong lg:min-h-10"
         aria-label={label} onClick={event => {
           searchFrom.current = drawer ? menuButton.current : event.currentTarget
@@ -182,7 +183,7 @@ export function MainLayout({ children }: MainLayoutProps) {
         <header className="desktop-drag flex h-[55px] shrink-0 items-center gap-2 border-b px-3 lg:h-[61px] lg:px-6">
           <div className="desktop-no-drag flex min-w-0 items-center gap-2">
             <DesktopAppMenu />
-            {collapsed && <div className="max-lg:hidden"><RailToggle expanded={false} onToggle={() => setCollapsed(false)} /></div>}
+            {!mobile && collapsed && <div className="max-lg:hidden"><RailToggle ref={toggleRef} expanded={false} onToggle={toggleRail} /></div>}
             <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
               <SheetTrigger asChild>
                 <Button ref={menuButton} variant="ghost" aria-label={t('layout.navigationMenu')} className="size-[44px] lg:hidden">
@@ -248,7 +249,7 @@ export function MainLayout({ children }: MainLayoutProps) {
               </DropdownMenu>
             </>
           )}
-            {collapsed && <div className="max-lg:hidden"><DesktopDownload compact /></div>}
+            {!mobile && collapsed && <div className="max-lg:hidden"><DesktopDownload compact /></div>}
             <ThemeSwitch />
             <WindowControls className="ml-1" />
           </div>
