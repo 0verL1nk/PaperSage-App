@@ -99,3 +99,25 @@ describe('设计系统门禁没有行内豁免', () => {
     expect(hits).toEqual([])
   })
 })
+
+describe('新增颜色与圆角不得绕开主题', () => {
+  it.each(['bg-[#525659]/10', 'rounded-[10px]', 'sm:rounded-tr-[2rem]', 'hover:bg-[rgb(4_8_2)]',
+    'dark:border-t-[#ABC]', 'text-[color:#11223344]', 'from-[oklch(0.4_0.2_128)]'])('拒绝 %s', token => {
+    const code = 'export const x = `inline-flex ' + token + ' ${state}`'
+    expect(ruleErrors(code, 'src/views/projects/demo.tsx', RULES[0])).toHaveLength(1)
+  })
+
+  it.each(['w-[236px] top-[10px] rotate-[12deg]', 'rounded-[inherit] rounded-xl bg-cover-paper',
+    'text-[length:var(--text-h3)] border-[3px] ring-[var(--ring)]', 'fill-current stroke-[1.5]'])('允许 %s', token => {
+    expect(ruleErrors('export const x = "' + token + '"', 'src/components/shared/demo.tsx', RULES[0])).toHaveLength(0)
+  })
+
+  it('同文件第二处、同名目录、不同字符串均不能复用历史特例', () => {
+    const literal = "'hover:bg-[#c42b1c] hover:text-white'"
+    const file = 'src/components/desktop/desktop-titlebar.tsx'
+    expect(ruleErrors(literal, file, RULES[0])).toHaveLength(0)
+    expect(ruleErrors(literal + ';' + literal, file, RULES[0])).toHaveLength(1)
+    expect(ruleErrors(literal, 'src/views/desktop/desktop-titlebar.tsx', RULES[0])).toHaveLength(1)
+    expect(ruleErrors("'bg-[#c42b1c]'", file, RULES[0])).toHaveLength(1)
+  })
+})

@@ -5,7 +5,7 @@ import { formatDateTime } from '@/lib/format-date'
 
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { EmptyState, ErrorState, LoadingState, PageContainer, PageHeader } from '@/components/shared'
+import { ErrorState, LoadingState, PageContainer, PageHeader } from '@/components/shared'
 import { useTrash, useRestoreProject, usePermanentDeleteProject } from '@/services/projects-api'
 import type { TrashItem } from '@/services/projects-api'
 import { friendlyErrorMessage } from '@/services/errors'
@@ -56,29 +56,31 @@ export function TrashPage() {
     <PageContainer size="default" className="space-y-8 pb-24">
       <PageHeader
         title="回收站"
-        description="删除的项目会保留在这里，可随时恢复"
+        description={items.length === 0 ? undefined : '删除的项目会保留在这里，可随时恢复'}
         icon={Trash2}
-        back={
+        back={items.length === 0 ? undefined : (
           <Button variant="ghost" size="sm" asChild className="text-muted-foreground">
             <Link to="/app/projects">
               <ArrowLeft className="mr-1.5 size-4" />
               返回项目
             </Link>
           </Button>
-        }
+        )}
       />
 
       {items.length === 0 ? (
-        <EmptyState
-          title="回收站是空的"
-          description="没有可恢复的项目。"
-          icon={Trash2}
-          action={
-            <Button variant="outline" asChild className="min-h-11">
-              <Link to="/app/projects">返回项目列表</Link>
-            </Button>
-          }
-        />
+        <div className="flex flex-col items-center justify-center py-24 text-center">
+          <div className="relative h-[104px] w-[92px]" aria-hidden="true">
+            <span className="absolute inset-x-2 top-0 h-full rotate-3 rounded-xl border border-border bg-card" />
+            <span className="absolute inset-x-1 top-1 h-full -rotate-2 rounded-xl border border-border bg-card" />
+            <img src="/art/book-1.webp" alt="" className="relative size-full rounded-xl object-cover shadow-sm ring-1 ring-black/5" />
+          </div>
+          <h2 className="mt-7 text-[22px] font-semibold tracking-[-0.02em] text-foreground">没有待恢复的项目</h2>
+          <p className="mt-2 max-w-sm text-body-sm leading-6 text-muted-foreground">近期删除的项目会出现在这里。</p>
+          <Button asChild className="mt-6 min-h-[44px] px-6">
+            <Link to="/app/projects">返回项目</Link>
+          </Button>
+        </div>
       ) : (
         <div className="grid gap-3">
           {items.map((item) => (

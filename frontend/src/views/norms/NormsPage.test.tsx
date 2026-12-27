@@ -76,8 +76,9 @@ describe('NormsPage', () => {
     useSessionStore.setState({ isGuest: true })
     render(wrap(<NormsPage />))
 
-    expect(screen.getByRole('heading', { name: '登录后使用学术规范库' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '去登录' })).toHaveAttribute('href', '/auth')
+    expect(screen.getByRole('heading', { name: '登录后使用规范库' })).toBeInTheDocument()
+    expect(screen.getByText('在不同项目中选择并复用写作规范。')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '登录' })).toHaveAttribute('href', '/auth')
     // 整页已是登录引导，右上角再挂一个永远点不动的「新建规范包」只会被当成故障。
     expect(screen.queryByRole('button', { name: /新建规范包/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/读取失败/)).not.toBeInTheDocument()

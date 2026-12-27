@@ -14,8 +14,11 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 vi.mock('@wailsio/runtime', () => ({ Events: { On: () => () => {} } }))
 vi.mock('@/lib/desktop', () => ({ isDesktop: () => false }))
-vi.mock('@/hooks/use-me', () => ({ useMe: () => ({ data: null, isLoading: false, isError: false, refetch: vi.fn() }) }))
-vi.mock('@/services/projects-api', () => ({ useGroups: () => ({ data: [] }) }))
+const account = vi.hoisted(() => ({
+  data: null as { isSuperuser: boolean } | null, isLoading: false, isError: false, refetch: vi.fn(),
+}))
+vi.mock('@/hooks/use-me', () => ({ useMe: () => account }))
+vi.mock('@/services/projects-api', () => ({ useProjects: () => ({ data: [] }), useGroups: () => ({ data: [] }) }))
 vi.mock('@/services/auth-api', () => ({ logout: vi.fn() }))
 vi.mock('@/components/desktop/desktop-titlebar', () => ({ DesktopAppMenu: () => null, WindowControls: () => null }))
 vi.mock('@/components/domain/CreateProjectDialog', () => ({ CreateProjectDialog: () => null }))
@@ -26,6 +29,7 @@ function renderLayout() {
 
 describe('MainLayout 顶栏', () => {
   beforeEach(() => {
+    Object.assign(account, { data: null, isLoading: false, isError: false })
     useSessionStore.setState({ accessToken: '', refreshToken: '', isGuest: true, guestImportPending: false, tokenType: 'Bearer', restored: true })
   })
 
@@ -57,6 +61,31 @@ describe('MainLayout 顶栏', () => {
     await user.click(screen.getByRole('button', { name: '导航菜单' }))
     const drawerEntry = within(await screen.findByRole('dialog')).getByRole('button', { name: '新建项目' })
     expect(drawerEntry).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+  })
+
+  it('只让已确认的管理员从桌面和抽屉进入后台', async () => {
+    const user = userEvent.setup()
+    account.data = { isSuperuser: true }
+    const view = renderLayout()
+    const admin = () => screen.queryByRole('link', { name: 'Admin' })
+    expect(admin()).toBeNull()
+    view.unmount()
+    useSessionStore.setState({ isGuest: false })
+    account.isLoading = true
+    const session = renderLayout()
+    expect(admin()).toBeNull()
+    account.isLoading = false
+    account.isError = true
+    session.rerender(<MainLayout><div>页面内容</div></MainLayout>)
+    expect(admin()).toBeNull()
+    account.isError = false
+    session.rerender(<MainLayout><div>页面内容</div></MainLayout>)
+    expect(admin()).toHaveAttribute('href', '/app/admin')
+    await user.click(screen.getByRole('button', { name: '导航菜单' }))
+    expect(within(await screen.findByRole('dialog')).getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/app/admin')
+    account.data = { isSuperuser: false }
+    session.rerender(<MainLayout><div>页面内容</div></MainLayout>)
+    expect(screen.queryByRole('link', { name: 'Admin', hidden: true })).toBeNull()
   })
 
   it('登录用户仍然有账号菜单', () => {

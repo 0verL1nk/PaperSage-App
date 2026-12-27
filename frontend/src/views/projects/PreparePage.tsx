@@ -77,7 +77,7 @@ export function PreparePage() {
           </div>
           <h2 className="mt-4 text-base font-semibold">暂时打不开这个项目的准备内容</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">{friendlyErrorMessage(error)}</p>
-          <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <div className="mt-5 mb-auto flex flex-wrap justify-center gap-2">
             <Button onClick={() => void refetch()}>重试</Button>
             <Button variant="outline" asChild><Link to="/app/projects">返回项目列表</Link></Button>
           </div>
@@ -131,8 +131,8 @@ export function PreparePage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-[12px] overflow-hidden p-[16px] sm:p-5 lg:grid lg:gap-4 lg:grid-cols-[minmax(250px,0.78fr)_minmax(0,1.8fr)] lg:overflow-hidden">
-      <div role="tablist" aria-label="研究准备视图" className="flex flex-none gap-1 rounded-xl border border-border/50 bg-card p-1 lg:hidden">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-4 sm:p-5 lg:grid lg:gap-7 lg:grid-cols-[minmax(300px,0.9fr)_minmax(0,1.8fr)] lg:px-8 lg:py-7">
+      <div role="tablist" aria-label="研究准备视图" className="flex flex-none gap-1 rounded-xl bg-muted p-1 lg:hidden">
         <button
           type="button"
           role="tab"
@@ -140,7 +140,7 @@ export function PreparePage() {
           onClick={() => setMobileView('chat')}
           className={cn(
             'flex h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-sm transition-colors',
-            mobileView === 'chat' ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground',
+            mobileView === 'chat' ? 'bg-background font-medium text-primary shadow-xs' : 'text-muted-foreground',
           )}
         >
           <Sparkles className="size-4" />AI 助手
@@ -152,7 +152,7 @@ export function PreparePage() {
           onClick={() => setMobileView('brief')}
           className={cn(
             'flex h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-sm transition-colors',
-            mobileView === 'brief' ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground',
+            mobileView === 'brief' ? 'bg-background font-medium text-primary shadow-xs' : 'text-muted-foreground',
           )}
         >
           <FileText className="size-4" />研究蓝图
@@ -163,14 +163,14 @@ export function PreparePage() {
         mobileView === 'brief' ? 'flex-1 overflow-y-auto' : 'hidden',
       )}>
         <div className="px-1 py-1">
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">写作准备</p>
-          <h1 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">梳理研究思路</h1>
+          <p className="text-caption font-medium text-primary">写作准备</p>
+          <h1 className="mt-2 font-manuscript text-h2 font-semibold">梳理研究思路</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {isGuest ? '登录后可用 AI 梳理蓝图，或直接撰写' : '对话整理研究蓝图，确认后保存'}
           </p>
         </div>
 
-        <Card className="rounded-2xl border-border/50 shadow-sm">
+        <Card className="gap-2 rounded-xl border-0 bg-muted/60 py-0 shadow-none">
           <CardHeader className="px-4 pb-2 pt-4">
             <CardTitle className="text-sm">论文场景</CardTitle>
             <CardDescription>决定默认章节结构与检查项</CardDescription>
@@ -182,14 +182,14 @@ export function PreparePage() {
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border-border/50 shadow-sm">
+        <Card className="gap-2 rounded-xl border-0 bg-muted/60 py-0 shadow-none">
           <CardHeader className="px-4 pb-2 pt-4">
             <CardTitle className="flex items-center gap-2 text-sm"><Sparkles className="size-4 text-primary" />研究蓝图</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 px-4 pb-4">
             {summary.length ? summary.map(([label, value]) => (
               <div key={label} className="border-b border-border/40 pb-2 last:border-0 last:pb-0">
-                <p className="text-[11px] font-semibold text-muted-foreground">{label}</p>
+                <p className="text-caption font-medium text-muted-foreground">{label}</p>
                 <p className="mt-1 whitespace-pre-wrap text-sm leading-5">{value}</p>
               </div>
             )) : (
@@ -199,7 +199,7 @@ export function PreparePage() {
             )}
             {state.requirements.length > 0 && (
               <div className="rounded-xl bg-muted/40 p-3">
-                <p className="text-[11px] font-semibold text-muted-foreground">已整理的课题要求</p>
+                <p className="text-caption font-medium text-muted-foreground">已整理的课题要求</p>
                 <ul className="mt-2 space-y-2">
                   {state.requirements.map((requirement) => (
                     <li key={requirement.id} className="text-sm leading-5">
@@ -213,7 +213,7 @@ export function PreparePage() {
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border-border/50 shadow-sm">
+        <Card className="gap-2 rounded-xl border-0 bg-muted/60 py-0 shadow-none">
           <CardHeader className="px-4 pb-2 pt-4">
             <div className="flex items-center justify-between gap-2">
               <CardTitle className="text-sm">{isGuest ? '蓝图待补内容' : '接下来可以聊'}</CardTitle>
@@ -235,7 +235,7 @@ export function PreparePage() {
 
         {!isGuest && <ResearchArtifactsPanel projectId={projectId} />}
 
-        <Card className="rounded-2xl border-border/50 shadow-sm">
+        <Card className="gap-2 rounded-xl border-0 bg-muted/60 py-0 shadow-none">
           <CardContent className="flex items-center justify-between gap-3 p-4">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/5 text-primary"><FileText className="size-4" /></div>
@@ -247,16 +247,16 @@ export function PreparePage() {
       </aside>
 
       <section aria-label="研究准备对话" className={cn(
-        'order-1 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/50 bg-card shadow-sm lg:order-2 lg:flex lg:h-full lg:min-h-0',
+        'order-1 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card lg:order-2 lg:flex lg:h-full lg:min-h-0',
         mobileView === 'chat' ? 'flex flex-1 min-h-0' : 'hidden',
       )}>
         {isGuest ? (
-          <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-            <Sparkles className="size-8 text-primary" />
+          <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 py-6 text-center sm:px-6">
+            <Sparkles className="mt-auto size-8 shrink-0 text-primary" />
             <h2 className="mt-4 text-lg font-semibold">AI 助手需要登录后使用</h2>
             {/* break-keep 只在空格处断行；「AI 模型」整体不拆，避免断成「AI 模 / 型」。 */}
             <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground break-keep break-words">项目仅保存在本机。登录后配置 <span className="whitespace-nowrap">AI 模型</span>即可使用。</p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <div className="mt-5 mb-auto flex flex-wrap justify-center gap-2">
               <Button asChild className="min-h-[44px]">
                 <Link to="/auth" search={{ redirect: `/project/${projectId}/prepare` }}>去登录</Link>
               </Button>

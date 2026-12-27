@@ -21,7 +21,7 @@ function getIsMobileViewport() {
   return typeof window.matchMedia === "function" && window.matchMedia(MOBILE_QUERY).matches
 }
 
-const Toaster = ({ ...props }: ToasterProps) => {
+const Toaster = ({ aboveBottomNav = false, ...props }: ToasterProps & { aboveBottomNav?: boolean }) => {
   const isMobileViewport = useSyncExternalStore(subscribeViewportChange, getIsMobileViewport)
 
   return (
@@ -30,9 +30,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       closeButton
       // sonner 默认把关闭按钮读作英文 "Close toast"（HELE-24 M2）。
       containerAriaLabel="通知"
-      position={isMobileViewport ? "top-center" : "bottom-right"}
+      position={isMobileViewport ? (aboveBottomNav ? "bottom-center" : "top-center") : "bottom-right"}
       offset={16}
-      mobileOffset={{ top: MOBILE_TOP_OFFSET }}
+      mobileOffset={aboveBottomNav ? { bottom: "calc(72px + env(safe-area-inset-bottom))" } : { top: MOBILE_TOP_OFFSET }}
       richColors
       className="toaster group"
       icons={{

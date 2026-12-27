@@ -178,22 +178,14 @@ describe('GeneralSettings', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('主题与语言下拉框使用同一宽度，左缘才不会错位', () => {
+  it('renders three theme previews and keeps the language select width', () => {
     installMockStore()
     render(<GeneralSettings />)
-    // jsdom 不做布局，只能锁住等宽类名；真实几何由 Playwright settings-responsive 覆盖。
-    expect(document.querySelector('#theme')).toHaveClass('w-44')
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
+    expect(screen.getByTestId('theme-option-system')).toBeChecked()
+    expect(screen.getByTestId('theme-option-light')).not.toBeChecked()
+    expect(screen.getByTestId('theme-option-dark')).not.toBeChecked()
     expect(document.querySelector('#language')).toHaveClass('w-44')
-  })
-
-  it('shows the current theme value', () => {
-    installMockStore()
-    render(<GeneralSettings />)
-    const selects = document.querySelectorAll('[data-testid="mock-select"]')
-    const themeSelect = Array.from(selects).find(
-      (el) => el.getAttribute('data-value') === 'system',
-    )
-    expect(themeSelect).toBeTruthy()
   })
 
   it('calls patchCategory with the new theme when Dark is selected', async () => {
@@ -201,7 +193,7 @@ describe('GeneralSettings', () => {
     const user = userEvent.setup()
     render(<GeneralSettings />)
 
-    await user.click(screen.getByTestId('select-option-dark'))
+    await user.click(screen.getByTestId('theme-option-dark'))
 
     expect(patchCategory).toHaveBeenCalledWith('ui', { theme: 'dark' })
   })
@@ -221,7 +213,7 @@ describe('GeneralSettings', () => {
     const patchCategory = installMockStore()
     patchCategory.mockRejectedValueOnce(new Error('save failed'))
     render(<GeneralSettings />)
-    await userEvent.setup().click(screen.getByTestId('select-option-dark'))
+    await userEvent.setup().click(screen.getByTestId('theme-option-dark'))
     expect(toast.error).toHaveBeenCalled()
   })
 

@@ -247,7 +247,7 @@ const startReview = () => {
 
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
-      <PageContainer size="wide" className="space-y-4 py-4 sm:py-6">
+      <PageContainer size="wide" className="max-w-6xl space-y-5 py-5 sm:space-y-7 sm:py-8">
         <PageHeader
           eyebrow="检查完善"
           icon={ShieldCheck}
@@ -265,7 +265,7 @@ const startReview = () => {
         {isGuest ? (
           <>
             <SectionCard title="登录后使用提交前检查">
-              <p className="text-body-sm text-muted-foreground">
+              <p className="text-body-sm leading-relaxed text-secondary-text">
                 登录后开启 AI 审阅；下方格式自检本地可用
               </p>
               <Button asChild className="mt-3 min-h-[44px]">
@@ -305,7 +305,7 @@ const startReview = () => {
             {runFailureText ? (
               runFailure.isModelUnavailable ? (
                 <SectionCard title={runFailure.title}>
-                  <p className="text-body-sm text-muted-foreground">{runFailure.detail}</p>
+                  <p className="text-body-sm leading-relaxed text-secondary-text">{runFailure.detail}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button asChild className="min-h-[44px]">
                       <Link to="/app/settings" search={{ tab: 'agent' }}>配置自己的模型</Link>
@@ -328,7 +328,7 @@ const startReview = () => {
               )
             ) : null}
 
-            <div className="grid min-w-0 gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+            <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(280px,32%)_minmax(0,1fr)]">
               <div className="min-w-0 space-y-4">
                 {optionsQuery.isPending ? (
                   <SectionCard title="检查范围">
@@ -369,7 +369,7 @@ const startReview = () => {
 
                 {!modelReady && !settingsPending ? (
                   <SectionCard title="还差一个模型">
-                    <p className="text-body-sm text-muted-foreground">需配置 AI 模型后运行审阅</p>
+                    <p className="text-body-sm leading-relaxed text-secondary-text">需配置 AI 模型后运行审阅</p>
                     <Button asChild variant="outline" className="mt-3 min-h-[44px] w-full">
                       <Link to="/app/settings" search={{ tab: 'agent' }}>去设置模型</Link>
                     </Button>

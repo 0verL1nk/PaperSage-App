@@ -70,7 +70,7 @@ async function mockSettingsPageAPIs(page: Page) {
     }))
 }
 
-test('设置页窄屏六页签不挤压不溢出，主题/语言下拉框等宽对齐', async ({ page }) => {
+test('设置页窄屏六页签不挤压不溢出，主题预览等宽且语言下拉框可用', async ({ page }) => {
   test.setTimeout(180_000)
   const unmockedApiRequests: string[] = []
   await page.route('**/api/**', async (route) => {
@@ -85,14 +85,16 @@ test('设置页窄屏六页签不挤压不溢出，主题/语言下拉框等宽�
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 })
     await page.goto('/app/settings')
     await expect(page.getByRole('tab', { name: '常规' })).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('#theme')).toBeVisible()
+    await expect(page.getByRole('radiogroup')).toBeVisible()
 
     const geometry = await page.evaluate(() => {
       const list = document.querySelector<HTMLElement>('[role="tablist"]')!
       const tabs = [...list.querySelectorAll<HTMLElement>('[role="tab"]')]
-      const theme = document.querySelector<HTMLElement>('#theme')!
+      const themeGroup = document.querySelector<HTMLElement>('[role="radiogroup"]')!
+      const themeRects = [...themeGroup.querySelectorAll<HTMLElement>('[role="radio"]')].map(
+        (item) => item.getBoundingClientRect(),
+      )
       const language = document.querySelector<HTMLElement>('#language')!
-      const themeRect = theme.getBoundingClientRect()
       const languageRect = language.getBoundingClientRect()
       const tabRects = tabs.map((tab) => tab.getBoundingClientRect())
       const hint = document.querySelector<HTMLElement>('[data-testid="tab-scroll-hint"]')!
@@ -109,10 +111,12 @@ test('设置页窄屏六页签不挤压不溢出，主题/语言下拉框等宽�
           Math.max(...tabRects.map((rect) => rect.right)) -
           Math.min(...tabRects.map((rect) => rect.left)),
         hintOpacity: Number(getComputedStyle(hint).opacity),
-        themeWidth: themeRect.width,
+        themeCount: themeRects.length,
+        themeMinWidth: Math.min(...themeRects.map((rect) => rect.width)),
+        themeMaxWidth: Math.max(...themeRects.map((rect) => rect.width)),
+        themeRight: Math.max(...themeRects.map((rect) => rect.right)),
+        themeGroupLeft: themeGroup.getBoundingClientRect().left,
         languageWidth: languageRect.width,
-        themeLeft: themeRect.left,
-        languageLeft: languageRect.left,
         documentOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
       }
     })
@@ -120,14 +124,14 @@ test('设置页窄屏六页签不挤压不溢出，主题/语言下拉框等宽�
     expect(geometry.tabCount, `六个页签 at ${width}px`).toBe(6)
     expect(geometry.clippedTabs, `页签文字不得被截断 at ${width}px`).toEqual([])
     expect(geometry.listRight, `页签行不得超出视口 at ${width}px`).toBeLessThanOrEqual(width + 1)
+    expect(geometry.themeCount, `三张主题预览 at ${width}px`).toBe(3)
+    expect(geometry.themeGroupLeft, `主题预览不得超出左缘 at ${width}px`).toBeGreaterThanOrEqual(0)
+    expect(geometry.themeRight, `主题预览不得超出视口 at ${width}px`).toBeLessThanOrEqual(width + 1)
     expect(
-      Math.abs(geometry.themeWidth - geometry.languageWidth),
-      `主题/语言下拉框必须等宽 at ${width}px`,
+      geometry.themeMaxWidth - geometry.themeMinWidth,
+      `三张主题预览必须等宽 at ${width}px`,
     ).toBeLessThanOrEqual(1)
-    expect(
-      Math.abs(geometry.themeLeft - geometry.languageLeft),
-      `主题/语言下拉框左缘必须对齐 at ${width}px`,
-    ).toBeLessThanOrEqual(1)
+    expect(geometry.languageWidth, `语言下拉框可见 at ${width}px`).toBeGreaterThan(0)
     expect(geometry.documentOverflow, `设置页不得整页横向溢出 at ${width}px`).toBe(false)
 
     if (width < 640) {

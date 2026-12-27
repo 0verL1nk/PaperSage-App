@@ -39,14 +39,12 @@ test.describe('Settings (real backend)', () => {
     await page.goto('/app/settings')
 
     // Theme is on the General tab
-    const themeTrigger = page.locator('#theme')
-    await expect(themeTrigger).toBeVisible({ timeout: 10_000 })
-    await themeTrigger.click()
+    await expect(page.getByRole('radiogroup')).toBeVisible({ timeout: 10_000 })
     // Appearance 文案已 i18n（zh: 深色 / en: Dark），双语匹配
-    await page.getByRole('option', { name: /^深色$|^Dark$/ }).click()
+    await page.getByRole('radio', { name: /^深色$|^Dark$/ }).click()
 
     // Reload
     await page.reload()
-    await expect(page.locator('#theme')).toContainText(/深色|Dark/, { timeout: 10_000 })
+    await expect(page.getByRole('radio', { name: /^深色$|^Dark$/ })).toBeChecked({ timeout: 10_000 })
   })
 })
