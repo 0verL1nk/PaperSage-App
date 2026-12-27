@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
@@ -6,6 +6,10 @@ import type { ReactNode } from 'react'
 import '@/i18n'
 import { MainLayout } from './MainLayout'
 import { useSessionStore } from '@/store'
+import { useSettingsStore } from '@/store/settings-store'
+import { getSettings, type AllSettings } from '@/services/settings-api'
+
+vi.mock('@/services/settings-api', () => ({ getSettings: vi.fn() }))
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string; [key: string]: unknown }) => <a href={to} {...props}>{children}</a>,
@@ -94,5 +98,39 @@ describe('MainLayout 顶栏', () => {
 
     expect(screen.getByRole('button', { name: /用户菜单/ })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '游客模式，登录后同步到云端' })).not.toBeInTheDocument()
+  })
+})
+
+describe('桌面侧栏偏好', () => {
+  it('设置较晚返回时，保留本次收放与键盘焦点，下次进入按已存偏好打开', async () => {
+    const user = userEvent.setup()
+    useSessionStore.setState({ isGuest: false })
+    useSettingsStore.getState().clear()
+    let resolve!: (settings: AllSettings) => void
+    const pending = new Promise<AllSettings>(done => { resolve = done })
+    vi.mocked(getSettings).mockReturnValueOnce(pending)
+    const layout = renderLayout()
+    const expand = () => screen.getByRole('button', { name: '展开侧栏' })
+    const collapse = () => screen.getByRole('button', { name: '收起侧栏' })
+    await user.click(collapse())
+    expect(expand()).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(collapse()).toHaveFocus()
+
+    await act(async () => {
+      resolve({
+        ui: { theme: 'system', language: 'zh-CN', sidebar_collapsed: true },
+        editor: { font_size: 14, tab_size: 2, auto_save: true, auto_save_interval: 30, word_wrap: true },
+        agent: {
+          providers: [], active_provider_id: '', temperature: 0.7, writing_style: 'academic', memory_enabled: true,
+        },
+      })
+    })
+    expect(useSettingsStore.getState().settings?.ui.sidebar_collapsed).toBe(true)
+    expect(collapse()).toHaveFocus()
+    layout.unmount()
+    renderLayout()
+    expect(expand()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
   })
 })

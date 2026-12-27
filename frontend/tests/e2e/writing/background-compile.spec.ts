@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import {
   MOCK_PROJECT,
@@ -9,11 +9,22 @@ import {
   seedAuthTokens,
 } from '../helpers'
 
+// Keep the engine busy through navigation, even on a slow machine. The
+// product still owns cancellation, completion, notification and PDF restore.
+async function installBackgroundJob(page: Page, target: 'switch' | 'list') {
+  let finish!: () => void
+  const destinationReady = new Promise<void>(resolve => { finish = resolve })
+  await installBrowserCompile(page, {
+    delayMs: 2_500, jobId: `bg-job-${target}`, buildId: `bg-build-${target}`, destinationReady,
+  })
+  return finish
+}
+
 test.describe('Background browser compile', () => {
   test('keeps compiling on the prepare page, toasts on finish, and restores the PDF on return', async ({ page }) => {
     await seedAuthTokens(page)
     await mockWritingPageAPIs(page)
-    await installBrowserCompile(page, { delayMs: 2_500, jobId: 'bg-job-switch', buildId: 'bg-build-switch' })
+    const finishCompile = await installBackgroundJob(page, 'switch')
 
     await page.goto(WRITING_URL)
     await page.getByTestId('compile-button').click()
@@ -21,7 +32,9 @@ test.describe('Background browser compile', () => {
 
     await page.getByRole('button', { name: '写作准备' }).click()
     await expect(page).toHaveURL(new RegExp(`/project/${TEST_PROJECT_ID}/prepare$`))
-    // The engine keeps running after the writing page unmounted.
+    await expect(page.getByRole('heading', { name: '梳理研究思路' })).toBeVisible()
+    await expect(page.getByTestId('compile-button')).toHaveCount(0)
+    finishCompile()
     await expect(page.getByText('《Test Project》PDF 编译完成')).toBeVisible({ timeout: 20_000 })
 
     await page.getByRole('button', { name: '论文撰写' }).click()
@@ -33,21 +46,36 @@ test.describe('Background browser compile', () => {
   test('keeps compiling on the project list and restores the PDF on return', async ({ page }) => {
     await seedAuthTokens(page)
     await mockWritingPageAPIs(page)
-    await page.route('**/api/v1/projects', async (route) => {
+    await page.route('**/api/v1/projects/', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ code: 200, data: [MOCK_PROJECT], info: '' }),
       })
     })
-    await installBrowserCompile(page, { delayMs: 2_500, jobId: 'bg-job-list', buildId: 'bg-build-list' })
+    const finishCompile = await installBackgroundJob(page, 'list')
 
     await page.goto(WRITING_URL)
     await page.getByTestId('compile-button').click()
     await expect(page.getByText('fixture engine running')).toBeVisible({ timeout: 15_000 })
 
-    await page.getByRole('button', { name: '返回项目列表' }).click()
+    // Compact desktop opens the rail in a sheet. Wide windows have it inline.
+    const back = { name: '返回项目列表', exact: true }
+    if (await page.evaluate(() => window.innerWidth < 1024)) {
+      await page.getByRole('button', back).click()
+    } else {
+      const rail = page.getByRole('complementary').getByRole('link', back)
+      if (await rail.isVisible()) {
+        await rail.click()
+      } else {
+        await page.getByRole('button', { name: '展开侧栏' }).click()
+        await page.getByRole('dialog').getByRole('link', back).click()
+      }
+    }
     await expect(page).toHaveURL(/\/app\/projects$/)
+    await expect(page.getByRole('main').getByRole('heading', { name: '所有项目' })).toBeVisible()
+    await expect(page.getByTestId('compile-button')).toHaveCount(0)
+    finishCompile()
     await expect(page.getByText('《Test Project》PDF 编译完成')).toBeVisible({ timeout: 20_000 })
 
     await page.goBack()

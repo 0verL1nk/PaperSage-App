@@ -30,8 +30,10 @@ async function mockAppShell(page: Page) {
     }))
   await page.route('**/api/v1/projects/groups**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [], info: '' }) }))
-  await page.route((url) => url.pathname === '/api/v1/projects', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [], info: '' }) }))
+  await page.route((url) => url.pathname === '/api/v1/projects/' && !url.search, (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { code: 200, data: [], info: '' } })
+      : route.fallback())
 }
 
 test('规范库手机端卡片不溢出，场景筛选可在卡片内横滑', async ({ page }) => {

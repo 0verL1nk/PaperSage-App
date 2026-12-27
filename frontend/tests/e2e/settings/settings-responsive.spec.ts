@@ -46,8 +46,10 @@ async function mockSettingsPageAPIs(page: Page) {
     }))
   await page.route('**/api/v1/projects/groups**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [], info: '' }) }))
-  await page.route((url) => url.pathname === '/api/v1/projects', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [], info: '' }) }))
+  await page.route((url) => url.pathname === '/api/v1/projects/' && !url.search, (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { code: 200, data: [], info: '' } })
+      : route.fallback())
   // 「AI 用量」页签点开会拉个人用量；返回空报告即可。
   await page.route('**/api/v1/ai-usage**', (route) =>
     route.fulfill({
