@@ -8,6 +8,7 @@ import { CheckCircle2, XCircle, Loader2, MailCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { verifyEmail } from '@/services/auth-api'
 import { useSessionStore } from '@/store'
+import { AuthShell } from './auth-shell'
 
 type VerifyState = 'pending' | 'success' | 'error'
 
@@ -40,35 +41,36 @@ export function VerifyEmailPage() {
   }, [search.token])
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-background">
-      <div className="w-full max-w-sm rounded-3xl border border-border/40 bg-card p-10 text-center shadow-sm">
-        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/5 text-primary/70">
-          {state === 'pending' && <Loader2 className="h-8 w-8 animate-spin stroke-[1.5]" />}
-          {state === 'success' && <CheckCircle2 className="h-8 w-8 stroke-[1.5] text-success" />}
-          {state === 'error' && <XCircle className="h-8 w-8 stroke-[1.5] text-destructive" />}
-        </div>
-        <h2 className="mb-2 text-lg font-semibold text-foreground">
-          {state === 'pending' && '正在验证…'}
-          {state === 'success' && '邮箱验证成功'}
-          {state === 'error' && '验证失败'}
-        </h2>
-        <p className="mb-8 text-[13px] leading-relaxed text-muted-foreground">
-          {state === 'pending' && '请稍候，正在完成验证。'}
-          {state === 'success' && guestImportPending && '账号已激活。游客项目仍保存在当前浏览器本机；登录后可以先检查，再确认导入到账号。'}
-          {state === 'success' && !guestImportPending && '你的账号已激活，现在可以使用学校邮箱登录 PaperSage。'}
-          {state === 'error' && (message || '验证链接无效或已过期，请重新注册或重发验证邮件。')}
-        </p>
+    <AuthShell>
+      <div className="space-y-7">
+        <header className="space-y-3">
+          <div className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            {state === 'pending' && <Loader2 aria-hidden className="size-5 animate-spin" />}
+            {state === 'success' && <CheckCircle2 aria-hidden className="size-5 text-success" />}
+            {state === 'error' && <XCircle aria-hidden className="size-5 text-destructive" />}
+          </div>
+          <h1 className="text-[30px] font-bold leading-[1.3] tracking-[-0.03em] text-foreground">
+            {state === 'pending' && '正在验证…'}
+            {state === 'success' && '邮箱验证成功'}
+            {state === 'error' && '验证失败'}
+          </h1>
+          <p className="text-body-sm leading-6 text-muted-foreground">
+            {state === 'pending' && '请稍候，正在完成验证。'}
+            {state === 'success' && guestImportPending && '账号已激活。游客项目仍保存在当前浏览器本机；登录后可以先检查，再确认导入到账号。'}
+            {state === 'success' && !guestImportPending && '你的账号已激活，现在可以使用学校邮箱登录 PaperSage。'}
+            {state === 'error' && (message || '验证链接无效或已过期，请重新注册或重发验证邮件。')}
+          </p>
+        </header>
         {state !== 'pending' && (
           <Button
-            size="sm"
-            className="min-h-[44px] rounded-full px-6"
+            className="h-[44px] w-full"
             onClick={() => navigate({ to: '/auth' })}
           >
-            <MailCheck className="mr-1.5 h-3.5 w-3.5" />
+            <MailCheck className="mr-1.5 size-4" />
             去登录
           </Button>
         )}
       </div>
-    </div>
+    </AuthShell>
   )
 }

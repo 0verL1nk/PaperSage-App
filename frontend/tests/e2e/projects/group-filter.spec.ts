@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 import { loginAs, e2eEnv } from '../helpers'
+import { projectEntry } from './project-list'
 
 /**
  * Group filter — verifies the segmented-control chips on the
@@ -22,7 +23,7 @@ test.describe('Project group filter', () => {
     const projectId = e2eEnv('E2E_PROJECT_ID')
     await loginAs(page)
     // Wait for the initial list to render
-    await expect(page.getByText('default-project')).toBeVisible({ timeout: 10_000 })
+    await expect(projectEntry(page, 'default-project')).toBeVisible({ timeout: 10_000 })
 
     const filter = page.getByRole('group', { name: '按分组筛选项目' })
 
@@ -30,9 +31,13 @@ test.describe('Project group filter', () => {
     // because it belongs to this group
     await filter.getByRole('radio', { name: 'e2e-default-group', exact: true }).click()
 
+    await expect(filter.getByRole('radio', { name: 'e2e-default-group', exact: true })).toBeChecked()
+    await expect(projectEntry(page, 'default-project')).toBeVisible()
+
     // Click "全部" to verify the filter toggles back
     await filter.getByRole('radio', { name: '全部' }).click()
-    await expect(page.getByText('default-project')).toBeVisible()
+    await expect(filter.getByRole('radio', { name: '全部' })).toBeChecked()
+    await expect(projectEntry(page, 'default-project')).toBeVisible()
     // Sanity: project id was set
     expect(projectId).not.toBe('')
   })

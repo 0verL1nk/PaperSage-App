@@ -49,6 +49,17 @@ afterEach(() => {
 })
 
 describe('Toaster 全局定位', () => {
+  it('手机设置页通知在页签与重试按钮下方，离开设置恢复常规定位', async () => {
+    stubViewport(true)
+    const view = render(<Toaster aboveBottomNav />)
+    act(() => { toast.error('网络连接失败') })
+    const toaster = await waitFor(() => queryToaster(view.container))
+    expect(toaster).toHaveAttribute('data-y-position', 'bottom')
+    expect(toaster.style.getPropertyValue('--mobile-offset-bottom')).toContain('72px')
+    view.rerender(<Toaster />)
+    await waitFor(() => expect(queryToaster(view.container)).toHaveAttribute('data-y-position', 'top'))
+  })
+
   it('桌面端显示在右下角，四边留白 16px', async () => {
     stubViewport(false)
     const toaster = await renderToaster()

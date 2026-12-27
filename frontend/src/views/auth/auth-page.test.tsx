@@ -78,10 +78,10 @@ describe('AuthPage', () => {
     })
   })
 
-  it('is a single-focus card: default code login, no stacked tab groups', () => {
+  it('is a single-focus layout: default code login, no stacked tab groups', () => {
     renderAuthPage()
 
-    expect(screen.getByRole('heading', { name: '登录' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '登录 PaperSage' })).toBeVisible()
     expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(screen.queryByText('账号登录')).not.toBeInTheDocument()
     expect(screen.queryByText('注册新账号')).not.toBeInTheDocument()
@@ -137,7 +137,7 @@ describe('AuthPage', () => {
     expect(screen.queryByLabelText('确认密码')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '已有账号？返回登录' }))
-    expect(screen.getByRole('heading', { name: '登录' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '登录 PaperSage' })).toBeVisible()
     expect(screen.getByLabelText('邮箱')).toHaveValue('student@example.edu.cn')
   })
 

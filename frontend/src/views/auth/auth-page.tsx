@@ -1,12 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useState, type ChangeEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { CircleAlert, Eye, EyeOff, HardDrive } from 'lucide-react'
+import { CircleAlert, Eye, EyeOff } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
@@ -22,7 +21,6 @@ import { FrontendApiError } from '@/services'
 import { getEmailDomains, resendVerification } from '@/services/auth-api'
 import { initializeGuestWorkspace } from '@/services/guest-local-workspace'
 import { ApiTargetToggle } from '@/components/shared/api-target-toggle'
-import { BrandMark } from '@/components/shared/brand-mark'
 import { isDesktop } from '@/lib/desktop'
 import { DesktopAppMenu, WindowControls } from '@/components/desktop/desktop-titlebar'
 import { getApiTarget } from '@/lib/env'
@@ -36,6 +34,7 @@ import {
   type RegisterFormValues,
 } from '@/types/auth'
 import { activateLocalGuestSession, setSessionTokens, useSessionStore } from '@/store'
+import { AuthShell } from './auth-shell'
 
 type AuthMode = 'login' | 'register'
 type LoginMethod = 'code' | 'password'
@@ -382,7 +381,7 @@ export function AuthPage() {
   }
 
   const register = mode === 'register'
-  const title = register ? '创建账号' : '登录'
+  const title = register ? '创建账号' : '登录 PaperSage'
   const subtitle = register
     ? '邮箱验证并设置密码'
     : getApiTarget() === 'online'
@@ -393,36 +392,16 @@ export function AuthPage() {
   const sendLabel = cooldown > 0 ? `重新发送 ${cooldown}s` : '获取验证码'
 
   return (
-    <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-background font-sans">
-      {/* 银灰色系 Mesh 背景 (适配明暗主题) */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-        <div data-testid="auth-background-orb" className="auth-aurora auth-mesh absolute -left-[22%] -top-[25%] h-[78%] w-[86%] rounded-full opacity-60 blur-[96px]" />
-        <div className="auth-aurora-warm auth-mesh-reverse absolute -bottom-[20%] -right-[20%] h-[72%] w-[78%] rounded-full opacity-50 blur-[100px]" />
-        <div className="auth-aurora-cool auth-mesh absolute right-[4%] top-[12%] h-[52%] w-[54%] rounded-full opacity-40 blur-[90px] [animation-delay:-11s]" />
+    <div className="relative h-full w-full bg-background font-sans">
+      <AuthShell footer={!isDesktop() ? <ApiTargetToggle prominent /> : undefined}>
+        <section className="space-y-7" aria-labelledby="auth-title">
+          <header className="space-y-2">
+            <h1 id="auth-title" className="text-h1 font-bold tracking-tight text-foreground">{title}</h1>
+            <p className="text-body-sm leading-6 text-muted-foreground">{subtitle}</p>
+          </header>
 
-        <div className="auth-grid absolute inset-0 opacity-70" />
-
-        {/* 微弱噪点层提升质感 */}
-        <div className="absolute inset-0 bg-noise opacity-[0.03] mix-blend-overlay dark:opacity-[0.05]" />
-      </div>
-
-      <div className="relative z-10 flex h-full min-h-0 w-full flex-col overflow-y-auto overscroll-contain">
-        <div className="auth-page-content mx-auto my-auto w-full max-w-[400px] px-4 py-10 sm:px-0">
-          {/* 品牌：轻量 lockup，宽度与卡片对齐 */}
-          <div className="mb-6 flex items-center justify-center gap-2.5">
-            <BrandMark className="size-9 rounded-[10px] shadow-sm" />
-            <span className="text-h3 tracking-[-0.02em] text-foreground">PaperSage</span>
-          </div>
-
-          <Card className="gap-0 py-0 shadow-sm">
-            <CardContent className="p-6 sm:p-8">
-              <header className="space-y-2">
-                <h1 className="text-h2 text-foreground">{title}</h1>
-                <p className="text-body-sm text-muted-foreground">{subtitle}</p>
-              </header>
-
-              {register ? (
-                <form noValidate onSubmit={handleRegisterSubmit} className="mt-6 space-y-4">
+          {register ? (
+                <form noValidate onSubmit={handleRegisterSubmit} className="space-y-4">
                   <FormError message={formError} />
                   <Field
                     label="邮箱"
@@ -521,7 +500,7 @@ export function AuthPage() {
               ) : (
                 <>
                   {loginMethod === 'password' ? (
-                    <form noValidate onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
+                    <form noValidate onSubmit={handleLoginSubmit} className="space-y-4">
                       <FormError message={formError} />
                       <Field
                         label="邮箱或用户名"
@@ -597,7 +576,7 @@ export function AuthPage() {
                       )}
                     </form>
                   ) : (
-                    <form noValidate onSubmit={handleCodeSubmit} className="mt-6 space-y-4">
+                    <form noValidate onSubmit={handleCodeSubmit} className="space-y-4">
                       <FormError message={formError} />
                       <Field
                         label="邮箱"
@@ -684,7 +663,7 @@ export function AuthPage() {
                   <div className="relative my-6" aria-hidden="true">
                     <Separator />
                     <span className="absolute inset-0 flex items-center justify-center">
-                      <span className="bg-card px-2.5 text-caption text-muted-foreground">或</span>
+                      <span className="bg-background px-2.5 text-caption text-muted-foreground">或</span>
                     </span>
                   </div>
 
@@ -701,9 +680,8 @@ export function AuthPage() {
                     disabled={guestStarting}
                     loading={guestStarting}
                     aria-label="以游客身份免注册体验"
-                    className="h-[44px] w-full gap-2"
+                    className="h-[44px] w-full"
                   >
-                    <HardDrive aria-hidden />
                     免注册体验
                   </Button>
                   <p className="mt-2 text-center text-caption text-muted-foreground">
@@ -712,28 +690,20 @@ export function AuthPage() {
                 </>
               )}
 
-              {!register && codeLoginAvailable && (
-                <div className="mt-6 border-t border-border/60 pt-4 text-center">
-                  <Button
-                    type="button"
-                    variant="link"
-                    onClick={() => switchMode('register')}
-                    className={textSwitchClass}
-                  >
-                    用密码注册新账号
-                  </Button>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {!isDesktop() && (
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-              <ApiTargetToggle prominent />
+          {!register && codeLoginAvailable && (
+            <div className="text-center">
+              <Button
+                type="button"
+                variant="link"
+                onClick={() => switchMode('register')}
+                className={textSwitchClass}
+              >
+                用密码注册新账号
+              </Button>
             </div>
           )}
-        </div>
-      </div>
+        </section>
+      </AuthShell>
 
       {isDesktop() && (
         <>

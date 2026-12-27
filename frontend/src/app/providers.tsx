@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from '@/components/ui/sonner'
-import { AppRouterProvider } from '@/app/router'
+import { useRouterState } from '@tanstack/react-router'
+import { AppRouterProvider, router } from '@/app/router'
 import { UpdateDialog } from '@/components/desktop/update-dialog'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { TopProgressBar } from '@/components/shared'
@@ -13,6 +14,12 @@ const queryClient = createQueryClient()
 
 restoreSessionState()
 
+// 设置页的横向页签和用量重试位于顶部，手机通知放在底部导航上方。
+function Notifications() {
+  const settings = useRouterState({ router, select: state => state.location.pathname === '/app/settings' })
+  return <Toaster aboveBottomNav={settings} />
+}
+
 export function AppProviders() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -24,7 +31,7 @@ export function AppProviders() {
             <TopProgressBar />
           </TooltipProvider>
         </div>
-        <Toaster />
+        <Notifications />
       </ThemeProvider>
     </QueryClientProvider>
   )

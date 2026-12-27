@@ -46,7 +46,7 @@ test('auth and browser-local guest entry remain usable on narrow phones through 
       await page.reload({ waitUntil: 'domcontentloaded' })
     }
     await page.goto('/auth', { waitUntil: 'domcontentloaded' })
-    await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '登录 PaperSage', exact: true })).toBeVisible()
     // 单焦点：三组堆叠分段控件必须彻底消失。
     await expect(page.getByRole('tab')).toHaveCount(0)
     const backendToggle = page.getByRole('button', { name: /切换服务器，当前：在线/ })
@@ -102,12 +102,11 @@ test('auth and browser-local guest entry remain usable on narrow phones through 
   expect(unmockedApiRequests, 'auth and local guest entry must not make unmocked API calls').toEqual([])
 })
 
-test('auth aurora is animated by default and quiet for reduced-motion preference', async ({ page }) => {
+test('auth artwork is decorative and carries no interactive semantics', async ({ page }) => {
   await page.goto('/auth', { waitUntil: 'domcontentloaded' })
-  const orb = page.getByTestId('auth-background-orb')
-  await expect(orb).toBeVisible()
-  expect(await orb.evaluate((element) => getComputedStyle(element).animationName)).toContain('auth-mesh-drift')
-
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  expect(await orb.evaluate((element) => getComputedStyle(element).animationName)).toBe('none')
+  const art = page.getByTestId('auth-art')
+  await expect(art).toBeVisible()
+  await expect(art).toHaveAttribute('alt', '')
+  expect(await art.evaluate((element) => element.closest('[aria-hidden="true"]') !== null)).toBe(true)
+  await expect(page.getByTestId('auth-background-orb')).toHaveCount(0)
 })

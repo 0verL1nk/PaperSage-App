@@ -41,7 +41,7 @@ test('登录页与应用壳共用品牌图标，游客顶栏只留一个登录�
   // 规范库游客态：整页已是登录引导，不再挂一个永远点不动的「新建规范包」。
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/app/norms')
-  await expect(page.getByRole('heading', { name: '登录后使用学术规范库' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '登录后使用规范库' })).toBeVisible()
   await expect(page.getByRole('button', { name: /新建规范包/ })).toHaveCount(0)
 
   expect(unmockedApiRequests, 'guest chrome must not call the API').toEqual([])

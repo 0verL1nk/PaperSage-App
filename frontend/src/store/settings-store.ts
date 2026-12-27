@@ -59,6 +59,11 @@ function readGuestSettings(): AllSettings {
   }
 }
 
+// Use the same guest record on the first paint, without reapplying theme or language.
+export function readGuestSidebarPreference() {
+  return readGuestSettings().ui.sidebar_collapsed === true
+}
+
 function writeGuestSettings(settings: AllSettings) {
   try {
     window.localStorage.setItem(GUEST_SETTINGS_KEY, JSON.stringify({ ui: settings.ui, editor: settings.editor }))
