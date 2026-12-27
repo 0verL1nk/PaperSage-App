@@ -1,0 +1,12 @@
+<resources>
+    <color name="page">#FFFFFF</color>
+    <color name="ink">#191E33</color>
+    <color name="muted">#515E7C</color>
+    <color name="line">#E2E5F0</color>
+    <color name="indigo">#4D50C8</color>
+    <color name="on_indigo">#FFFFFF</color>
+    <color name="wash">#EEF0FF</color>
+    <color name="warning">#963D18</color>
+    <color name="on_warning">#FFF3E7</color>
+    <bool name="light_bars">true</bool>
+</resources>

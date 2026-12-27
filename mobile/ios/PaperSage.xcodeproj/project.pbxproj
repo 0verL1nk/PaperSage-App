@@ -1,0 +1,490 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		3430061844C8948BB3B7463D = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+			path = "PaperSage.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		304476785B8F12383C4EFB35 = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = "PaperSageTests.xctest";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		6D64A5EE3D4875588BFD6DFD = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.text-based-dylib-definition";
+			name = "libsqlite3.tbd";
+			path = "usr/lib/libsqlite3.tbd";
+			sourceTree = SDKROOT;
+		};
+		88C558AEE6E305B4E63CB9A3 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.c.h";
+			path = "Notebook.h";
+			sourceTree = "<group>";
+		};
+		93A1732AE86C82F8990800AE = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.c.c";
+			path = "Notebook.c";
+			sourceTree = "<group>";
+		};
+		3E66E30771BD9259F8DDECBC = {
+			isa = PBXGroup;
+			children = (
+				88C558AEE6E305B4E63CB9A3,
+				93A1732AE86C82F8990800AE,
+			);
+			sourceTree = "<group>";
+			path = Storage;
+		};
+		03E50C0316269662505F53A8 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "DraftEditor.swift";
+			sourceTree = "<group>";
+		};
+		7A55CE296FE5C499728F41D7 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "DraftStore.swift";
+			sourceTree = "<group>";
+		};
+		5DF0E366AEA98B913B38B470 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "ImportReader.swift";
+			sourceTree = "<group>";
+		};
+		BD70A310F2F30DD5291DD366 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "LibraryView.swift";
+			sourceTree = "<group>";
+		};
+		0126FF4E26AE010984440793 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Manuscript.swift";
+			sourceTree = "<group>";
+		};
+		69A32DF5D1B8294BAEF32EFD = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "PaperSageApp.swift";
+			sourceTree = "<group>";
+		};
+		7001FD949ADC72402381882D = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "WritingSession.swift";
+			sourceTree = "<group>";
+		};
+		EF7D667ADCC0FF9AB0015757 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "WritingView.swift";
+			sourceTree = "<group>";
+		};
+		E168023F9DC92EEADA07B116 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "ImportTests.swift";
+			sourceTree = "<group>";
+		};
+		C4B775A5CAE93A759F8B7B3B = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "SessionTests.swift";
+			sourceTree = "<group>";
+		};
+		8BB3F411D212AC49B6678B6F = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "StoreTests.swift";
+			sourceTree = "<group>";
+		};
+		D4642721A5F75547AE24D1AC = {
+			isa = PBXGroup;
+			children = (
+				03E50C0316269662505F53A8,
+				7A55CE296FE5C499728F41D7,
+				5DF0E366AEA98B913B38B470,
+				BD70A310F2F30DD5291DD366,
+				0126FF4E26AE010984440793,
+				69A32DF5D1B8294BAEF32EFD,
+				7001FD949ADC72402381882D,
+				EF7D667ADCC0FF9AB0015757,
+				3E66E30771BD9259F8DDECBC,
+			);
+			sourceTree = "<group>";
+			path = PaperSage;
+		};
+		57A7379DFB5669B6B503F5AC = {
+			isa = PBXGroup;
+			children = (
+				E168023F9DC92EEADA07B116,
+				C4B775A5CAE93A759F8B7B3B,
+				8BB3F411D212AC49B6678B6F,
+			);
+			sourceTree = "<group>";
+			path = PaperSageTests;
+		};
+		2D17C89EB2C5B87E8B0EC3B6 = {
+			isa = PBXGroup;
+			children = (
+				6D64A5EE3D4875588BFD6DFD,
+			);
+			sourceTree = "<group>";
+			name = Frameworks;
+		};
+		5151B46607EBC8890D8DFCC2 = {
+			isa = PBXGroup;
+			children = (
+				3430061844C8948BB3B7463D,
+				304476785B8F12383C4EFB35,
+			);
+			sourceTree = "<group>";
+			name = Products;
+		};
+		DC76E9F0C0006E8F919E0C51 = {
+			isa = PBXGroup;
+			children = (
+				D4642721A5F75547AE24D1AC,
+				57A7379DFB5669B6B503F5AC,
+				2D17C89EB2C5B87E8B0EC3B6,
+				5151B46607EBC8890D8DFCC2,
+			);
+			sourceTree = "<group>";
+		};
+		D799BAE6088A90139B415FCC = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0;
+			proxyType = 1;
+			remoteGlobalIDString = D030939A2B5961B59D76D475;
+			remoteInfo = PaperSage;
+		};
+		DE58E2B17C19600779694943 = {
+			isa = PBXTargetDependency;
+			target = D030939A2B5961B59D76D475;
+			targetProxy = D799BAE6088A90139B415FCC;
+		};
+		89E1FD6268CC0F221A2BE178 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				GCC_C_LANGUAGE_STANDARD = c11;
+				GCC_WARN_UNINITIALIZED_AUTOS = "YES_AGGRESSIVE";
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+			};
+			name = Debug;
+		};
+		E6DE6C99132752C914FEF632 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				GCC_C_LANGUAGE_STANDARD = c11;
+				GCC_WARN_UNINITIALIZED_AUTOS = "YES_AGGRESSIVE";
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+			name = Release;
+		};
+		F8C70E4123C9AE82C42562CC = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				89E1FD6268CC0F221A2BE178,
+				E6DE6C99132752C914FEF632,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		12386CFF64E795949FB1D430 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				MARKETING_VERSION = "0.1.0";
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_BUNDLE_IDENTIFIER = "org.papersage.local.writer";
+				INFOPLIST_KEY_CFBundleDisplayName = PaperSage;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				SWIFT_OBJC_BRIDGING_HEADER = "PaperSage/Storage/Notebook.h";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Debug;
+		};
+		FE4435E7D471AC323D37C252 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				MARKETING_VERSION = "0.1.0";
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_BUNDLE_IDENTIFIER = "org.papersage.local.writer";
+				INFOPLIST_KEY_CFBundleDisplayName = PaperSage;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				SWIFT_OBJC_BRIDGING_HEADER = "PaperSage/Storage/Notebook.h";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Release;
+		};
+		CFBACFF09C1D0FDFF625C768 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				12386CFF64E795949FB1D430,
+				FE4435E7D471AC323D37C252,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		70257B998F1B61C9A2CAD763 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				MARKETING_VERSION = "0.1.0";
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_BUNDLE_IDENTIFIER = "org.papersage.local.writer.tests";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PaperSage.app/PaperSage";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+			};
+			name = Debug;
+		};
+		F094F1478DF94F45541C7E51 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				MARKETING_VERSION = "0.1.0";
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_BUNDLE_IDENTIFIER = "org.papersage.local.writer.tests";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PaperSage.app/PaperSage";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+			};
+			name = Release;
+		};
+		DEE204E2E6E9E54FA0382638 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				70257B998F1B61C9A2CAD763,
+				F094F1478DF94F45541C7E51,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		33244288B0B0757FB3B5BE3E = {
+			isa = PBXBuildFile;
+			fileRef = 03E50C0316269662505F53A8;
+		};
+		91E88966BC2DA0C694EE7074 = {
+			isa = PBXBuildFile;
+			fileRef = 7A55CE296FE5C499728F41D7;
+		};
+		AEAFDD27423859340BBB6E4E = {
+			isa = PBXBuildFile;
+			fileRef = 5DF0E366AEA98B913B38B470;
+		};
+		15174DB6C3537DAE3F557459 = {
+			isa = PBXBuildFile;
+			fileRef = BD70A310F2F30DD5291DD366;
+		};
+		C4DA275A0A768DF44D611271 = {
+			isa = PBXBuildFile;
+			fileRef = 0126FF4E26AE010984440793;
+		};
+		F51E2376D1BA961E502EB69D = {
+			isa = PBXBuildFile;
+			fileRef = 69A32DF5D1B8294BAEF32EFD;
+		};
+		92BC666EA7845F24C8547B8E = {
+			isa = PBXBuildFile;
+			fileRef = 7001FD949ADC72402381882D;
+		};
+		E0503E41FA426AF14F3F4B9B = {
+			isa = PBXBuildFile;
+			fileRef = EF7D667ADCC0FF9AB0015757;
+		};
+		2A0A4105D26EDFBC75D9ED4A = {
+			isa = PBXBuildFile;
+			fileRef = 93A1732AE86C82F8990800AE;
+		};
+		15771D40D807D874D1337506 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				33244288B0B0757FB3B5BE3E,
+				91E88966BC2DA0C694EE7074,
+				AEAFDD27423859340BBB6E4E,
+				15174DB6C3537DAE3F557459,
+				C4DA275A0A768DF44D611271,
+				F51E2376D1BA961E502EB69D,
+				92BC666EA7845F24C8547B8E,
+				E0503E41FA426AF14F3F4B9B,
+				2A0A4105D26EDFBC75D9ED4A,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8A15503113D2F8582E6E9A7C = {
+			isa = PBXBuildFile;
+			fileRef = 6D64A5EE3D4875588BFD6DFD;
+		};
+		17903C2900B6A0071EE12453 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8A15503113D2F8582E6E9A7C,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7424F4C83133FEB2A64EF9CD = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D030939A2B5961B59D76D475 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CFBACFF09C1D0FDFF625C768;
+			buildPhases = (
+				15771D40D807D874D1337506,
+				17903C2900B6A0071EE12453,
+				7424F4C83133FEB2A64EF9CD,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = PaperSage;
+			productName = PaperSage;
+			productReference = 3430061844C8948BB3B7463D;
+			productType = "com.apple.product-type.application";
+		};
+		4E4EBBCA4CD4911F8E055328 = {
+			isa = PBXBuildFile;
+			fileRef = E168023F9DC92EEADA07B116;
+		};
+		52E362E9A0E45AE45CDB97A1 = {
+			isa = PBXBuildFile;
+			fileRef = C4B775A5CAE93A759F8B7B3B;
+		};
+		3D379B78EA8BF2ADB4492A45 = {
+			isa = PBXBuildFile;
+			fileRef = 8BB3F411D212AC49B6678B6F;
+		};
+		B7712512F43C51F9DDD40591 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4E4EBBCA4CD4911F8E055328,
+				52E362E9A0E45AE45CDB97A1,
+				3D379B78EA8BF2ADB4492A45,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AD4DAF7BD58BCCAC6DC412A1 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F8CCA1CD6C3E2D9B088D42CD = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1E82844496A25AD4287DE9EF = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DEE204E2E6E9E54FA0382638;
+			buildPhases = (
+				B7712512F43C51F9DDD40591,
+				AD4DAF7BD58BCCAC6DC412A1,
+				F8CCA1CD6C3E2D9B088D42CD,
+			);
+			buildRules = ();
+			dependencies = (
+				DE58E2B17C19600779694943,
+			);
+			name = PaperSageTests;
+			productName = PaperSageTests;
+			productReference = 304476785B8F12383C4EFB35;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		98F54143AB4E86B28C3AFEE0 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = NO;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					D030939A2B5961B59D76D475 = {
+						CreatedOnToolsVersion = "16.0";
+					};
+					1E82844496A25AD4287DE9EF = {
+						CreatedOnToolsVersion = "16.0";
+						TestTargetID = D030939A2B5961B59D76D475;
+					};
+				};
+			};
+			buildConfigurationList = F8C70E4123C9AE82C42562CC;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				en,
+				Base,
+			);
+			mainGroup = DC76E9F0C0006E8F919E0C51;
+			productRefGroup = 5151B46607EBC8890D8DFCC2;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D030939A2B5961B59D76D475,
+				1E82844496A25AD4287DE9EF,
+			);
+		};
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0;
+}

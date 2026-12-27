@@ -1,0 +1,7 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:minHeight="72dp" android:orientation="vertical" android:paddingVertical="14dp">
+    <TextView android:id="@+id/name" style="@style/Text"
+        android:textStyle="bold" android:ellipsize="middle" android:maxLines="1" />
+    <TextView android:id="@+id/detail" style="@style/Text.Meta" android:layout_marginTop="4dp" />
+</LinearLayout>
