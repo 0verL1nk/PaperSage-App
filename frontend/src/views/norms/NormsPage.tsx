@@ -87,18 +87,20 @@ function GuestNormsGate() {
       {/* 整页已经是登录引导，右上角再放一个置灰的「新建规范包」只会让人以为坏了。 */}
       <NormsPageHeader />
 
-      <Card className="rounded-2xl border-border/50 shadow-sm">
-        <CardContent className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
-          <BookMarked className="size-8 text-primary" />
-          <h2 className="text-lg font-semibold">登录后使用学术规范库</h2>
-          <p className="max-w-sm text-sm leading-6 text-muted-foreground">
-            登录后可管理规范包，并在写作与检查中采用
-          </p>
-          <Button asChild className="min-h-[44px]">
-            <Link to="/auth">去登录</Link>
-          </Button>
-        </CardContent>
-      </Card>
+      <div className="flex flex-1 flex-col items-center justify-center pb-16 text-center">
+        <div className="relative h-[104px] w-[92px]" aria-hidden="true">
+          <span className="absolute inset-x-2 top-0 h-full rotate-3 rounded-xl border border-border bg-card" />
+          <span className="absolute inset-x-1 top-1 h-full -rotate-2 rounded-xl border border-border bg-card" />
+          <img src="/art/book-5.webp" alt="" className="relative size-full rounded-xl object-cover shadow-sm ring-1 ring-black/5" />
+        </div>
+        <h2 className="mt-7 text-[22px] font-semibold tracking-[-0.02em] text-foreground">登录后使用规范库</h2>
+        <p className="mt-2 max-w-sm text-body-sm leading-6 text-muted-foreground">
+          在不同项目中选择并复用写作规范。
+        </p>
+        <Button asChild className="mt-6 min-h-[44px] px-6">
+          <Link to="/auth">登录</Link>
+        </Button>
+      </div>
     </div>
   )
 }

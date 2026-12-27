@@ -34,10 +34,10 @@ test.describe('Settings (real backend)', () => {
     await page.goto('/app/settings')
 
     // 进入通用标签，把主题切到 dark
-    const themeSelect = page.getByRole('combobox').first()
-    await expect(themeSelect).toBeVisible({ timeout: 10_000 })
-    await themeSelect.click()
-    await page.getByRole('option', { name: /深色|Dark/ }).click()
+    const dark = page.getByRole('radiogroup').getByRole('radio', { name: /^(深色|Dark)$/ })
+    await expect(dark).toBeVisible({ timeout: 10_000 })
+    await dark.click()
+    await expect(dark).toBeChecked()
 
     // 显式等 PATCH 落库再刷新（固定 sleep 在慢 CI 上会抢跑丢掉变更）
     await expect
@@ -56,10 +56,9 @@ test.describe('Settings (real backend)', () => {
       .toBe('dark')
     await page.reload()
 
-    const selectAgain = page.getByRole('combobox').first()
-    await expect(selectAgain).toBeVisible({ timeout: 10_000 })
-    // combobox 的当前值应包含 dark（或对应中文标签）
-    const value = await selectAgain.textContent()
-    expect(value ?? '').toMatch(/深色|Dark|dark/)
+    await expect(dark).toBeVisible({ timeout: 10_000 })
+    await expect(dark).toBeChecked()
+    await expect(dark).toHaveText(/深色|Dark|dark/)
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/)
   })
 })

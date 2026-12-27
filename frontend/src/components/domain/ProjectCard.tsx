@@ -1,20 +1,25 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
 import { useDeleteProject } from '@/services/projects-api'
 import type { Project } from '@/types/projects'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { StatusBadge } from '@/components/shared'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { FolderGit2, MoreHorizontal, PenLine, Trash2 } from 'lucide-react'
+import { ArrowRight, MoreHorizontal, Trash2 } from 'lucide-react'
 
 interface ProjectCardProps {
   /** The project to display */
   project: Project
+  primary?: boolean
+  single?: boolean
+  layout?: 'cover' | 'row' | 'grid'
+  artwork?: number
   /** Callback when clicked */
   onClick?: () => void
   /** 快捷直达写作页；未传时不渲染，避免调用方被路由依赖污染。 */
@@ -31,7 +36,7 @@ function formatUpdatedAt(value: string): string {
   return `${date.getMonth() + 1} 月 ${date.getDate()} 日更新`
 }
 
-export function ProjectCard({ project, onClick, onContinue }: ProjectCardProps) {
+export function ProjectCard({ project, onClick, onContinue, primary, single, layout, artwork = 0 }: ProjectCardProps) {
   const deleteProject = useDeleteProject(project.id)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
@@ -39,70 +44,82 @@ export function ProjectCard({ project, onClick, onContinue }: ProjectCardProps) 
     await deleteProject.mutateAsync()
   }
 
-  const scenarioLabel = project.scenario === 'intro_paper' ? '学术小论文' : '本科毕业论文'
-  const updatedLabel = formatUpdatedAt(project.updated_at)
+  const { i18n } = useTranslation()
+  const en = i18n?.language?.startsWith('en')
+  const cover = layout === 'cover' || single
+  const grid = layout === 'grid'
+  const scenarioLabel = en ? (project.scenario === 'intro_paper' ? 'Research paper' : 'Undergraduate thesis') : project.scenario === 'intro_paper' ? '学术小论文' : '本科毕业论文'
+  const updatedLabel = en && Number.isFinite(Date.parse(project.updated_at))
+    ? new Date(project.updated_at).toLocaleDateString() : formatUpdatedAt(project.updated_at)
+  const metadata = [scenarioLabel, project.group?.name].filter(Boolean).join(' · ')
+  const action = onContinue ? (en ? 'Open editor' : '进入撰写') : (en ? 'Open project' : '打开项目')
 
+  const more = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          aria-label={en ? `More actions for ${project.name}` : `${project.name} 的更多操作`}
+          className="size-[44px] text-muted-foreground"
+        >
+          <MoreHorizontal className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem variant="destructive" onSelect={() => setShowDeleteConfirm(true)}>
+          <Trash2 className="size-3.5" />{en ? 'Delete project' : '删除项目'}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+  const actions = <>
+    {onContinue && <Button variant={primary ? 'default' : 'ghost'} onClick={onContinue} aria-label={action}
+      className="size-[44px] p-0"><ArrowRight /></Button>}
+    {more}
+  </>
   return (
     <>
-      <div className="group relative flex h-full min-h-[200px] flex-col rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-border-strong hover:shadow-sm">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <FolderGit2 className="size-4" strokeWidth={1.5} />
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                aria-label={`${project.name} 的更多操作`}
-                className="relative z-20 size-[44px] rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive lg:size-7"
-              >
-                <MoreHorizontal className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem variant="destructive" onSelect={() => setShowDeleteConfirm(true)}>
-                <Trash2 className="size-3.5" />删除项目
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+      {cover ? <article data-project-cover className={cn('project-cover relative flex min-h-[198px] flex-col items-start justify-center overflow-hidden rounded-2xl p-5',
+        single ? 'sm:min-h-[296px] sm:p-11' : 'sm:min-h-[230px] sm:px-9 sm:py-7')}>
+        <img src={single ? '/art/lake-single.webp' : '/art/lake.webp'} alt=""
+          className="absolute inset-0 -z-10 size-full object-cover object-right" />
+        <div className="max-w-full pr-10 text-body-sm [overflow-wrap:anywhere]">
+          {metadata}
         </div>
-
-        <h3 className="mt-3 text-body font-medium tracking-tight text-foreground">
-          {/* 标题按钮的伪元素铺满整张卡片，让卡片可点且不把嵌套按钮塞进 role=button */}
-          <button
-            type="button"
-            onClick={onClick}
-            title={project.name}
-            className="w-full text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:underline focus-visible:decoration-primary"
-          >
-            <span className="line-clamp-2">{project.name}</span>
+        <h2 className={cn('mt-3 w-full text-h1 font-manuscript font-semibold sm:w-[54%]', single ? 'sm:mt-6 sm:text-display' : 'sm:text-h1')}>
+          <button type="button" onClick={onClick} title={project.name}
+            className="block max-w-full rounded text-left text-balance leading-snug [overflow-wrap:anywhere] hover:underline">
+            {project.name}
           </button>
-        </h3>
-
-        <p className="mt-1 line-clamp-2 min-h-[2.6rem] text-body-sm text-muted-foreground">
-          {project.description || <span className="italic">暂无详细描述</span>}
+        </h2>
+        <p className="mt-1 max-w-full text-body-sm [overflow-wrap:anywhere] sm:max-w-[52%]">
+          {updatedLabel}
         </p>
-
-        <div className="mt-auto space-y-2 border-t border-border pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <StatusBadge tone="neutral">{scenarioLabel}</StatusBadge>
-              {project.group ? (
-                <span className="max-w-[100px] truncate rounded-md bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">
-                  {project.group.name}
-                </span>
-              ) : null}
-            </div>
-            <span className="shrink-0 text-caption text-muted-foreground">{updatedLabel}</span>
+        <Button className="mt-7 bg-cover-action text-cover-paper hover:bg-cover-action/90 active:bg-cover-action/90"
+          aria-label={action} onClick={onContinue ?? onClick}>{action}<ArrowRight aria-hidden /></Button>
+        {single && <div className="absolute right-2 top-2 rounded-lg bg-cover-paper/90">{more}</div>}
+      </article> : <article className={cn('relative flex min-w-0 gap-x-4', grid ? 'flex-col' : 'min-h-[80px] items-center py-3')}>
+        <img alt="" loading="lazy" src={`/art/${grid ? 'wide' : 'book'}-${artwork % 6}.webp`}
+          className={cn('shrink-0 object-cover', grid ? 'mb-3 aspect-video w-full rounded-xl' : 'h-[50px] w-10 rounded-md')} />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-body font-semibold">
+            <button type="button" onClick={onClick} title={project.name}
+              className="block w-full rounded text-left leading-normal [overflow-wrap:anywhere] after:absolute after:inset-0 hover:text-primary">
+              {project.name}
+            </button>
+          </h3>
+          <div className={cn('flex items-center', grid ? 'flex-wrap gap-x-1' : 'mt-1')}>
+            <p className="min-w-0 grow text-body-sm text-muted-foreground [overflow-wrap:anywhere]">
+              {metadata}{!grid && updatedLabel && <span className="sm:hidden"> · {updatedLabel}</span>}
+            </p>
+            {grid && actions}
           </div>
-          {onContinue ? (
-            <Button variant="outline" size="sm" className="relative z-20 w-full" onClick={onContinue}>
-              <PenLine className="mr-1.5 size-3.5" />
-              继续写作
-            </Button>
-          ) : null}
         </div>
-      </div>
+        {!grid && <>
+          <span className="hidden shrink-0 text-body-sm text-muted-foreground sm:inline">{updatedLabel}</span>
+          {actions}
+        </>}
+      </article>}
 
       <ConfirmDialog
         open={showDeleteConfirm}

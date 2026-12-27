@@ -11,9 +11,9 @@ import { loginAs, logout, e2eEnv, waitForEmailCode } from '../helpers'
 test.describe('Auth flow (real backend)', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
-  test('login page is a single-focus card without stacked tab groups', async ({ page }) => {
+  test('login page is a single-focus layout without stacked tab groups', async ({ page }) => {
     await page.goto('/auth')
-    await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '登录 PaperSage', exact: true })).toBeVisible()
     await expect(page.getByRole('tab')).toHaveCount(0)
     // 默认走邮箱验证码，密码登录只是轻文字切换。
     await expect(page.getByLabel('邮箱', { exact: true })).toBeVisible()

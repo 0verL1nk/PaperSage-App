@@ -10,7 +10,7 @@ test.use({ storageState: { cookies: [], origins: [] } })
  * 「可见」）。HELE-100 移除了 Tabs 与 SmoothHeight，但「按钮底边不得被
  * 祖先裁掉」这条底线要留一个像素级断言。
  */
-test('submit button is never clipped by its card', async ({ page }) => {
+test('submit button is never clipped by its panel or ancestors', async ({ page }) => {
   // 669px：事故报告的视口宽度
   await page.setViewportSize({ width: 669, height: 900 })
   await page.goto('/auth')
@@ -26,40 +26,60 @@ test('submit button is never clipped by its card', async ({ page }) => {
   await page.getByRole('button', { name: '用密码注册新账号' }).click()
   await page.waitForTimeout(500)
 
-  const clipPx = await page.evaluate(() => {
-    const card = document.querySelector('[data-slot="card"]') as HTMLElement | null
-    const btn = [...document.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('创建账号'),
-    )
-    if (!card || !btn) return null
-    return Math.round(btn.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom)
+  const panel = page.getByRole('region', { name: '创建账号' })
+  const submit = panel.locator('form').getByRole('button', { name: '创建账号', exact: true })
+  await expect(submit).toBeEnabled()
+  await submit.scrollIntoViewIfNeeded()
+  await expect(submit).toBeInViewport({ ratio: 1 })
+  const bounds = await submit.evaluate(button => {
+    const rect = button.getBoundingClientRect()
+    const panel = button.closest('section')
+    if (!panel) return null
+    const clipped: string[] = []
+    for (let el = button.parentElement; el; el = el.parentElement) {
+      const { overflowY, overflowX } = getComputedStyle(el)
+      const box = el.getBoundingClientRect()
+      const top = box.top + el.clientTop
+      const left = box.left + el.clientLeft
+      if ((overflowY !== 'visible' && (rect.top < top - 0.5 || rect.bottom > top + el.clientHeight + 0.5))
+        || (overflowX !== 'visible' && (rect.left < left - 0.5 || rect.right > left + el.clientWidth + 0.5))) {
+        clipped.push(el.tagName)
+      }
+    }
+    return { bottom: rect.bottom - panel.getBoundingClientRect().bottom, clipped }
   })
-  expect(clipPx).not.toBeNull()
-  expect(clipPx as number).toBeLessThanOrEqual(0, '按钮底边不得越过卡片底边（会被裁掉）')
+  expect(bounds).not.toBeNull()
+  expect(bounds!.bottom).toBeLessThanOrEqual(0)
+  expect(bounds!.clipped).toEqual([])
+  // An empty submit must reach validation without sending a registration.
+  await submit.click()
+  await expect(panel.getByLabel('邮箱', { exact: true })).toHaveAttribute('aria-invalid', 'true')
 })
 
-test('card height follows the panel that is actually shown', async ({ page }) => {
+test('panel height follows the panel that is actually shown', async ({ page }) => {
   await page.setViewportSize({ width: 669, height: 900 })
   await page.goto('/auth')
   await expect(page.getByRole('button', { name: '登录或注册' })).toBeVisible({ timeout: 15_000 })
   await page.waitForTimeout(500)
-  const H = () =>
-    page.evaluate(() => {
-      const card = document.querySelector('[data-slot="card"]') as HTMLElement | null
-      return card ? Math.round(card.getBoundingClientRect().height) : -1
-    })
+  const panelHeight = async (name: string) => {
+    const panel = page.getByRole('region', { name, exact: true })
+    await expect(panel.locator('form')).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    return panel.evaluate(el => Math.round(el.getBoundingClientRect().height))
+  }
 
-  const login = await H()
+  const login = await panelHeight('登录 PaperSage')
   await page.getByRole('button', { name: '用密码注册新账号' }).click()
   await page.waitForTimeout(500)
-  const register = await H()
+  const register = await panelHeight('创建账号')
   await page.getByRole('button', { name: '已有账号？返回登录' }).click()
   await page.waitForTimeout(500)
-  const back = await H()
+  const back = await panelHeight('登录 PaperSage')
 
   // 密码登录面板比注册面板矮/高都可能，关键是卡片高度必须跟着实际面板走：
   // 既不能焊死在历史最大值（只涨不缩），也不能在换面板时被裁。
   expect(login).toBeGreaterThan(0)
   expect(register).toBeGreaterThan(0)
+  expect(Math.abs(register - login)).toBeGreaterThan(1)
   expect(Math.abs(back - login)).toBeLessThanOrEqual(1, '切回登录后卡片应回到原高度')
 })

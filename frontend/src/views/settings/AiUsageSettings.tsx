@@ -67,16 +67,16 @@ export function AiUsageSettings() {
 
   if (usageQuery.isError) {
     return (
-      <Card>
-        <CardContent className="flex flex-col items-center gap-3 p-8 text-center">
-          <TriangleAlert className="size-8 text-destructive" />
-          <p className="text-sm font-medium">{t('settings.aiUsageLoadFailed')}</p>
-          <p className="text-xs text-muted-foreground">{friendlyErrorMessage(usageQuery.error)}</p>
-          <Button size="sm" variant="outline" onClick={() => void usageQuery.refetch()}>
-            <RefreshCw className="mr-1 size-3.5" />{t('settings.aiUsageRetry')}
-          </Button>
-        </CardContent>
-      </Card>
+      <div role="alert" className="flex flex-wrap items-start gap-3 rounded-xl border border-warning/20 bg-warning/10 p-4 sm:flex-nowrap sm:items-center">
+        <TriangleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-warning sm:mt-0" />
+        <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere] max-sm:basis-3/4">
+          <p className="text-body-sm font-semibold text-foreground">{t('settings.aiUsageLoadFailed')}</p>
+          <p className="text-caption leading-relaxed text-muted-foreground">{friendlyErrorMessage(usageQuery.error)}</p>
+        </div>
+        <Button size="sm" variant="outline" onClick={() => void usageQuery.refetch()} className="min-h-[44px] shrink-0 max-sm:ml-auto">
+          <RefreshCw aria-hidden className="mr-1 size-3.5" />{t('settings.aiUsageRetry')}
+        </Button>
+      </div>
     )
   }
 

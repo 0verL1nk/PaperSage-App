@@ -105,7 +105,8 @@ test('project workspace stages, writing editor, and reference library fit phone/
           .map((element) => Number(element.getBoundingClientRect().height.toFixed(1)))
         return {
           headerBottom: header?.bottom ?? 0,
-          navBottom: nav?.bottom ?? 0,
+          navTop: nav?.height ? nav.top : window.innerHeight,
+          mainBottom: main?.bottom ?? 0,
           mainTop: main?.top ?? 0,
           editorRight: editor?.right ?? 0,
           editorExists: Boolean(editor),
@@ -113,13 +114,14 @@ test('project workspace stages, writing editor, and reference library fit phone/
           controlHeights: [...new Set(controls)],
         }
       })
-      expect(geometry.mainTop, `${route.path} main should start below fixed workspace chrome at ${viewport.name}`).toBeGreaterThanOrEqual(Math.max(geometry.headerBottom, geometry.navBottom))
+      expect(geometry.mainTop, `${route.path} main should start below fixed workspace chrome at ${viewport.name}`).toBeGreaterThanOrEqual(geometry.headerBottom)
+      expect(geometry.mainBottom, `${route.path} content must clear bottom navigation at ${viewport.name}`).toBeLessThanOrEqual(geometry.navTop + 1)
       if (route.path === 'writing' && geometry.editorExists) {
         expect(geometry.editorRight, `editor should stay within viewport at ${viewport.name}`).toBeLessThanOrEqual(viewport.width + 1)
       }
       if (viewport.width < 1024) {
         // HELE-79 硬红线：手机端顶部固定区 ≤ 96px，同行控件视觉等高。
-        expect(geometry.chromeTotal, `${route.path} mobile top chrome must stay within 96px at ${viewport.name}`).toBeLessThanOrEqual(96)
+        expect(geometry.chromeTotal, `${route.path} mobile chrome must stay within 96px at ${viewport.name}`).toBeLessThanOrEqual(96)
         expect(geometry.controlHeights.length, `${route.path} top bar controls must share one visual height at ${viewport.name}`).toBe(1)
         // 体验走查：顶栏控件必须同时是 ≥44px 的触控目标（伪元素扩热区不算）
         expect(Math.min(...geometry.controlHeights), `${route.path} top bar touch targets at ${viewport.name}`).toBeGreaterThanOrEqual(44)

@@ -30,7 +30,15 @@ vi.mock('@/services/projects-api', () => ({
 }))
 
 // Mock lucide icons
-vi.mock('lucide-react', () => ({
+vi.mock('@/services/files-api', () => ({
+  useDocuments: () => ({ data: [
+    { id: 'a', projectId: 'proj-123', name: '本项目笔记.txt', size: 10 },
+    { id: 'b', projectId: 'another', name: '其他项目笔记.txt', size: 15 },
+    { id: 'c', name: '来源不明.txt', size: 5 },
+  ] }),
+}))
+vi.mock('lucide-react', async importOriginal => ({
+  ...await importOriginal<typeof import('lucide-react')>(),
   FolderOpen: () => <span>FolderOpen</span>,
   FolderGit2: () => <span>FolderGit2</span>,
   MoreHorizontal: () => <span>MoreHorizontal</span>,
@@ -212,6 +220,14 @@ describe('ProjectListPage', () => {
     expect(mockNavigate).toHaveBeenCalledWith({
       to: '/project/$projectId',
       params: { projectId },
+    })
+    expect(screen.getByText('本项目笔记.txt')).toBeVisible()
+    expect(screen.queryByText('其他项目笔记.txt')).toBeNull()
+    expect(screen.queryByText('来源不明.txt')).toBeNull()
+    expect(screen.queryByText(/上次位置|继续写作|第\s*\d+\s*行/)).toBeNull()
+    screen.getByRole('button', { name: '进入撰写' }).click()
+    expect(mockNavigate).toHaveBeenLastCalledWith({
+      to: '/project/$projectId/writing', params: { projectId },
     })
   })
 })

@@ -112,8 +112,10 @@ describe('TrashPage', () => {
     renderWithItems([])
 
     await waitFor(() => {
-      expect(screen.getByText('回收站是空的')).toBeInTheDocument()
+      expect(screen.getByText('没有待恢复的项目')).toBeInTheDocument()
     })
+    expect(screen.getByText('近期删除的项目会出现在这里。')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '返回项目' })).toHaveAttribute('href', '/app/projects')
   })
 
   it('shows the failure reason inside the dialog and stays open', async () => {

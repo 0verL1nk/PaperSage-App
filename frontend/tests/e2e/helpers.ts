@@ -31,7 +31,7 @@ export const API_LATEX_COMPILE = `**/api/v1/projects/${TEST_PROJECT_ID}/latex/co
 export const API_AUTH_LOGIN = '**/api/v1/auth/login'
 
 /** 浏览器 LaTeX 引擎替身：先报一轮进度，延迟后返回 fixture PDF（或按 abort 信号中止）。 */
-function browserEngineModule(pdfBase64: string, delayMs: number): string {
+function browserEngineModule(pdfBase64: string, delayMs: number, deferred: boolean): string {
   return `
     const pdf = Uint8Array.from(atob(${JSON.stringify(pdfBase64)}), (char) => char.charCodeAt(0))
     export async function compileLatexInBrowser(_files, _rootFile, _compiler, options = {}) {
@@ -43,6 +43,8 @@ function browserEngineModule(pdfBase64: string, delayMs: number): string {
           reject(new DOMException('Aborted', 'AbortError'))
         }, { once: true })
       })
+      ${deferred ? 'await window.waitForCompileDestination()' : ''}
+      if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
       return { pdf, log: 'fixture log' }
     }
   `
@@ -56,10 +58,15 @@ export async function installBrowserCompile(page: Page, options: {
   delayMs: number
   jobId: string
   buildId?: string
+  // Let the test hold the fixture engine until the destination is actually open.
+  destinationReady?: Promise<void>
 }): Promise<void> {
+  if (options.destinationReady) {
+    await page.exposeFunction('waitForCompileDestination', () => options.destinationReady)
+  }
   const pdfBase64 = (await readFile(SAMPLE_PDF_PATH)).toString('base64')
   await page.route('**/src/lib/latex/swiftlatex-browser-compiler.ts*', async (route) => {
-    await route.fulfill({ status: 200, contentType: 'application/javascript', body: browserEngineModule(pdfBase64, options.delayMs) })
+    await route.fulfill({ status: 200, contentType: 'application/javascript', body: browserEngineModule(pdfBase64, options.delayMs, !!options.destinationReady) })
   })
   await page.route(`**/api/v1/projects/${TEST_PROJECT_ID}/latex/compile/browser`, async (route) => {
     await route.fulfill({
