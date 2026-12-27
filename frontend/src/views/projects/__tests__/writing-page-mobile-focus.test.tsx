@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   failedFile: 'main.tex',
   pendingCount: 0,
   autoSave: {
+    guestConflicts: [],
     setActiveFile: vi.fn(),
     applyServerContent: vi.fn(() => false),
     saveNow: vi.fn(async () => {}),

@@ -3,6 +3,7 @@ import type { Folder, ProjectDocument } from '@/types/files'
 import type { WritingState, SaveWritingState } from '@/services/writing-state-api'
 import type { LatexFileItem, LatexFileContent } from '@/services/latex-api'
 import { guestScenarioFiles } from './guest-scenarios'
+import { UserFacingError } from './errors'
 
 const DB_NAME = 'papersage-local-guest'
 const DB_VERSION = 2
@@ -19,6 +20,19 @@ interface StoredLatexFile extends LatexFileItem {
   projectId: string
   content: string
   blob?: Blob
+}
+
+/** The exact row read with the editor text. Never infer this from a later file listing. */
+export interface GuestFileSource {
+  readonly projectId: string
+  readonly fileId: string
+  readonly path: string
+}
+
+export class GuestFileChangedError extends UserFacingError {
+  constructor() {
+    super('原文件已移走、删除或被同名文件替换。修改未保存，请先下载草稿再离开。')
+  }
 }
 
 export interface GuestImportMapping {
@@ -156,6 +170,7 @@ async function withStore<T>(stores: StoreName | StoreName[], mode: IDBTransactio
     await done
     return result
   } catch (error) {
+    if (error instanceof GuestFileChangedError) throw error
     throw normalizeStorageError(error)
   } finally {
     db?.close()
@@ -422,18 +437,23 @@ export async function listGuestLatexFiles(projectId: string): Promise<LatexFileI
   })
 }
 
-export async function getGuestLatexFile(projectId: string, path: string): Promise<LatexFileContent> {
+export async function getGuestLatexFile(projectId: string, path: string): Promise<LatexFileContent & { guestSource: GuestFileSource }> {
   return withStore('latexFiles', 'readonly', async (tx) => {
     const file = await requestResult(tx.objectStore('latexFiles').index('projectPath').get([projectId, path])) as StoredLatexFile | undefined
     if (!file) throw new Error('找不到该 LaTeX 文件。')
-    return { path, content: file.content }
+    return { path, content: file.content, guestSource: { projectId, fileId: file.id, path } }
   })
 }
 
-export async function saveGuestLatexFile(projectId: string, path: string, content: string): Promise<LatexFileItem> {
+export async function saveGuestLatexFile(projectId: string, path: string, content: string, source?: GuestFileSource): Promise<LatexFileItem> {
   return withStore('latexFiles', 'readwrite', async (tx) => {
     const store = tx.objectStore('latexFiles')
     const existing = await requestResult(store.index('projectPath').get([projectId, path])) as StoredLatexFile | undefined
+    // Resolve and check inside this readwrite transaction. A rename in another
+    // tab cannot interleave between the index lookup and put.
+    if (source && (source.projectId !== projectId || source.path !== path || !existing?.id || existing.id !== source.fileId)) {
+      throw new GuestFileChangedError()
+    }
     const timestamp = now()
     const file: StoredLatexFile = { id: existing?.id ?? newId(), projectId, file_path: path, content_type: 'text/plain', size_bytes: new Blob([content]).size, last_saved_at: timestamp, content }
     store.put(file)

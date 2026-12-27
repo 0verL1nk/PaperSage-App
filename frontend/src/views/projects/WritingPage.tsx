@@ -109,6 +109,18 @@ import { loadCompileRoot, saveCompileRoot } from '@/lib/compile-root'
 import { base64File, getDesktopService, isDesktop, onDesktopFilesDropped } from '@/lib/desktop'
 import { useProject } from '@/services/projects-api'
 
+function downloadLocalBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = name
+    link.click()
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = ''
   const chunk = 0x8000
@@ -349,7 +361,14 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const isEditable = activeFilePath ? isEditableFile(activeFilePath) : false
   const { data: fileContent, isPending: isContentLoading, error: contentError, refetch: refetchFileContent } = useLatexFileContent(projectId, isEditable ? activeFilePath : null)
 
-  const fileId = files.find((file) => file.file_path === activeFilePath)?.id
+  const saveMutation = useSaveLatexFile(projectId)
+  const autoSave = useAutoSave(saveMutation)
+  const activeConflict = autoSave.guestConflicts.find((failure) => failure.filePath === activeFilePath)
+  const failedSave = activeConflict ?? (saveMutation.isError ? saveMutation.variables : autoSave.guestConflicts[0])
+  const conflict = autoSave.guestConflicts.find((failure) => failure.filePath === failedSave?.filePath)
+  const fileId = isGuest
+    ? activeConflict?.guestSource?.fileId ?? fileContent?.guestSource?.fileId
+    : files.find((file) => file.file_path === activeFilePath)?.id
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null)
   const session = useWritingEditorSession(
     editorRef, editorMountVersion,
@@ -680,8 +699,6 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const popoverIndex = Math.max(0, popoverProposals.findIndex((item) => item.id === popover?.proposalId))
   const popoverCurrent = popoverProposals[popoverIndex]
 
-  const saveMutation = useSaveLatexFile(projectId)
-  const autoSave = useAutoSave(saveMutation)
   useEffect(() => { beforeApplyRef.current = () => autoSave.saveNow() }, [autoSave])
 
   // 打开版本历史前先落盘；保存失败也打开，由面板顶部如实提示。
@@ -814,10 +831,11 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
 
   // Sync editor with loaded file content (skip if user has local edits)
   useEffect(() => {
-    if (fileContent?.content !== undefined) {
-      const applied = autoSave.applyServerContent(fileContent.content)
+    if (fileContent?.content !== undefined && fileContent.path === activeFilePathRef.current) {
+      const applied = autoSave.applyServerContent(fileContent.content, false, fileContent.guestSource)
       if (applied) {
         queueMicrotask(() => {
+          if (fileContent.path !== activeFilePathRef.current) return
           setEditorContent(fileContent.content)
           // 已经为模板指定了编译入口时，不让占位 main.tex 的内容覆盖入口的编译器。
           if (activeFilePathRef.current === 'main.tex' && !compileRootRef.current) {
@@ -908,7 +926,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     toast.success('已插入当前文件', { description: '插入后可继续编辑，Ctrl+Z 可撤销。' })
   }, [autoSave])
 
-  const handleSelectFile = useCallback((filePath: string) => {
+  const handleSelectFile = useCallback((filePath: string | null) => {
     // 手动切文件时取消尚未完成的报错跳行，避免稍后把用户强行拉回别的文件。
     pendingRevealRef.current = null
     if (pendingRevealTimerRef.current !== null) {
@@ -1347,12 +1365,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         }
         pdfBlob = await pdfEntry.async('blob')
       }
-      const url = URL.createObjectURL(pdfBlob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'output.pdf'
-      a.click()
-      URL.revokeObjectURL(url)
+      downloadLocalBlob(pdfBlob, 'output.pdf')
     } catch {
       toast.error('下载失败')
     } finally {
@@ -1532,7 +1545,8 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
 
   const handleTreeCreateFile = async (path: string, content?: string): Promise<LatexFileItem> => {
     const result: unknown = await createMutation.mutateAsync({ path, content: content ?? '' })
-    setActiveFilePath(path)
+    if (isGuest) handleSelectFile(path)
+    else setActiveFilePath(path)
     return result as LatexFileItem
   }
 
@@ -1546,6 +1560,14 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
 
   const handleTreeMoveFile = async (filePath: string, newDir: string) => {
     return moveMutation.mutateAsync({ filePath, newDir })
+  }
+
+  const selectAfterDelete = (next: string | null) => {
+    if (isGuest) handleSelectFile(next)
+    else {
+      setActiveFilePath(next)
+      activeFilePathRef.current = next
+    }
   }
 
   const handleDeleteFile = (filePath: string) => {
@@ -1566,8 +1588,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
               })
               const fallback = files.find((f) => f.file_path === 'main.tex' && f.file_path !== filePath)
               const next = sibling?.file_path ?? fallback?.file_path ?? null
-              setActiveFilePath(next)
-              activeFilePathRef.current = next
+              selectAfterDelete(next)
             }
           },
         })
@@ -1587,8 +1608,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
             if (activeFilePath?.startsWith(folderPath + '/') || activeFilePath === folderPath) {
               const fallback = files.find((f) => f.file_path === 'main.tex' && !f.file_path.startsWith(folderPath + '/'))
               const next = fallback?.file_path ?? null
-              setActiveFilePath(next)
-              activeFilePathRef.current = next
+              selectAfterDelete(next)
             }
           },
         })
@@ -1988,14 +2008,27 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         </nav>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        {saveMutation.isError && (
-          <div role="alert" className="flex shrink-0 items-center gap-2 bg-destructive/5 px-3 text-xs text-destructive">
-            <span className="min-w-0 flex-1 break-words">保存失败，请保留此页，检查{isGuest ? '浏览器存储空间' : '网络连接'}后重试。</span>
-            <Button variant="ghost" className="min-h-[44px]" onClick={() => {
-              const failed = saveMutation.variables
-              if (failed.filePath !== activeFilePath) handleSelectFile(failed.filePath)
-              else autoSave.retryFailedSave(failed)
-            }}>{saveMutation.variables.filePath !== activeFilePath ? '回到原稿' : '重试保存'}</Button>
+        {failedSave && (
+          <div role="alert" className="flex shrink-0 flex-wrap items-center gap-x-2 bg-destructive/5 px-3 text-xs text-destructive">
+            <span className="min-w-0 flex-1 basis-48 break-words py-1">
+              {conflict && !activeConflict && `「${conflict.filePath}」`}
+              {conflict ? conflict.error.message : <>保存失败，请保留此页，检查{isGuest ? '浏览器存储空间' : '网络连接'}后重试。</>}
+            </span>
+            <div className="flex items-center gap-2">
+              {activeConflict && (
+                <Button variant="ghost" className="min-h-[44px]" onClick={() => {
+                  try {
+                    downloadLocalBlob(new Blob([autoSave.getContent()], { type: 'text/plain;charset=utf-8' }), `草稿-${activeConflict.filePath.split('/').pop()}`)
+                  } catch {
+                    toast.error('未能下载草稿，请保留此页并复制正文。')
+                  }
+                }}>下载草稿</Button>
+              )}
+              <Button variant="ghost" className="min-h-[44px]" disabled={saveMutation.isPending && failedSave.filePath === activeFilePath} onClick={() => {
+                if (failedSave.filePath !== activeFilePath) handleSelectFile(failedSave.filePath)
+                else autoSave.retryFailedSave(failedSave)
+              }}>{failedSave.filePath !== activeFilePath ? '回到原稿' : '重试保存'}</Button>
+            </div>
           </div>
         )}
         <div className="flex-1 min-h-0" ref={split.container}>
@@ -2032,7 +2065,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
                   <span className="min-w-0 max-w-[200px] truncate text-xs font-medium" title={activeFilePath ?? undefined}>
                     {filesPending && !activeFilePath ? '加载中…' : activeFilePath || '无文件'}
                   </span>
-                  {isEditable && !contentError && !isContentLoading && !saveMutation.isError && (
+                  {isEditable && !contentError && !isContentLoading && !saveMutation.isError && !activeConflict && (
                     <SavingStatus isSaving={saveMutation.isPending} dirty={!!fileContent && editorContent !== fileContent.content} saved={saveMutation.isSuccess && saveMutation.variables?.filePath === activeFilePath} />
                   )}
                   {isEditable && !contentError && (
@@ -2107,9 +2140,9 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
                   <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
                     选择一个文件开始编辑
                   </div>
-                ) : (isEditable && isContentLoading) ? (
+                ) : (isEditable && isContentLoading && !activeConflict) ? (
                   <LoadingSpinner text="正在获取文件内容" className="h-full" />
-                ) : isEditable && contentError && !fileContent ? (
+                ) : isEditable && contentError && !fileContent && !activeConflict ? (
                   <div role="alert" className="flex h-full flex-col items-center justify-center gap-2 px-3 text-sm">
                     无法读取正文，请重试。
                     <Button variant="outline" className="min-h-[44px]" onClick={() => void refetchFileContent()}>重新读取</Button>
