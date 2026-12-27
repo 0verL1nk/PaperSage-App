@@ -3,6 +3,7 @@
 import { useMemo, useCallback } from 'react'
 import { Folder, FolderOpen, FolderPlus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useUploadStore } from '@/store/upload-store'
 import { useDeleteFolder } from '@/services/folders-api'
 import type { Folder as FolderType } from '@/types/files'
@@ -45,41 +46,43 @@ function FolderTreeNode({
   depth: number
   selectedFolderId: string | null
   onSelect: (id: string | null) => void
-  onDelete: (id: string) => void
+  onDelete: (folder: FolderType) => void
 }) {
   const isSelected = folder.id === selectedFolderId
   const hasChildren = folder.children && folder.children.length > 0
 
   return (
     <>
-      <button
-        type="button"
-        className={`
-          group w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md text-left text-[12px]
-          transition-colors cursor-pointer
-          ${isSelected
-            ? 'bg-primary/10 text-primary font-medium'
-            : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
-          }
-        `}
-        style={{ paddingLeft: `${depth * 16 + 8}px` }}
-        onClick={() => onSelect(folder.id)}
-      >
-        {isSelected
-          ? <FolderOpen size={13} className="shrink-0 text-primary" />
-          : <Folder size={13} className="shrink-0" />
-        }
-        <span className="truncate flex-1">{folder.name}</span>
-        <span
-          role="button"
-          tabIndex={0}
-          className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-destructive/10 hover:text-destructive transition-opacity"
-          onClick={(e) => { e.stopPropagation(); onDelete(folder.id) }}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onDelete(folder.id) } }}
+      <div className="group flex items-center gap-0.5 pr-1">
+        <button
+          type="button"
+          className={`
+            flex min-h-[36px] max-lg:min-h-[44px] min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-caption
+            transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
+            ${isSelected
+              ? 'bg-muted font-medium text-foreground'
+              : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+            }
+          `}
+          style={{ paddingLeft: `${depth * 16 + 8}px` }}
+          onClick={() => onSelect(folder.id)}
         >
-          <Trash2 size={11} />
-        </span>
-      </button>
+          {isSelected
+            ? <FolderOpen size={14} className="shrink-0 text-primary" />
+            : <Folder size={14} className="shrink-0" />
+          }
+          <span className="truncate flex-1">{folder.name}</span>
+        </button>
+        <button
+          type="button"
+          aria-label={`删除文件夹 ${folder.name}`}
+          title={`删除文件夹 ${folder.name}`}
+          className="flex size-8 max-lg:size-[44px] shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => onDelete(folder)}
+        >
+          <Trash2 size={13} />
+        </button>
+      </div>
 
       {hasChildren && folder.children!.map((child) => (
         <FolderTreeNode
@@ -98,50 +101,59 @@ function FolderTreeNode({
 export function FolderTree({ projectId, folders, onCreateFolder }: FolderTreeProps) {
   const { selectedFolderId, setSelectedFolder } = useUploadStore()
   const deleteFolderMutation = useDeleteFolder(projectId)
+  const { confirm, ConfirmDialog } = useConfirmDialog()
 
   const tree = useMemo(() => buildTree(folders), [folders])
 
-  const handleDelete = useCallback((folderId: string) => {
-    deleteFolderMutation.mutate(folderId)
-    if (selectedFolderId === folderId) {
-      setSelectedFolder(null)
-    }
-  }, [deleteFolderMutation, selectedFolderId, setSelectedFolder])
+  const handleDelete = useCallback((folder: FolderType) => {
+    confirm({
+      title: `删除文件夹「${folder.name}」？`,
+      description: '删除后无法恢复，请先确认文件夹内的资料已妥善整理。',
+      confirmText: '删除',
+      variant: 'destructive',
+      onConfirm: () => {
+        deleteFolderMutation.mutate(folder.id)
+        if (selectedFolderId === folder.id) {
+          setSelectedFolder(null)
+        }
+      },
+    })
+  }, [confirm, deleteFolderMutation, selectedFolderId, setSelectedFolder])
 
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-border/40">
-        <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">
+      <div className="flex min-h-12 items-center justify-between px-3 border-b border-border/40">
+        <span className="text-caption font-semibold text-muted-foreground">
           文件夹
         </span>
         <Button
           variant="ghost"
           size="icon-xs"
-          className="h-6 w-6 rounded-md"
+          className="size-9 max-lg:size-[44px] rounded-md text-muted-foreground hover:text-foreground"
+          aria-label="新建文件夹"
           title="新建文件夹"
           onClick={onCreateFolder}
         >
-          <FolderPlus size={13} />
+          <FolderPlus size={15} />
         </Button>
       </div>
 
       {/* All documents option */}
-      <div className="flex-1 overflow-y-auto py-1">
+      <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
         <button
           type="button"
           className={`
-            group w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md text-left text-[12px]
-            transition-colors cursor-pointer
+            flex min-h-[36px] max-lg:min-h-[44px] w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-caption
+            transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
             ${selectedFolderId === null
-              ? 'bg-primary/10 text-primary font-medium'
+              ? 'bg-muted font-medium text-foreground'
               : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
             }
           `}
-          style={{ paddingLeft: '8px' }}
           onClick={() => setSelectedFolder(null)}
         >
-          <FolderOpen size={13} className="shrink-0" />
+          <FolderOpen size={14} className="shrink-0" />
           <span className="truncate">全部资料</span>
         </button>
 
@@ -157,11 +169,12 @@ export function FolderTree({ projectId, folders, onCreateFolder }: FolderTreePro
         ))}
 
         {tree.length === 0 && (
-          <p className="text-[11px] text-muted-foreground/60 px-3 py-4 text-center">
+          <p className="text-caption text-muted-foreground px-3 py-4 text-center">
             暂无文件夹
           </p>
         )}
       </div>
+      <ConfirmDialog />
     </div>
   )
 }

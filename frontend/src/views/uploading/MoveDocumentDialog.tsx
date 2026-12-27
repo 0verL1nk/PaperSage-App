@@ -74,7 +74,7 @@ export function MoveDocumentDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[400px] p-6 rounded-2xl border border-border/40 shadow-strong bg-background gap-6">
+      <DialogContent aria-describedby={undefined} className="sm:max-w-[400px] p-6 rounded-2xl border border-border/50 shadow-strong bg-background gap-6">
         <DialogHeader>
           <DialogTitle className="text-lg font-semibold tracking-tight">
             移动{label}
@@ -117,10 +117,10 @@ export function MoveDocumentDialog({
           </div>
 
           <DialogFooter className="pt-2 sm:justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)} disabled={isPending} className="text-[13px] rounded-lg">
+            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)} disabled={isPending} className="min-h-[44px] text-[13px] rounded-lg">
               取消
             </Button>
-            <Button type="submit" disabled={isPending} className="text-[13px] rounded-lg px-6">
+            <Button type="submit" disabled={isPending} className="min-h-[44px] text-[13px] rounded-lg px-6">
               {isPending ? '移动中...' : '移动'}
             </Button>
           </DialogFooter>

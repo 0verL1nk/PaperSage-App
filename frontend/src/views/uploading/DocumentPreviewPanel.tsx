@@ -1,10 +1,11 @@
 /** Document preview panel — PDF, DOCX, and TXT rendering with zoom controls. */
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { FileText, ZoomIn, ZoomOut, RotateCcw, X, AlertTriangle } from 'lucide-react'
+import { ChevronLeft, FileText, ZoomIn, ZoomOut, RotateCcw, AlertTriangle } from 'lucide-react'
 import { Document, Page } from 'react-pdf'
 import { pdfDocumentOptions } from '@/lib/pdf/pdf-js'
 import { Button } from '@/components/ui/button'
+import { StatusBadge } from '@/components/shared'
 import { getApiUnavailableReason, getOptionalApiBaseUrl } from '@/lib/env'
 import { apiClient } from '@/services/client'
 import { fetchDocumentPreviewBlob } from '@/services/files-api'
@@ -12,6 +13,7 @@ import { useSessionStore } from '@/store'
 import { toast } from 'sonner'
 import { LoadingSpinner } from '@/components/shared/loading-spinner'
 import type { ProjectDocument } from '@/types/files'
+import { describeDocumentStatus, formatFileSize } from './constants'
 
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
@@ -38,6 +40,7 @@ function showErrorToast(message: string) {
 
 interface DocumentPreviewPanelProps {
   document: ProjectDocument
+  folderLabel?: string
   onClose: () => void
 }
 
@@ -49,17 +52,17 @@ function ZoomControls({ scale, onZoomIn, onZoomOut, onReset }: {
 }) {
   return (
     <div className="flex items-center gap-0.5 bg-muted/60 rounded-full p-0.5">
-      <Button variant="ghost" size="icon-xs" className="rounded-full" onClick={onZoomOut} disabled={scale <= ZOOM_MIN}>
-        <ZoomOut size={13} />
+      <Button variant="ghost" size="icon-xs" aria-label="缩小" className="size-9 max-lg:size-[44px] rounded-full" onClick={onZoomOut} disabled={scale <= ZOOM_MIN}>
+        <ZoomOut size={14} />
       </Button>
-      <span className="text-[10px] text-muted-foreground w-10 text-center tabular-nums select-none">
+      <span className="text-caption text-muted-foreground w-11 text-center tabular-nums select-none">
         {Math.round(scale * 100)}%
       </span>
-      <Button variant="ghost" size="icon-xs" className="rounded-full" onClick={onZoomIn} disabled={scale >= ZOOM_MAX}>
-        <ZoomIn size={13} />
+      <Button variant="ghost" size="icon-xs" aria-label="放大" className="size-9 max-lg:size-[44px] rounded-full" onClick={onZoomIn} disabled={scale >= ZOOM_MAX}>
+        <ZoomIn size={14} />
       </Button>
-      <Button variant="ghost" size="icon-xs" className="rounded-full" onClick={onReset} disabled={scale === ZOOM_DEFAULT}>
-        <RotateCcw size={12} />
+      <Button variant="ghost" size="icon-xs" aria-label="重置缩放" className="size-9 max-lg:size-[44px] rounded-full" onClick={onReset} disabled={scale === ZOOM_DEFAULT}>
+        <RotateCcw size={13} />
       </Button>
     </div>
   )
@@ -113,7 +116,7 @@ function LazyPage({ pageNumber, scale, width, className }: {
           loading={<LoadingSpinner text="渲染中" className="p-8" iconClassName="h-6 w-6" />}
         />
       ) : (
-        <div className="flex items-center justify-center h-full text-muted-foreground/30 text-[10px] bg-muted/5 rounded-sm border border-dashed border-border/20">
+        <div className="flex items-center justify-center h-full text-muted-foreground text-caption bg-muted/10 rounded-sm border border-dashed border-border/50">
           第 {pageNumber} 页
         </div>
       )}
@@ -121,11 +124,12 @@ function LazyPage({ pageNumber, scale, width, className }: {
   )
 }
 
-function PdfRenderer({ url }: { url: string }) {
+function PdfRenderer({ url, onPageCount }: { url: string; onPageCount?: (count: number) => void }) {
   const [numPages, setNumPages] = useState(0)
   const [scale, setScale] = useState(ZOOM_DEFAULT)
   const [appliedScale, setAppliedScale] = useState(ZOOM_DEFAULT)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [retryKey, setRetryKey] = useState(0)
   const [loadProgress, setLoadProgress] = useState(0)
   const [containerWidth, setContainerWidth] = useState<number | undefined>()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -176,15 +180,30 @@ function PdfRenderer({ url }: { url: string }) {
     showErrorToast(msg)
   }, [])
 
-  if (loadError) return <ErrorState message={loadError} />
+  if (loadError) {
+    return (
+      <ErrorState
+        message={loadError}
+        onRetry={() => {
+          setLoadError(null)
+          setLoadProgress(0)
+          setRetryKey((k) => k + 1)
+        }}
+      />
+    )
+  }
 
   return (
     <div className="flex flex-col h-full">
       <div ref={containerRef} className="flex-1 overflow-auto p-4">
         <Document
+          key={retryKey}
           file={fileConfig}
           options={pdfDocumentOptions}
-          onLoadSuccess={({ numPages: n }) => setNumPages(n)}
+          onLoadSuccess={({ numPages: n }) => {
+            setNumPages(n)
+            onPageCount?.(n)
+          }}
           onLoadError={handleLoadError}
           onLoadProgress={({ loaded, total }) => {
             if (total > 0) setLoadProgress((loaded / total) * 100)
@@ -204,23 +223,25 @@ function PdfRenderer({ url }: { url: string }) {
           </div>
         </Document>
       </div>
-      <div className="flex-none px-4 py-2 border-t border-border/30 flex items-center justify-center">
+      <div className="flex-none px-4 py-2 border-t border-border/40 flex items-center justify-center">
         <ZoomControls scale={scale} onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} onReset={handleReset} />
-        {numPages > 0 && (
-          <span className="text-[10px] text-muted-foreground ml-3">{numPages} 页</span>
-        )}
       </div>
     </div>
   )
 }
 
-function ErrorState({ message }: { message: string }) {
+function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="flex flex-col items-center justify-center h-full text-center p-8">
-      <div className="w-14 h-14 rounded-2xl bg-destructive/10 flex items-center justify-center mb-3">
-        <AlertTriangle size={24} className="text-destructive/70" />
+    <div className="flex flex-col items-center justify-center h-full text-center p-8 gap-3">
+      <div className="w-12 h-12 rounded-xl bg-destructive/10 flex items-center justify-center">
+        <AlertTriangle size={22} className="text-destructive" />
       </div>
-      <p className="text-sm text-muted-foreground">{message}</p>
+      <p className="text-body-sm text-muted-foreground max-w-sm break-words">{message}</p>
+      {onRetry && (
+        <Button variant="outline" className="min-h-[44px] min-w-[88px] px-5" onClick={onRetry}>
+          重试
+        </Button>
+      )}
     </div>
   )
 }
@@ -230,6 +251,7 @@ function DocxRenderer({ url }: { url: string }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [retryKey, setRetryKey] = useState(0)
   const [scale, setScale] = useState(ZOOM_DEFAULT)
   // fit-to-width：面板宽 / 纸张自然宽（Letter 816px 塞进 ~485px 的
   // 预览面板曾溢出 300+px 出横向滚动条；用 CSS zoom 缩到面板宽，
@@ -294,7 +316,7 @@ function DocxRenderer({ url }: { url: string }) {
 
     render()
     return () => { destroyed = true }
-  }, [url])
+  }, [url, retryKey])
 
   const handleZoomIn = useCallback(() => setScale((s) => Math.min(s + ZOOM_STEP, ZOOM_MAX)), [])
   const handleZoomOut = useCallback(() => setScale((s) => Math.max(s - ZOOM_STEP, ZOOM_MIN)), [])
@@ -305,7 +327,18 @@ function DocxRenderer({ url }: { url: string }) {
   const zoomRef = useRef(1)
   zoomRef.current = zoom
 
-  if (error) return <ErrorState message={error} />
+  if (error) {
+    return (
+      <ErrorState
+        message={error}
+        onRetry={() => {
+          setError(null)
+          setLoading(true)
+          setRetryKey((k) => k + 1)
+        }}
+      />
+    )
+  }
 
   return (
     <div className="flex flex-col h-full bg-background overflow-x-hidden relative">
@@ -358,6 +391,7 @@ function DocxRenderer({ url }: { url: string }) {
 function TxtRenderer({ url }: { url: string }) {
   const [text, setText] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [retryKey, setRetryKey] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -372,13 +406,24 @@ function TxtRenderer({ url }: { url: string }) {
     })
 
     return () => { cancelled = true }
-  }, [url])
+  }, [url, retryKey])
 
-  if (error) return <ErrorState message={error} />
-  if (text === null) return <div className="flex items-center justify-center h-full text-sm text-muted-foreground">加载中...</div>
+  if (error) {
+    return (
+      <ErrorState
+        message={error}
+        onRetry={() => {
+          setError(null)
+          setText(null)
+          setRetryKey((k) => k + 1)
+        }}
+      />
+    )
+  }
+  if (text === null) return <div className="flex items-center justify-center h-full text-sm text-muted-foreground">正在加载文本…</div>
 
   return (
-    <pre className="flex-1 overflow-auto p-6 text-[13px] leading-relaxed font-mono whitespace-pre-wrap break-words text-foreground/80">
+    <pre className="flex-1 overflow-auto p-5 text-[13px] leading-relaxed font-mono whitespace-pre-wrap break-words text-foreground">
       {text}
     </pre>
   )
@@ -388,26 +433,29 @@ function UnsupportedRenderer({ type }: { type: string }) {
   const ext = type.includes('/') ? type.split('/').pop() ?? type : type
   return (
     <div className="flex flex-col items-center justify-center h-full text-center p-8">
-      <div className="w-16 h-16 rounded-2xl bg-accent/10 flex items-center justify-center mb-4">
-        <FileText size={28} className="text-accent-foreground/60" />
+      <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
+        <FileText size={28} className="text-muted-foreground" />
       </div>
-      <p className="text-sm text-muted-foreground">.{ext} 文件暂不支持预览</p>
+      <p className="text-body-sm text-muted-foreground">.{ext} 文件暂不支持预览</p>
     </div>
   )
 }
 
-function PreviewContent({ doc, url }: { doc: ProjectDocument; url: string }) {
+function PreviewContent({ doc, url, onPageCount }: { doc: ProjectDocument; url: string; onPageCount?: (count: number) => void }) {
   const type = doc.type.toLowerCase()
 
-  if (type === 'application/pdf') return <PdfRenderer url={url} />
+  if (type === 'application/pdf') return <PdfRenderer url={url} onPageCount={onPageCount} />
   if (type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return <DocxRenderer url={url} />
   if (type === 'text/plain' || type === 'text/markdown') return <TxtRenderer url={url} />
   return <UnsupportedRenderer type={type} />
 }
 
-export function DocumentPreviewPanel({ document: doc, onClose }: DocumentPreviewPanelProps) {
+export function DocumentPreviewPanel({ document: doc, folderLabel, onClose }: DocumentPreviewPanelProps) {
   const isGuest = useSessionStore((state) => state.isGuest)
   const [guestPreview, setGuestPreview] = useState<{ documentId: string; url: string; error?: string } | null>(null)
+  const [guestRetryKey, setGuestRetryKey] = useState(0)
+  const [pageCountInfo, setPageCountInfo] = useState<{ documentId: string; count: number } | null>(null)
+  const statusMeta = describeDocumentStatus(doc)
 
   useEffect(() => {
     let disposed = false
@@ -427,25 +475,65 @@ export function DocumentPreviewPanel({ document: doc, onClose }: DocumentPreview
       disposed = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [doc.id, isGuest])
+  }, [doc.id, isGuest, guestRetryKey])
 
   const guestResult = guestPreview?.documentId === doc.id ? guestPreview : null
   const previewError = isGuest ? guestResult?.error ?? '' : getApiUnavailableReason()
   const previewUrl = isGuest ? guestResult?.url ?? '' : previewError ? '' : buildPreviewUrl(doc.id)
+  const visiblePageCount = pageCountInfo?.documentId === doc.id ? pageCountInfo.count : null
 
   return (
     <div className="flex flex-col h-full">
-      <div className="h-10 border-b border-border/40 flex-none flex items-center justify-between px-4 bg-card/50 backdrop-blur-sm">
-        <div className="flex items-center gap-2 min-w-0">
-          <FileText size={13} className="text-accent-foreground/60 flex-none" />
-          <span className="text-[11px] font-medium text-muted-foreground truncate">{doc.name}</span>
+      <div className="flex-none border-b border-border/50 bg-card px-3 py-2.5 space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="关闭预览并返回列表"
+              className="min-h-[44px] lg:min-h-[36px] shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+              onClick={onClose}
+            >
+              <ChevronLeft size={15} />
+              返回列表
+            </Button>
+          </div>
+          {visiblePageCount !== null && (
+            <span className="shrink-0 self-center text-caption tabular-nums text-muted-foreground px-1">
+              共 {visiblePageCount} 页
+            </span>
+          )}
         </div>
-        <Button variant="ghost" size="icon-xs" className="rounded-full" onClick={onClose}>
-          <X size={14} />
-        </Button>
+        <div className="px-1 space-y-1.5">
+          <h3 className="break-words [overflow-wrap:anywhere] text-body-sm font-semibold leading-snug text-foreground" title={doc.name}>
+            {doc.name}
+          </h3>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
+            <StatusBadge tone={statusMeta.tone} dot>{statusMeta.label}</StatusBadge>
+            {folderLabel && <span className="truncate max-w-[180px]">{folderLabel}</span>}
+            <span className="tabular-nums">{formatFileSize(doc.size)}</span>
+          </div>
+          <p className="text-caption text-muted-foreground">{statusMeta.detail}</p>
+        </div>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {previewError ? <ErrorState message={isGuest ? previewError : `预览暂时不可用：${previewError}`} /> : previewUrl ? <PreviewContent doc={doc} url={previewUrl} /> : <LoadingSpinner text="读取文件中" className="p-8" />}
+        {previewError ? (
+          <ErrorState
+            message={isGuest ? previewError : `预览暂时不可用：${previewError}`}
+            onRetry={isGuest ? () => {
+              setGuestPreview(null)
+              setGuestRetryKey((k) => k + 1)
+            } : undefined}
+          />
+        ) : previewUrl ? (
+          <PreviewContent
+            doc={doc}
+            url={previewUrl}
+            onPageCount={(count) => setPageCountInfo({ documentId: doc.id, count })}
+          />
+        ) : (
+          <LoadingSpinner text="读取文件中" className="p-8" />
+        )}
       </div>
     </div>
   )

@@ -17,22 +17,26 @@ export function BatchActionsBar({
   if (selectedCount === 0) return null
 
   return (
-    <div className="flex flex-wrap items-center gap-3 px-5 py-2 bg-accent/5 border-t border-accent/10">
-      <span className="text-[11px] font-medium text-accent-foreground">
+    <div
+      role="region"
+      aria-label="批量操作"
+      className="flex flex-wrap items-center gap-2 px-4 lg:px-5 py-2 bg-muted/40 border-t border-border/50"
+    >
+      <span className="text-caption font-medium text-foreground tabular-nums">
         已选 {selectedCount} 项
       </span>
-      <div className="flex items-center gap-1.5">
-        <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1 rounded-full border-border/40" onClick={onBatchMove}>
-          <FolderInput size={13} /> 移动
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button variant="outline" size="sm" className="min-h-[44px] lg:min-h-[36px] text-xs gap-1.5 rounded-lg border-border/60" onClick={onBatchMove}>
+          <FolderInput size={14} /> 移动
         </Button>
-        <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1 rounded-full border-border/40" onClick={onBatchRemark}>
-          <Pencil size={13} /> 备注
+        <Button variant="outline" size="sm" className="min-h-[44px] lg:min-h-[36px] text-xs gap-1.5 rounded-lg border-border/60" onClick={onBatchRemark}>
+          <Pencil size={14} /> 备注
         </Button>
-        <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1 rounded-full border-border/40 text-destructive hover:text-destructive" onClick={onBatchDelete}>
-          <Trash2 size={13} /> 删除
+        <Button variant="outline" size="sm" className="min-h-[44px] lg:min-h-[36px] text-xs gap-1.5 rounded-lg border-border/60 text-destructive hover:text-destructive" onClick={onBatchDelete}>
+          <Trash2 size={14} /> 删除
         </Button>
       </div>
-      <Button variant="ghost" size="sm" className="h-7 text-[11px] ml-auto rounded-full" onClick={onClearSelection}>
+      <Button variant="ghost" size="sm" className="min-h-[44px] lg:min-h-[36px] text-xs ml-auto rounded-lg" onClick={onClearSelection}>
         取消选择
       </Button>
     </div>

@@ -5,10 +5,10 @@
  * - 有文件后：拖拽区收缩为一条「继续添加」窄带，文件列表成为主体
  *   （双行：文件名 + 大小·状态；上传中的行有细进度条）
  * - 页脚：左侧汇总（就绪/上传中/重复），右侧「取消」+「添加 N 个」
- * - 添加成功后自动关闭；关闭即放弃（服务端暂存行随卸载清理）
+ * - 添加成功后自动关闭；关闭只清理尚未发起入库确认的暂存行
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useDropzone, type FileRejection } from 'react-dropzone'
 import { toast } from 'sonner'
 import { Upload, Loader2, Check, X, AlertTriangle, RotateCw, Plus } from 'lucide-react'
@@ -23,6 +23,7 @@ import { FileTypeIcon } from '../projects/file-tree-icons'
 interface UploadDropzoneProps {
   projectId: string
   folderId: string | null
+  existingDocuments?: readonly { id: string }[]
   onClose: () => void
 }
 
@@ -35,6 +36,7 @@ interface UploadItem {
   error?: string
   duplicate?: boolean
   documentId?: string
+  needsConfirm?: boolean
 }
 
 function fmtSize(bytes: number): string {
@@ -43,49 +45,105 @@ function fmtSize(bytes: number): string {
   return `${bytes} B`
 }
 
-export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneProps) {
+function warnAboutCleanup() {
+  toast.warning('无法确认暂存文件是否已清理。请保留原文件，刷新资料库核对后再上传。')
+}
+
+export function UploadDropzone({ projectId, folderId, existingDocuments, onClose }: UploadDropzoneProps) {
   const [items, setItems] = useState<UploadItem[]>([])
   const idRef = useRef(0)
   const uploadMutation = useUploadDocument(projectId, folderId)
-  const deleteMutation = useDeleteDocument(projectId, folderId)
+  const { mutate: deleteDocument } = useDeleteDocument(projectId, folderId, { stagedOnly: true, onError: warnAboutCleanup })
   const confirmMutation = useConfirmDocument(projectId, folderId)
+  const closed = useRef(false)
+  const removed = useRef(new Set<number>())
+  const seenIds = useRef(new Set<string>())
+  const cancellableIds = useRef(new Map<number, string>())
+  const pending = useRef(0)
   const { setUploading } = useUploadStore()
   const progressMap = useUploadStore((s) => s.uploadProgress)
 
+  const cancel = useCallback(() => {
+    if (closed.current) return
+    closed.current = true
+    if (pending.current) setUploading(false)
+    for (const id of cancellableIds.current.values()) deleteDocument(id)
+    cancellableIds.current.clear()
+  }, [deleteDocument, setUploading])
+
+  useLayoutEffect(() => {
+    closed.current = false
+    return cancel
+  }, [cancel])
+
+  // 可继续拖入更多文件。上个弹框的异步收尾不能重置新弹框的进度。
+  const run = useCallback(async (work: () => Promise<void>) => {
+    if (closed.current) return
+    if (++pending.current === 1) setUploading(true)
+    try {
+      await work()
+    } finally {
+      if (--pending.current === 0 && !closed.current) setUploading(false)
+    }
+  }, [setUploading])
+
   const uploadFile = useCallback(
-    async (file: File) => {
+    async ({ id, file }: UploadItem) => {
+      const cancelled = () => closed.current || removed.current.has(id)
+      if (cancelled()) return
+      useUploadStore.getState().setProgress(file.name, 0)
       try {
         const doc = await uploadMutation.mutateAsync({
           file,
           staged: true,
           onUploadProgress: (e) => {
-            if (e.total) {
+            if (e.total && !cancelled()) {
               useUploadStore.getState().setProgress(file.name, Math.round((e.loaded / e.total) * 100))
             }
           },
         })
+        // 只认本次请求返回的新暂存件，绝不按文件名查找或删除。
+        if (typeof doc?.id !== 'string' || !doc.id.trim() || doc.status !== 'staged'
+          || seenIds.current.has(doc.id) || existingDocuments?.some(existing => existing.id === doc.id)
+          || (doc.projectId !== undefined && doc.projectId !== projectId)
+          || (doc.folderId !== undefined && doc.folderId !== folderId)
+          || (doc.name !== undefined && doc.name !== file.name)
+          || (doc.size !== undefined && doc.size !== file.size)) {
+          throw new Error('暂存结果不明，请刷新资料库核对后再上传')
+        }
+        seenIds.current.add(doc.id)
+        if (cancelled()) {
+          deleteDocument(doc.id)
+          return
+        }
+        cancellableIds.current.set(id, doc.id)
         setItems((prev) =>
           prev.map((u) =>
-            u.file === file && u.status === 'uploading'
-              ? { ...u, status: 'staged', documentId: doc?.id, duplicate: doc?.duplicate === true }
+            u.id === id
+              ? { ...u, status: 'staged', documentId: doc.id, duplicate: doc.duplicate === true }
               : u,
           ),
         )
       } catch (err) {
+        if (cancelled()) {
+          warnAboutCleanup()
+          return
+        }
         setItems((prev) =>
           prev.map((u) =>
-            u.file === file && u.status === 'uploading'
+            u.id === id
               ? { ...u, status: 'error', error: err instanceof Error ? err.message : '上传失败' }
               : u,
           ),
         )
       }
     },
-    [uploadMutation],
+    [uploadMutation, deleteDocument, projectId, folderId, existingDocuments],
   )
 
   const onDrop = useCallback(
     (acceptedFiles: File[], fileRejections: FileRejection[]) => {
+      if (closed.current) return
       // 每个被拒文件单独提示，避免一次拖入多个时只看到笼统的汇总
       for (const { file, errors } of fileRejections) {
         const code = errors[0]?.code
@@ -98,79 +156,86 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
       }
       const batch = acceptedFiles.map((file) => ({ id: ++idRef.current, file, status: 'uploading' as const }))
       setItems((prev) => [...prev, ...batch])
-      void (async () => {
-        setUploading(true)
+      void run(async () => {
         for (const b of batch) {
-          await uploadFile(b.file)
+          if (closed.current) break
+          await uploadFile(b)
         }
-        setUploading(false)
-      })()
+      })
     },
-    [setUploading, uploadFile],
+    [run, uploadFile],
   )
+
+  const confirmItem = useCallback(async (itemId: number, documentId: string) => {
+    try {
+      const doc = await confirmMutation.mutateAsync(documentId)
+      if (doc?.id !== documentId || doc.status !== 'uploaded') {
+        throw new Error('未收到有效的入库确认')
+      }
+      if (closed.current) return false
+      setItems((prev) => prev.filter((u) => u.id !== itemId))
+      return true
+    } catch (err) {
+      if (closed.current) {
+        toast.warning('入库结果待核对，请刷新资料库查看。')
+        return false
+      }
+      const error = err instanceof Error ? err.message : '未收到入库确认'
+      setItems((prev) => prev.map((u) =>
+        u.id === itemId ? { ...u, status: 'error', needsConfirm: true, error } : u,
+      ))
+      return false
+    }
+  }, [confirmMutation])
 
   const retry = useCallback(
-    (file: File) => {
-      setItems((prev) => prev.map((u) => (u.file === file ? { ...u, status: 'uploading', error: undefined } : u)))
-      useUploadStore.getState().setProgress(file.name, 0)
-      void (async () => {
-        setUploading(true)
-        await uploadFile(file)
-        setUploading(false)
-      })()
+    (item: UploadItem) => {
+      setItems((prev) => prev.map((u) => (u.id === item.id ? { ...u, status: 'uploading', error: undefined } : u)))
+      void run(async () => {
+        if (item.needsConfirm && item.documentId) {
+          if (await confirmItem(item.id, item.documentId)) toast.success(`已添加 ${item.file.name}`)
+        } else {
+          await uploadFile(item)
+        }
+      })
     },
-    [setUploading, uploadFile],
+    [confirmItem, run, uploadFile],
   )
 
-  // 丢弃：staged 行删除服务端暂存；error 行仅移出列表
   const discard = useCallback(
     (item: UploadItem) => {
-      if (item.status === 'staged' && item.documentId) {
-        deleteMutation.mutate(item.documentId)
-      }
+      removed.current.add(item.id)
+      const documentId = cancellableIds.current.get(item.id)
+      if (documentId && cancellableIds.current.delete(item.id)) deleteDocument(documentId)
       setItems((prev) => prev.filter((u) => u.id !== item.id))
     },
-    [deleteMutation],
+    [deleteDocument],
   )
 
-  // 添加：所有已就绪行入库；全部成功则自动关闭（Drive 行为）。
-  // 已入库 id 记入 committedIdsRef：commitAll 末尾同步调用 onClose，
-  // React 尚未重渲染、stagedIdsRef 还是旧值——卸载清理若不排除
-  // 已入库行，会把刚 confirm 的文件当暂存删掉（实测丢过第 6 个文件）
-  const committedIdsRef = useRef<Set<string>>(new Set())
-  const commitAll = useCallback(async () => {
+  const commitAll = useCallback(() => run(async () => {
     const staged = items.filter((u) => u.status === 'staged' && u.documentId)
     if (!staged.length) return
-    let failed = 0
-    setUploading(true)
+    let succeeded = 0
+    let unconfirmed = 0
     for (const u of staged) {
-      try {
-        await confirmMutation.mutateAsync(u.documentId!)
-        committedIdsRef.current.add(u.documentId!)
-        setItems((prev) => prev.filter((x) => x.id !== u.id))
-      } catch {
-        failed++
-      }
+      // 确认可能已生效但响应丢失。发请求前就移出可清理集合，排队时已取消的跳过。
+      if (closed.current) return
+      if (!u.documentId || !cancellableIds.current.delete(u.id)) continue
+      if (await confirmItem(u.id, u.documentId)) succeeded++
+      else unconfirmed++
     }
-    setUploading(false)
-    if (failed === 0) onClose()
-  }, [items, setUploading, confirmMutation, onClose])
+    if (closed.current) return
+    if (unconfirmed === 0) {
+      onClose()
+      return
+    }
+    if (succeeded > 0) {
+      toast.warning(`已添加 ${succeeded} 个，${unconfirmed} 个入库结果待核对`)
+    } else {
+      toast.error(`${unconfirmed} 个文件入库结果待核对，请刷新资料库查看`)
+    }
+  }), [items, run, confirmItem, onClose])
 
-  useEffect(
-    () => () =>
-      discardByIdsRef.current(
-        stagedIdsRef.current.filter((id) => !committedIdsRef.current.has(id)),
-      ),
-    [],
-  )
-
-  // 关闭即放弃：卸载时清理尚未「添加」的暂存行（ref 持最新集合防闭包过期）
-  const stagedIdsRef = useRef<string[]>([])
-  stagedIdsRef.current = items.filter((u) => u.status === 'staged' && u.documentId).map((u) => u.documentId!)
-  const discardByIdsRef = useRef<(ids: string[]) => void>(() => {})
-  discardByIdsRef.current = (ids) => {
-    for (const id of ids) deleteMutation.mutate(id)
-  }
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
     accept: ACCEPTED_FILE_TYPES,
@@ -180,7 +245,8 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
 
   const stagedItems = items.filter((u) => u.status === 'staged')
   const uploadingCount = items.filter((u) => u.status === 'uploading').length
-  const errorCount = items.filter((u) => u.status === 'error').length
+  const errorCount = items.filter((u) => u.status === 'error' && !u.needsConfirm).length
+  const unconfirmedCount = items.filter((u) => u.status === 'error' && u.needsConfirm).length
   const dupCount = stagedItems.filter((u) => u.duplicate).length
   const hasItems = items.length > 0
 
@@ -189,6 +255,7 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
   if (stagedItems.length > 0) summary.push(`${stagedItems.length} 个已就绪`)
   if (uploadingCount > 0) summary.push(`${uploadingCount} 个上传中`)
   if (errorCount > 0) summary.push(`${errorCount} 个失败`)
+  if (unconfirmedCount > 0) summary.push(`${unconfirmedCount} 个待核对`)
   if (dupCount > 0) summary.push(`${dupCount} 个疑似重复`)
 
   return (
@@ -215,7 +282,7 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
             <p className="text-sm text-muted-foreground">
               {isDragActive ? '松开以上传文件...' : '拖拽文件到此处，或点击选择'}
             </p>
-            <p className="text-[10px] text-muted-foreground/50 mt-1.5">
+            <p className="text-caption text-muted-foreground mt-1.5">
               支持 {ACCEPTED_FORMATS_LABEL} — 最大 50 MB
             </p>
           </div>
@@ -232,18 +299,18 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
                 <FileTypeIcon name={u.file.name} />
                 <div className="flex-1 min-w-0">
                   <p className="text-[13px] font-medium truncate leading-tight">{u.file.name}</p>
-                  <p className="text-[11px] text-muted-foreground/80 mt-0.5 flex items-center gap-1.5 min-w-0">
+                  <p className="text-caption text-muted-foreground mt-0.5 flex items-center gap-1.5 min-w-0">
                     <span className="flex-none">{fmtSize(u.file.size)}</span>
                     {u.status === 'staged' && u.duplicate && (
                       <span
-                        className="text-warning flex items-center gap-0.5 flex-none"
+                        className="text-warning-strong flex items-center gap-0.5 flex-none"
                         title="项目中已有同名且同大小的文件"
                       >
-                        <AlertTriangle size={10} />与已有文件重复
+                        <AlertTriangle size={11} />与已有文件重复
                       </span>
                     )}
                     {u.status === 'error' && (
-                      <span className="text-destructive truncate" title={u.error}>
+                      <span className={cn('text-destructive', u.needsConfirm ? 'min-w-0 wrap-anywhere' : 'truncate')} title={u.error}>
                         · {u.error ?? '上传失败'}
                       </span>
                     )}
@@ -251,13 +318,13 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
                   {u.status === 'uploading' && (
                     <div className="mt-1.5 h-[3px] rounded-full bg-muted overflow-hidden">
                       <div
-                        className="h-full bg-accent rounded-full transition-[width] duration-150"
+                        className="h-full bg-primary rounded-full transition-[width] duration-150 motion-reduce:transition-none"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-1.5 flex-none">
+                <div className="flex items-center gap-1 flex-none">
                   {u.status === 'uploading' && (
                     <Loader2 size={14} className="animate-spin text-accent-foreground" />
                   )}
@@ -267,22 +334,24 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
                     </span>
                   )}
                   {u.status === 'error' && (
-                    <button
+                    <Button
                       type="button"
-                      onClick={() => retry(u.file)}
-                      className="flex items-center gap-1 px-2 h-6 rounded-lg text-[11px] text-accent-foreground hover:bg-accent/15 transition-colors"
-                      aria-label={`重试上传 ${u.file.name}`}
+                      variant="outline"
+                      size="sm"
+                      onClick={() => retry(u)}
+                      className="min-h-[44px] min-w-[44px] px-2.5 text-xs gap-1 rounded-lg"
+                      aria-label={u.needsConfirm ? `重试添加 ${u.file.name}` : `重试上传 ${u.file.name}`}
                     >
-                      <RotateCw size={11} />重试
-                    </button>
+                      <RotateCw size={12} />重试
+                    </Button>
                   )}
                   <button
                     type="button"
                     onClick={() => discard(u)}
-                    className="opacity-0 group-hover:opacity-100 text-muted-foreground/50 hover:text-foreground transition-all p-1"
+                    className="flex size-[44px] items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={u.status === 'staged' ? `丢弃 ${u.file.name}` : `移除 ${u.file.name}`}
                   >
-                    <X size={13} />
+                    <X size={14} />
                   </button>
                 </div>
               </div>
@@ -291,19 +360,24 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
         </div>
       )}
 
+      {unconfirmedCount > 0 && (
+        <p role="status" className="mt-3 text-xs leading-relaxed text-muted-foreground">
+          请刷新资料库核对入库结果。待核对的文件重试时不会重复上传，移除也不会删除资料。
+        </p>
+      )}
+
       {/* 页脚：汇总 + 操作 */}
       {hasItems && (
         <div className="mt-4 pt-3 border-t border-border/40 flex items-center justify-between gap-3">
-          <span className="text-[11px] text-muted-foreground/80 truncate">
+          <span className="text-caption text-muted-foreground truncate">
             {summary.join(' · ') || '全部完成'}
           </span>
           <div className="flex items-center gap-2 flex-none">
             <Button
               variant="ghost"
               size="sm"
-              onClick={onClose}
-              disabled={confirmMutation.isPending}
-              className="h-8 text-xs rounded-lg"
+              onClick={() => { cancel(); onClose() }}
+              className="min-h-[44px] px-3 text-xs rounded-lg"
             >
               取消
             </Button>
@@ -311,7 +385,7 @@ export function UploadDropzone({ projectId, folderId, onClose }: UploadDropzoneP
               size="sm"
               onClick={commitAll}
               disabled={stagedItems.length === 0 || uploadingCount > 0 || confirmMutation.isPending}
-              className="h-8 text-xs gap-1.5 bg-accent hover:bg-accent/90 text-accent-foreground rounded-lg px-4"
+              className="min-h-[44px] text-sm gap-1.5 rounded-lg px-4"
             >
               <Plus size={13} />
               {confirmMutation.isPending

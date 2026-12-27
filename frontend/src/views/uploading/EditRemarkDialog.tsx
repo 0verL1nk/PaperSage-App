@@ -30,8 +30,10 @@ export function EditRemarkDialog({
   documents,
 }: EditRemarkDialogProps) {
   const existingRemark = documents.length === 1 ? (documents[0].remark ?? '') : ''
-  const [remark, setRemark] = useState(existingRemark)
+  const sessionKey = open ? `${documents.map((d) => d.id).join(',')}:${existingRemark}` : ''
+  const [draft, setDraft] = useState<{ key: string; value: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const remark = draft?.key === sessionKey ? draft.value : existingRemark
 
   const remarkMutation = useUpdateRemark(projectId, folderId)
   const isPending = remarkMutation.isPending
@@ -52,7 +54,7 @@ export function EditRemarkDialog({
 
   const handleOpenChange = (isOpen: boolean) => {
     if (!isOpen) {
-      setRemark('')
+      setDraft(null)
       setError(null)
     }
     onOpenChange(isOpen)
@@ -63,7 +65,7 @@ export function EditRemarkDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[440px] p-6 rounded-2xl border border-border/40 shadow-strong bg-background gap-6">
+      <DialogContent aria-describedby={undefined} className="sm:max-w-[440px] p-6 rounded-2xl border border-border/50 shadow-strong bg-background gap-6">
         <DialogHeader>
           <DialogTitle className="text-lg font-semibold tracking-tight">
             备注 — {label}
@@ -82,7 +84,7 @@ export function EditRemarkDialog({
             <Textarea
               id="remark"
               value={remark}
-              onChange={(e) => setRemark(e.target.value)}
+              onChange={(e) => setDraft({ key: sessionKey, value: e.target.value })}
               placeholder="添加关于这份资料的备注..."
               className="min-h-[100px] resize-none text-[14px] bg-muted/40 border-border/40 focus-visible:ring-1 focus-visible:ring-foreground/20 focus-visible:bg-background"
               autoFocus
@@ -90,10 +92,10 @@ export function EditRemarkDialog({
           </div>
 
           <DialogFooter className="pt-2 sm:justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)} disabled={isPending} className="text-[13px] rounded-lg">
+            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)} disabled={isPending} className="min-h-[44px] text-[13px] rounded-lg">
               取消
             </Button>
-            <Button type="submit" disabled={isPending} className="text-[13px] rounded-lg px-6">
+            <Button type="submit" disabled={isPending} className="min-h-[44px] text-[13px] rounded-lg px-6">
               {isPending ? '保存中...' : '保存'}
             </Button>
           </DialogFooter>

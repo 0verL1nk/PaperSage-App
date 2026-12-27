@@ -346,11 +346,11 @@ export async function listGuestDocuments(projectId: string, folderId?: string | 
   })
 }
 
-export async function saveGuestDocument(projectId: string, file: File, folderId: string | null, remark?: string): Promise<ProjectDocument> {
+export async function saveGuestDocument(projectId: string, file: File, folderId: string | null, remark?: string, staged = false): Promise<ProjectDocument> {
   const timestamp = now()
   const document: StoredDocument = {
     id: newId(), name: file.name, type: file.type || 'application/octet-stream', size: file.size,
-    status: 'uploaded', projectId, folderId, remark: remark ?? null, createdAt: timestamp, updatedAt: timestamp, blob: file,
+    status: staged ? 'staged' : 'uploaded', projectId, folderId, remark: remark ?? null, createdAt: timestamp, updatedAt: timestamp, blob: file,
   }
   return withStore(['documents', 'projects'], 'readwrite', async (tx) => {
     const project = await requestResult(tx.objectStore('projects').get(projectId)) as Project | undefined
@@ -360,8 +360,18 @@ export async function saveGuestDocument(projectId: string, file: File, folderId:
   })
 }
 
-export async function deleteGuestDocument(documentId: string): Promise<void> {
-  return withStore('documents', 'readwrite', async (tx) => { tx.objectStore('documents').delete(documentId) })
+export async function deleteGuestDocument(documentId: string, stagedInProject?: string): Promise<void> {
+  return withStore('documents', 'readwrite', async (tx) => {
+    const store = tx.objectStore('documents')
+    if (stagedInProject !== undefined) {
+      // 同一事务内复查，迟到的取消不能删除已确认的资料。
+      const doc = await requestResult(store.get(documentId)) as StoredDocument | undefined
+      if (doc?.projectId !== stagedInProject || doc.status !== 'staged') {
+        throw new GuestStorageError('无法确认这份资料仍在暂存，已停止清理。')
+      }
+    }
+    store.delete(documentId)
+  })
 }
 
 export async function moveGuestDocument(documentId: string, folderId: string | null): Promise<ProjectDocument> {

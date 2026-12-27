@@ -42,12 +42,23 @@ export function useDocuments(projectId: string, folderId: string | null, allFold
   })
 }
 
-export function useDeleteDocument(projectId: string, folderId: string | null) {
+export function useDeleteDocument(
+  projectId: string,
+  folderId: string | null,
+  discard?: { stagedOnly: true; onError: () => void },
+) {
   const qc = useQueryClient()
+  const wasGuest = useSessionStore.getState().isGuest
   return useMutation({
-    mutationFn: (documentId: string) => useSessionStore.getState().isGuest
-      ? deleteGuestDocument(documentId)
-      : deleteFetch(DOCUMENTS.delete(documentId)),
+    mutationFn: async (documentId: string) => {
+      const isGuest = useSessionStore.getState().isGuest
+      if (discard?.stagedOnly && isGuest !== wasGuest) throw new Error('已切换工作区，无法清理暂存文件。')
+      return isGuest
+        ? deleteGuestDocument(documentId, discard?.stagedOnly ? projectId : undefined)
+        : deleteFetch(DOCUMENTS.delete(documentId))
+    },
+    // mutate 的单次回调会随弹框卸载消失，清理失败要在 mutation 本身上处理。
+    onError: discard?.onError,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['documents', projectId, folderId] }),
   })
 }
@@ -99,7 +110,7 @@ export function useUploadDocument(projectId: string, folderId: string | null) {
       onUploadProgress?: (e: AxiosProgressEvent) => void
     }) => {
       if (useSessionStore.getState().isGuest) {
-        const document = await saveGuestDocument(projectId, file, folderId, remark)
+        const document = await saveGuestDocument(projectId, file, folderId, remark, staged)
         return { ...document, duplicate: false }
       }
       const formData = new FormData()
