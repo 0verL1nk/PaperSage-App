@@ -7,11 +7,13 @@ import type { ReactNode, Ref } from 'react'
 
 const mocks = vi.hoisted(() => ({
   failedSave: false,
+  failedFile: 'main.tex',
   pendingCount: 0,
   autoSave: {
     setActiveFile: vi.fn(),
     applyServerContent: vi.fn(() => false),
     saveNow: vi.fn(async () => {}),
+    retryFailedSave: vi.fn(),
     onChange: vi.fn(),
     switchFile: vi.fn(),
     getContent: vi.fn(() => ''),
@@ -47,7 +49,7 @@ vi.mock('@/hooks/use-latex', () => {
     useLatexFileContent: () => ({ data: undefined, isPending: false, refetch: mocks.refetchFileContent }),
     useSaveLatexFile: () => ({
       ...mutation(), isError: mocks.failedSave, isSuccess: !mocks.failedSave,
-      variables: { filePath: 'main.tex' },
+      variables: { filePath: mocks.failedFile, content: 'draft' },
     }),
     useCreateLatexFile: mutation,
     useDeleteLatexFile: mutation,
@@ -809,6 +811,7 @@ describe('WritingPage desktop tools', () => {
   })
   afterEach(() => {
     mocks.failedSave = false
+    mocks.failedFile = 'main.tex'
     mocks.pendingCount = 0
     mocks.filesResult.data = []
     window.localStorage.clear()
@@ -824,6 +827,24 @@ describe('WritingPage desktop tools', () => {
       expect(screen.getByText(/保存失败，请保留/)).toBeVisible()
       expect(screen.queryByText(/已同步|已保存/)).not.toBeInTheDocument()
     }
+    mocks.autoSave.retryFailedSave.mockClear()
+    mocks.autoSave.saveNow.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: '重试保存' }))
+    expect(mocks.autoSave.retryFailedSave).toHaveBeenCalledExactlyOnceWith({ filePath: 'main.tex', content: 'draft' })
+    expect(mocks.autoSave.saveNow).not.toHaveBeenCalled()
+  })
+
+  it('returns to the failed file before offering a retry', () => {
+    mocks.failedSave = true
+    mocks.failedFile = 'other.tex'
+    mocks.filesResult.data.push({ file_path: 'other.tex' })
+    mocks.autoSave.retryFailedSave.mockClear()
+    renderWritingPage()
+    expect(screen.queryByRole('button', { name: '重试保存' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '回到原稿' }))
+    expect(mocks.autoSave.switchFile).toHaveBeenCalledWith('other.tex')
+    expect(mocks.autoSave.retryFailedSave).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '重试保存' })).toBeVisible()
   })
 
   it('shows pending work and a background failure without taking over the editor', async () => {

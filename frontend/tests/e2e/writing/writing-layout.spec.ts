@@ -1,12 +1,8 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: 'reduce' })
 
-test('guest writing keeps a usable split, restores drag preferences and preserves mobile undo', async ({ page }) => {
-  test.setTimeout(180_000)
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  await page.setViewportSize({ width: 1706, height: 790 })
+async function openGuestDraft(page: Page, source: string) {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined })
     document.execCommand = () => false
@@ -18,7 +14,6 @@ test('guest writing keeps a usable split, restores drag preferences and preserve
   })
   await page.goto('/guest')
   await page.waitForURL('**/app/projects')
-  const source = ['重复句。', '观察记录。'.repeat(35), '重复句。'].join('\n')
   const id = await page.evaluate(async (content) => {
     const local = await import('/src/services/guest-local-workspace.ts')
     const project = await local.createGuestProject({ name: '观察日记', scenario: 'intro_paper' })
@@ -26,6 +21,16 @@ test('guest writing keeps a usable split, restores drag preferences and preserve
     return project.id
   }, source)
   await page.goto(`/project/${id}/writing`)
+  return id
+}
+
+test('guest writing keeps a usable split, restores drag preferences and preserves mobile undo', async ({ page }) => {
+  test.setTimeout(180_000)
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.setViewportSize({ width: 1706, height: 790 })
+  const source = ['重复句。', '观察记录。'.repeat(35), '重复句。'].join('\n')
+  const id = await openGuestDraft(page, source)
   const editor = page.locator('.monaco-editor').first()
   const tool = (name: string) => page.getByTestId('writing-tab-' + name)
   const pane = (name: string) => page.getByTestId('writing-pane-' + name)
@@ -95,4 +100,84 @@ test('guest writing keeps a usable split, restores drag preferences and preserve
   await page.reload()
   await expect(editor).toContainText('只改第二句。', { timeout: 30_000 })
   expect(errors).toEqual([])
+})
+
+test.describe('mobile save recovery', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 640 }, colorScheme: 'dark' })
+
+  test('guest writing retries the displayed failure on the first tap, even after changing panes', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.addInitScript(() => localStorage.setItem('papersage_theme', 'dark'))
+    const repeated = '北侧样方有积水。'
+    const prefix = repeated + '\n间隔两小时复测。\n'
+    const replacement = '北侧样方的积水已经完全消退了。'
+    const id = await openGuestDraft(page, prefix + repeated)
+    const editor = page.locator('.monaco-editor').first()
+    await expect(editor).toContainText(repeated, { timeout: 30_000 })
+    const fault = await page.evaluateHandle(async (projectId) => {
+      const local = await import('/src/services/guest-local-workspace.ts')
+      await local.createGuestLatexFile(projectId, 'other.tex', '另一份记录。')
+      const state = { blocked: true, attempts: [] as string[] }
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (file, key) {
+        if (this.name === 'latexFiles' && file.projectId === projectId && file.file_path === 'main.tex') {
+          state.attempts.push(file.content)
+          if (state.blocked) throw new DOMException('full', 'QuotaExceededError')
+        }
+        return put.call(this, file, key)
+      }
+      return state
+    }, id)
+    const read = (path = 'main.tex') => page.evaluate(async ({ projectId, path }) => {
+      const local = await import('/src/services/guest-local-workspace.ts')
+      return (await local.getGuestLatexFile(projectId, path)).content
+    }, { projectId: id, path })
+    const attempts = () => fault.evaluate((state) => state.attempts)
+    const retry = page.getByRole('button', { name: '重试保存' })
+    const saved = page.getByText('已保存到本机')
+    const pane = (name: string) => page.getByTestId('writing-pane-' + name)
+    await editor.click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.press('Shift+Home')
+    await page.keyboard.insertText(replacement)
+    for (const name of ['ai', 'preview', 'comments', 'editor']) {
+      await pane(name).tap()
+      await expect(retry).toBeVisible()
+      await expect(saved).toHaveCount(0)
+    }
+    await expect(editor).toContainText(replacement)
+    expect(await read()).toBe(prefix + repeated)
+    expect(await attempts()).toEqual([prefix + replacement])
+
+    await fault.evaluate((state) => { state.blocked = false })
+    await retry.tap()
+    await expect.poll(attempts).toEqual([prefix + replacement, prefix + replacement])
+    await expect(saved).toBeVisible()
+    await expect(retry).toHaveCount(0)
+    await expect(page.getByText(/保存失败|修改仍未保存/)).toHaveCount(0)
+    expect(await read()).toBe(prefix + replacement)
+
+    // Another quota failure during undo must remain visible after an unsuccessful retry.
+    await fault.evaluate((state) => { state.blocked = true })
+    await editor.click()
+    await page.keyboard.press('Control+z')
+    await expect(retry).toBeVisible()
+    await retry.tap()
+    await expect.poll(attempts).toEqual([prefix + replacement, prefix + replacement, prefix + repeated, prefix + repeated])
+    await expect(retry).toBeVisible()
+    await expect(saved).toHaveCount(0)
+    expect(await read()).toBe(prefix + replacement)
+    await fault.evaluate((state) => { state.blocked = false })
+    await retry.tap()
+    await expect.poll(() => read()).toBe(prefix + repeated)
+    await expect(saved).toBeVisible()
+    await expect(page.getByText(/保存失败|修改仍未保存/)).toHaveCount(0)
+    await editor.click()
+    await page.keyboard.press('Control+y')
+    await expect.poll(() => read()).toBe(prefix + replacement)
+    await page.reload()
+    await expect(editor).toContainText(replacement, { timeout: 30_000 })
+    expect(await read()).toBe(prefix + replacement)
+    expect(await read('other.tex')).toBe('另一份记录。')
+  })
 })

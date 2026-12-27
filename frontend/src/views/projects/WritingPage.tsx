@@ -1992,10 +1992,10 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
           <div role="alert" className="flex shrink-0 items-center gap-2 bg-destructive/5 px-3 text-xs text-destructive">
             <span className="min-w-0 flex-1 break-words">保存失败，请保留此页，检查{isGuest ? '浏览器存储空间' : '网络连接'}后重试。</span>
             <Button variant="ghost" className="min-h-[44px]" onClick={() => {
-              const path = saveMutation.variables?.filePath
-              if (path && path !== activeFilePath) handleSelectFile(path)
-              else void autoSave.saveNow().catch(() => toast.error('修改仍未保存，请再次尝试保存。'))
-            }}>{saveMutation.variables?.filePath !== activeFilePath ? '回到原稿' : '重试保存'}</Button>
+              const failed = saveMutation.variables
+              if (failed.filePath !== activeFilePath) handleSelectFile(failed.filePath)
+              else autoSave.retryFailedSave(failed)
+            }}>{saveMutation.variables.filePath !== activeFilePath ? '回到原稿' : '重试保存'}</Button>
           </div>
         )}
         <div className="flex-1 min-h-0" ref={split.container}>

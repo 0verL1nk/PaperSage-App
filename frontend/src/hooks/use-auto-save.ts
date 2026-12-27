@@ -3,8 +3,13 @@ import { UserFacingError } from '@/services/errors'
 
 const AUTO_SAVE_DELAY_MS = 1500
 
+interface SaveInput {
+  filePath: string
+  content: string
+}
+
 interface SaveMutation {
-  mutateAsync: (args: { filePath: string; content: string }) => Promise<unknown>
+  mutateAsync: (args: SaveInput) => Promise<unknown>
 }
 
 export interface AutoSaveHandle {
@@ -12,6 +17,8 @@ export interface AutoSaveHandle {
   onChange: (content: string) => void
   /** Immediately save current content (used by Ctrl+S and pre-compile). */
   saveNow: () => Promise<void>
+  /** Retry only the failure shown in the active file's error banner. */
+  retryFailedSave: (displayed: SaveInput) => void
   /** Switch active file: saves pending changes first, then resets state. */
   switchFile: (filePath: string) => void
   /** Apply server content to refs — returns true if applied. */
@@ -148,6 +155,20 @@ export function useAutoSave(saveMutation: SaveMutation): AutoSaveHandle {
     return operation
   }, [queueSave])
 
+  const retryFailedSave = useCallback(({ filePath, content }: SaveInput) => {
+    if (filePath !== activeFilePathRef.current || saveNowRef.current || queuedContentRef.current.has(filePath)) return
+    const failure = failuresRef.current.get(filePath)
+    const draft = draftsRef.current.get(filePath)
+    if (!failure || failure.content !== content || draft === undefined) return
+
+    // The banner already reported this failure. Leave other files and any new
+    // failure unacknowledged for saveNow, including a concurrent compile or exit.
+    failure.reported = true
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = null
+    queueSave(filePath, draft, true)
+  }, [queueSave])
+
   const switchFile = useCallback((filePath: string) => {
     if (filePath === activeFilePathRef.current) return
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
@@ -193,7 +214,7 @@ export function useAutoSave(saveMutation: SaveMutation): AutoSaveHandle {
   }, [])
 
   return useMemo<AutoSaveHandle>(
-    () => ({ onChange, saveNow, switchFile, applyServerContent, discardLocalEdits, getContent, setActiveFile }),
-    [onChange, saveNow, switchFile, applyServerContent, discardLocalEdits, getContent, setActiveFile],
+    () => ({ onChange, saveNow, retryFailedSave, switchFile, applyServerContent, discardLocalEdits, getContent, setActiveFile }),
+    [onChange, saveNow, retryFailedSave, switchFile, applyServerContent, discardLocalEdits, getContent, setActiveFile],
   )
 }
