@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode, Ref } from 'react'
 
 const mocks = vi.hoisted(() => ({
+  failedSave: false,
+  pendingCount: 0,
   autoSave: {
     setActiveFile: vi.fn(),
     applyServerContent: vi.fn(() => false),
@@ -43,7 +45,10 @@ vi.mock('@/hooks/use-latex', () => {
   return {
     useLatexFiles: () => mocks.filesResult,
     useLatexFileContent: () => ({ data: undefined, isPending: false, refetch: mocks.refetchFileContent }),
-    useSaveLatexFile: mutation,
+    useSaveLatexFile: () => ({
+      ...mutation(), isError: mocks.failedSave, isSuccess: !mocks.failedSave,
+      variables: { filePath: 'main.tex' },
+    }),
     useCreateLatexFile: mutation,
     useDeleteLatexFile: mutation,
     useDeleteLatexFolder: mutation,
@@ -66,7 +71,7 @@ vi.mock('@/hooks/use-project-snapshot', () => ({
 // 本用例只测移动端焦点；建议 hook 需要 QueryClient，给它一个无副作用的替身。
 vi.mock('@/hooks/use-writing-suggestion', () => ({
   useWritingSuggestion: () => ({
-    pending: [], visible: [], pendingCount: 0, checking: false, notice: null,
+    pending: [], visible: [], pendingCount: mocks.pendingCount, checking: false, notice: null,
     autoCheck: false, setAutoCheck: vi.fn(), checkNow: vi.fn(),
     notifyActivity: vi.fn(), notifyCursorMove: vi.fn(), refetch: vi.fn(),
     applyComment: vi.fn(), rejectComment: vi.fn(), undoComment: vi.fn(),
@@ -275,6 +280,8 @@ describe('WritingPage 未编译态预览工具栏', () => {
     window.innerWidth = 1440
     const { unmount } = renderWritingPage()
     try {
+      expect(screen.queryByText('还没有生成预览')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByTestId('writing-tab-preview'))
       for (const name of ['缩小预览', '放大预览', '适应宽度']) {
         const button = screen.getByRole('button', { name })
         expect(button).toBeDisabled()
@@ -428,6 +435,7 @@ describe('WritingPage compile recovery', () => {
 
 describe('WritingPage LaTeX project import', () => {
   beforeEach(() => {
+    useCompileStore.getState().reset()
     window.innerWidth = 1024
     window.localStorage.clear()
     mocks.createLatexFile.mockClear()
@@ -444,6 +452,7 @@ describe('WritingPage LaTeX project import', () => {
   afterEach(() => {
     mocks.filesResult.data = []
     window.localStorage.clear()
+    useCompileStore.getState().reset()
   })
 
   async function importZip(zip: JSZip, name = 'thesis.zip') {
@@ -487,6 +496,7 @@ describe('WritingPage LaTeX project import', () => {
     useSessionStore.setState({ isGuest: true })
     const { unmount } = renderWritingPage()
     try {
+      await userEvent.click(screen.getByTestId('writing-tab-preview'))
       await userEvent.click(screen.getByRole('button', { name: '编译历史' }))
       expect(await screen.findByText('游客模式的编译记录不会保存，登录后可查看历史编译')).toBeInTheDocument()
       expect(screen.queryByText(/加载失败/)).not.toBeInTheDocument()
@@ -786,5 +796,58 @@ describe('WritingPage 移动端直开默认文件与底部工具条', () => {
     } finally {
       unmount()
     }
+  })
+})
+
+
+describe('WritingPage desktop tools', () => {
+  beforeEach(() => {
+    window.innerWidth = 1706
+    window.localStorage.clear()
+    mocks.filesResult.data = [{ file_path: 'main.tex' }]
+    mocks.pendingCount = 1
+  })
+  afterEach(() => {
+    mocks.failedSave = false
+    mocks.pendingCount = 0
+    mocks.filesResult.data = []
+    window.localStorage.clear()
+    useCompileStore.getState().reset()
+  })
+
+  it('keeps a failed save visible across panes without claiming success', async () => {
+    mocks.failedSave = true
+    window.innerWidth = 320
+    renderWritingPage()
+    for (const pane of ['editor', 'ai', 'preview', 'files', 'comments']) {
+      fireEvent.click(screen.getByTestId('writing-pane-' + pane))
+      expect(screen.getByText(/保存失败，请保留/)).toBeVisible()
+      expect(screen.queryByText(/已同步|已保存/)).not.toBeInTheDocument()
+    }
+  })
+
+  it('shows pending work and a background failure without taking over the editor', async () => {
+    const user = userEvent.setup()
+    const store = useCompileStore.getState()
+    store.begin('project-1', 'test')
+    store.patch('project-1', { phase: 'failed', error: 'compile failed' })
+    renderWritingPage()
+    const editor = screen.getByTestId('monaco-editor')
+    const ai = screen.getByTestId('writing-tab-ai')
+    ai.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
+    expect(screen.getByTestId('writing-tab-comments')).toHaveAccessibleName(/批注.*1/)
+    expect(screen.getByTestId('writing-tab-preview')).toHaveTextContent('编译失败')
+    expect(screen.queryByTestId('compile-failure-panel')).not.toBeInTheDocument()
+    await user.click(screen.getByTestId('writing-tab-comments'))
+    expect(screen.queryByTestId('ai-panel')).not.toBeInTheDocument()
+    expect(screen.getByText('写作批注')).toBeVisible()
+    await user.click(screen.getByTestId('writing-tab-preview'))
+    expect(screen.queryByText('写作批注')).not.toBeInTheDocument()
+    expect(screen.getByTestId('compile-failure-panel')).toBeInTheDocument()
+    await user.keyboard(' ')
+    expect(screen.queryByTestId('compile-failure-panel')).not.toBeInTheDocument()
+    expect(screen.getByTestId('monaco-editor')).toBe(editor)
   })
 })

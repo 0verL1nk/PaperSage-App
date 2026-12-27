@@ -242,12 +242,14 @@ test('窄屏点击行内批注弹出浮层，Esc 关闭且不挤压编辑区', a
   await expect(dialog).toHaveCount(0)
 })
 
-test('桌面 1280：折叠后点底栏计数或正文锚点都能重新打开批注栏', async ({ page }) => {
+test('桌面 1280：折叠后点侧栏计数或正文锚点都能重新打开批注栏', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1280, height: 800 })
   await mockBackend(page, { posts: [], proposals: () => [PROPOSAL] })
 
   await page.goto(WRITING_URL)
+  await expect(page.getByText(PROPOSAL.reason)).toHaveCount(0)
+  await page.getByRole('button', { name: /批注.*1/ }).click()
   await expect(page.getByText(PROPOSAL.reason)).toBeVisible({ timeout: 30_000 })
 
   await page.getByRole('button', { name: '收起写作批注' }).click()

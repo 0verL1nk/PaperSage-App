@@ -166,6 +166,7 @@ test.describe('Browser compilation recovery', () => {
     })
 
     await page.goto(WRITING_URL)
+    await page.getByTestId('writing-tab-preview').click()
     await page.getByRole('button', { name: '编译历史' }).click()
     await page.getByText('main.tex · xelatex').click()
     await expect.poll(() => outputRequests).toBe(1)
