@@ -94,6 +94,7 @@ test.describe('Compile error navigation', () => {
     const issueRow = panel.getByRole('button', { name: /sections\/intro\.tex:42/ })
     await expect(issueRow).toBeVisible({ timeout: 30_000 })
     await expect(issueRow).toContainText('Undefined control sequence.')
+    await panel.getByText(/查看其余/).click()
     await expect(panel.getByText(/参考文献处理失败（常见于正文还没有引用文献）/).first()).toBeVisible()
 
     const navigate = panel.getByTitle('跳转到报错位置')

@@ -57,6 +57,16 @@ beforeEach(() => {
 })
 
 describe('CompileFailurePanel', () => {
+  it('leads with a navigable error and keeps the other diagnostics available', () => {
+    render(<CompileFailurePanel {...props({ issues: [ISSUES[1], ISSUES[0]] })} />)
+    expect(screen.getByText('chapters/intro.tex:42').closest('details')).toBeNull()
+    const rest = screen.getByText('第 7 行').closest('details')
+    expect(rest).not.toHaveAttribute('open')
+    fireEvent.click(screen.getByText(/其余 1 处错误/))
+    expect(rest).toHaveAttribute('open')
+    expect(screen.getAllByRole('button', { name: /AI 诊断/ })).toHaveLength(2)
+  })
+
   it('lists located errors and only makes navigable ones clickable', () => {
     const onSelect = vi.fn()
     render(<CompileFailurePanel {...props({ onSelectIssue: onSelect })} />)
@@ -65,14 +75,16 @@ describe('CompileFailurePanel', () => {
     expect(screen.getByText('Undefined control sequence.')).toBeInTheDocument()
     expect(screen.getByText(/参考文献处理失败（常见于正文还没有引用文献）/)).toBeInTheDocument()
 
-    const navigate = screen.getAllByTitle('跳转到报错位置')
-    expect(navigate).toHaveLength(1)
-    fireEvent.click(navigate[0])
+    const navigate = screen.getByRole('button', { name: /chapters\/intro\.tex:42/ })
+    expect(navigate).toHaveAttribute('title', '跳转到报错位置')
+    expect(screen.getByText('第 7 行').closest('button')).toBeNull()
+    fireEvent.click(navigate)
     expect(onSelect).toHaveBeenCalledWith(ISSUES[0])
   })
 
   it('keeps AI diagnosis disabled for guests and says why', () => {
     render(<CompileFailurePanel {...props({ isGuest: true })} />)
+    fireEvent.click(screen.getByText(/其余 1 处错误/))
     const buttons = screen.getAllByRole('button', { name: /AI 诊断/ })
     expect(buttons).toHaveLength(2)
     buttons.forEach((button) => expect(button).toBeDisabled())
@@ -175,6 +187,7 @@ describe('CompileFailurePanel', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: /AI 诊断/ })[0])
     await waitFor(() => expect(diagnose).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByText(/其余 1 处错误/))
     const buttons = screen.getAllByRole('button', { name: /AI 诊断/ })
     buttons.forEach((button) => expect(button).toBeDisabled())
     fireEvent.click(buttons[1])
