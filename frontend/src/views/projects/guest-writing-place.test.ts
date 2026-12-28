@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadPlace, matchesPlace, savePlace } from './guest-writing-place'
 
-const text = '前文。\n同一句。\n同一句。\n末尾。'
+const lines = ['前文。', '同一句。', '同一句。', '末尾。']
+const text = lines.join('\n')
 const source = { projectId: 'project', fileId: 'file', path: '自取名.tex', baseContent: text }
 const offset = text.lastIndexOf('一句')
 
@@ -26,7 +27,8 @@ describe('访客撰写位置', () => {
     { path: 'main.tex' },
     { projectId: 'different' },
     { baseContent: text.replace('末尾', '新句') },
-    { baseContent: text.replace('\n', '\r\n') },
+    { baseContent: lines.join('\r\n') },
+    { baseContent: '前文。\r\n同一句。\n同一句。\n末尾。' }, // 仅首处改为 CRLF 的混合换行
   ])('文件身份或原文有变化时拒绝恢复 %o', (change) => {
     savePlace(source, text, offset)
     expect(matchesPlace(loadPlace(source.projectId)!, { ...source, ...change })).toBe(false)
