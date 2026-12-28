@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useAutoSave } from '../use-auto-save'
 import { UserFacingError } from '@/services/errors'
+import { GuestFileChangedError } from '@/services/guest-local-workspace'
 
 function createMockMutation() {
   return {
@@ -299,7 +300,7 @@ describe('useAutoSave', () => {
     mutation.mutateAsync.mockRejectedValue(new Error('full'))
     const { result } = renderHook(() => useAutoSave(mutation))
     const filePath = 'chapter.tex'
-    const source = { projectId: 'paper', fileId: 'original', path: filePath }
+    const source = { projectId: 'paper', fileId: 'original', path: filePath, baseContent: 'initial' }
     const replacement = { ...source, fileId: 'replacement' }
     result.current.setActiveFile(filePath)
     result.current.applyServerContent('initial', false, source)
@@ -328,7 +329,7 @@ describe('useAutoSave', () => {
   it('does not silently adopt a refreshed row with identical text while the file stays open', async () => {
     const mutation = createMockMutation()
     const { result } = renderHook(() => useAutoSave(mutation))
-    const source = { projectId: 'paper', fileId: 'original', path: 'chapter.tex' }
+    const source = { projectId: 'paper', fileId: 'original', path: 'chapter.tex', baseContent: 'same' }
     const replacement = { ...source, fileId: 'replacement' }
     result.current.setActiveFile(source.path)
     result.current.applyServerContent('same', false, source)
@@ -346,8 +347,8 @@ describe('useAutoSave', () => {
     const mutation = createMockMutation()
     mutation.mutateAsync.mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new Error('blocked'))
     const { result } = renderHook(() => useAutoSave(mutation))
-    const a = { projectId: 'paper', fileId: 'a', path: 'a.tex' }
-    const b = { projectId: 'paper', fileId: 'b', path: 'b.tex' }
+    const a = { projectId: 'paper', fileId: 'a', path: 'a.tex', baseContent: 'one' }
+    const b = { projectId: 'paper', fileId: 'b', path: 'b.tex', baseContent: 'two' }
     result.current.setActiveFile(a.path)
     result.current.applyServerContent('one', false, a)
     result.current.onChange('same')
@@ -363,6 +364,58 @@ describe('useAutoSave', () => {
       { filePath: a.path, content: 'same', guestSource: a },
       { filePath: b.path, content: 'same', guestSource: b },
     ])
+  })
+
+  it('advances a queued guest edit only from its own successful write, even after switching back', async () => {
+    const pending = deferred()
+    const mutation = createMockMutation()
+    mutation.mutateAsync.mockReturnValueOnce(pending.promise)
+    const { result } = renderHook(() => useAutoSave(mutation))
+    const source = { projectId: 'project', fileId: 'item', path: 'draft.tex', baseContent: 'start' }
+    result.current.setActiveFile(source.path)
+    result.current.applyServerContent('start', false, source)
+    result.current.onChange('first')
+    await vi.advanceTimersByTimeAsync(1500)
+    result.current.onChange('second')
+    result.current.switchFile('notes.tex')
+    result.current.switchFile(source.path)
+    expect(result.current.applyServerContent('other', false, { ...source, baseContent: 'other' })).toBe(false)
+    result.current.onChange('third')
+    pending.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(result.current.getContent()).toBe('third')
+    await result.current.saveNow()
+    await result.current.saveNow()
+    const submitted = mutation.mutateAsync.mock.calls.map(([input]) => [input.guestSource.baseContent, input.content])
+    expect(submitted).toEqual([['start', 'first'], ['first', 'second'], ['second', 'third']])
+  })
+
+  it('keeps the original guest base through a failed queued save, retry, and preflight', async () => {
+    const pending = deferred()
+    const mutation = createMockMutation()
+    mutation.mutateAsync.mockReturnValueOnce(pending.promise).mockRejectedValue(new GuestFileChangedError('content'))
+    const { result } = renderHook(() => useAutoSave(mutation))
+    const source = { projectId: 'project', fileId: 'one', path: 'one.tex', baseContent: '' }
+    result.current.setActiveFile(source.path)
+    result.current.applyServerContent('', false, source)
+    result.current.onChange('one')
+    await vi.advanceTimersByTimeAsync(1500)
+    result.current.onChange('two')
+    await vi.advanceTimersByTimeAsync(1500)
+    await act(async () => {
+      pending.reject(new Error('quota'))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(result.current.guestConflicts[0]?.content).toBe('two')
+    expect(result.current.applyServerContent('other', false, { ...source, baseContent: 'other' })).toBe(false)
+    result.current.onChange('latest')
+    await act(async () => {
+      result.current.retryFailedSave(result.current.guestConflicts[0])
+      await expect(result.current.saveNow()).rejects.toThrow(/其他页面/)
+    })
+    expect(result.current.getContent()).toBe('latest')
+    expect(mutation.mutateAsync.mock.calls.map(([input]) => input.guestSource.baseContent)).toEqual(['', '', ''])
+    expect(result.current.guestConflicts[0]?.content).toBe('latest')
   })
 
   it('retains a fresh failure for preflight checks and retries the latest local edit', async () => {

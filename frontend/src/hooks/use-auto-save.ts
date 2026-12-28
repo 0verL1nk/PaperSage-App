@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { UserFacingError } from '@/services/errors'
-import { GuestFileChangedError, type GuestFileSource } from '@/services/guest-local-workspace'
+import { committedGuestSource, GuestFileChangedError, type GuestFileSource } from '@/services/guest-local-workspace'
 
 const AUTO_SAVE_DELAY_MS = 1500
 
@@ -71,9 +71,17 @@ export function useAutoSave(saveMutation: SaveMutation): AutoSaveHandle {
     }
 
     // Bind at enqueue time, before another file can become active or a query can refetch.
-    const entry = saved?.guestSource ? { filePath, content, guestSource: saved.guestSource } : { filePath, content }
+    const entry: SaveInput = saved?.guestSource ? { filePath, content, guestSource: saved.guestSource } : { filePath, content }
     queuedContentRef.current.set(filePath, entry)
-    const write = () => saveMutation.mutateAsync(entry)
+    const write = () => {
+      // While this draft is queued, only an earlier successful write from
+      // this editor can advance its base. Never re-read storage to rebase.
+      if (queued && entry.guestSource) {
+        const confirmed = savedContentRef.current.get(filePath)?.guestSource
+        if (confirmed && sameGuestSource(confirmed, entry.guestSource)) entry.guestSource = confirmed
+      }
+      return saveMutation.mutateAsync(entry)
+    }
     // Serialize writes so an older request cannot overwrite a newer one.
     let request: Promise<unknown>
     try {
@@ -83,7 +91,9 @@ export function useAutoSave(saveMutation: SaveMutation): AutoSaveHandle {
     }
     const operation = request.then(
       () => {
-        savedContentRef.current.set(filePath, entry)
+        savedContentRef.current.set(filePath, entry.guestSource
+          ? { ...entry, guestSource: committedGuestSource(entry.guestSource, content) }
+          : entry)
         if (failuresRef.current.delete(filePath) && entry.guestSource) syncConflicts()
         if (queuedContentRef.current.get(filePath) === entry && draftsRef.current.get(filePath) === content) {
           draftsRef.current.delete(filePath)
@@ -173,7 +183,8 @@ export function useAutoSave(saveMutation: SaveMutation): AutoSaveHandle {
     if (filePath !== activeFilePathRef.current || saveNowRef.current || queuedContentRef.current.has(filePath)) return
     const failure = failuresRef.current.get(filePath)
     const draft = draftsRef.current.get(filePath)
-    if (!failure || failure.content !== content || !sameGuestSource(failure.guestSource, guestSource) || draft === undefined) return
+    if (!failure || failure.content !== content || draft === undefined) return
+    if (!sameGuestSource(failure.guestSource, guestSource) || failure.guestSource?.baseContent !== guestSource?.baseContent) return
 
     // The banner already reported this failure. Leave other files and any new
     // failure unacknowledged for saveNow, including a concurrent compile or exit.

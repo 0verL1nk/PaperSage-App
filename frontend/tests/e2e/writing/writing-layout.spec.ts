@@ -303,3 +303,77 @@ test('guest identity rejects missing paths, identical replacements and another p
     current: 'same', backup: 'same', other: 'same',
   })
 })
+
+test('a stale guest editor preserves both the other tab’s saved text and its own complete draft', async ({ page, context }) => {
+  test.setTimeout(180_000)
+  const initial = '潮位未变。\n记录时间不同。\n潮位未变。'
+  const id = await openGuestDraft(page, initial, { 'extra.tex': '附加记录。' })
+  const read = (path: string) => page.evaluate(async ({ id, path }) => {
+    const local = await import('/src/services/guest-local-workspace.ts')
+    const file = await local.getGuestLatexFile(id, path)
+    return { id: file.guestSource.fileId, content: file.content }
+  }, { id, path })
+  const original = await read('main.tex')
+  const extra = await read('extra.tex')
+  const editor = page.locator('.monaco-editor').first()
+  await expect(page.locator('[data-file-path="main.tex"]')).toBeVisible({ timeout: 30_000 })
+  await expect(editor).toContainText('记录时间不同。', { timeout: 30_000 })
+  const other = await context.newPage()
+  await other.goto(page.url())
+  const otherEditor = other.locator('.monaco-editor').first()
+  await expect(other.locator('[data-file-path="main.tex"]')).toBeVisible({ timeout: 30_000 })
+  await expect(otherEditor).toContainText('记录时间不同。', { timeout: 30_000 })
+  await otherEditor.click()
+  await other.keyboard.press('Control+Home')
+  await other.keyboard.insertText('第一组。')
+  await expect(other.getByText('已保存到本机')).toBeVisible()
+  const committed = { ...original, content: '第一组。' + initial }
+  expect(await read('main.tex')).toEqual(committed)
+
+  await page.bringToFront()
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('第二组。')
+  const warning = page.getByRole('alert').filter({ hasText: '其他页面' })
+  await expect(warning).toBeVisible()
+  await expect(page.getByText('已保存到本机')).toHaveCount(0)
+  expect(await editor.evaluate((e) => e.contains(document.activeElement))).toBe(true)
+  expect(await read('main.tex')).toEqual(committed)
+  await page.keyboard.insertText('待校对。')
+  await page.keyboard.press('Control+s')
+  await page.locator('[data-file-path="extra.tex"]').click()
+  await expect(editor).toContainText('附加记录。')
+  await page.getByRole('button', { name: '回到原稿' }).click()
+  await expect(editor).toContainText('第二组。待校对。')
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(warning).toBeVisible()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载草稿' }).click()
+  expect(await readFile(await (await download).path(), 'utf8')).toBe(initial + '第二组。待校对。')
+  expect(await read('main.tex')).toEqual(committed)
+  expect(await read('extra.tex')).toEqual(extra)
+})
+
+test('guest writes compare the original text inside the write transaction and allow identical resubmission', async ({ page }) => {
+  test.setTimeout(90_000)
+  await startGuest(page)
+  const result = await page.evaluate(async () => {
+    const local = await import('/src/services/guest-local-workspace.ts')
+    const project = await local.createGuestProject({ name: '并行记录', scenario: 'intro_paper' })
+    const path = 'log.tex'
+    await local.createGuestLatexFile(project.id, path, '')
+    const initial = await local.getGuestLatexFile(project.id, path)
+    const save = (text: string) => local.saveGuestLatexFile(project.id, path, text, initial.guestSource)
+    const results = await Promise.allSettled([save('north'), save('south')])
+    const current = await local.getGuestLatexFile(project.id, path)
+    const repeated = await save(current.content)
+    return {
+      fulfilled: results.filter((r) => r.status === 'fulfilled').length,
+      refused: results.filter((r) => r.status === 'rejected' && r.reason instanceof local.GuestFileChangedError).length,
+      winner: current.content,
+      sameFile: repeated.id === initial.guestSource.fileId,
+      unchanged: (await local.getGuestLatexFile(project.id, path)).content === current.content,
+    }
+  })
+  expect(result).toEqual({ fulfilled: 1, refused: 1, winner: expect.stringMatching(/^(north|south)$/), sameFile: true, unchanged: true })
+})

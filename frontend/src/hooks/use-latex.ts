@@ -22,7 +22,7 @@ import { PAGE_QUERY_TIMEOUT_MS } from '@/services/client'
 import { latexKeys } from '@/lib/query-keys'
 import { pushFileToDisk } from '@/lib/folder-sync'
 import { UserFacingError } from '@/services/errors'
-import { GuestFileChangedError, saveGuestLatexFile, type GuestFileSource } from '@/services/guest-local-workspace'
+import { committedGuestSource, GuestFileChangedError, saveGuestLatexFile, type GuestFileSource } from '@/services/guest-local-workspace'
 import { useSessionStore } from '@/store/session-store'
 import type { SaveInput } from './use-auto-save'
 import { versionRestoreReason } from '@/services/version-api'
@@ -88,7 +88,7 @@ export function useSaveLatexFile(projectId: string) {
         latexKeys.content(projectId, variables.filePath),
         {
           path: variables.filePath, content: variables.content,
-          ...(variables.guestSource && { guestSource: variables.guestSource }),
+          ...(variables.guestSource && { guestSource: committedGuestSource(variables.guestSource, variables.content) }),
         },
       )
       queryClient.invalidateQueries({ queryKey: latexKeys.files(projectId) })

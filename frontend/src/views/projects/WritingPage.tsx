@@ -835,7 +835,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
       const applied = autoSave.applyServerContent(fileContent.content, false, fileContent.guestSource)
       if (applied) {
         queueMicrotask(() => {
-          if (fileContent.path !== activeFilePathRef.current) return
+          if (fileContent.path !== activeFilePathRef.current || autoSave.getContent() !== fileContent.content) return
           setEditorContent(fileContent.content)
           // 已经为模板指定了编译入口时，不让占位 main.tex 的内容覆盖入口的编译器。
           if (activeFilePathRef.current === 'main.tex' && !compileRootRef.current) {
