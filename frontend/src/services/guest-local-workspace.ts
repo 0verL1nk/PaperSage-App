@@ -27,11 +27,19 @@ export interface GuestFileSource {
   readonly projectId: string
   readonly fileId: string
   readonly path: string
+  /** Exact text read by this editor, or last confirmed by its own write. */
+  readonly baseContent: string
+}
+
+export function committedGuestSource(source: GuestFileSource, content: string): GuestFileSource {
+  return { ...source, baseContent: content }
 }
 
 export class GuestFileChangedError extends UserFacingError {
-  constructor() {
-    super('原文件已移走、删除或被同名文件替换。修改未保存，请先下载草稿再离开。')
+  constructor(reason: 'identity' | 'content' = 'identity') {
+    super(reason === 'content'
+      ? '其他页面已更新此文件。本页修改未保存，请先下载草稿，再打开最新文件对照修改。'
+      : '原文件已移走、删除或被同名文件替换。修改未保存，请先下载草稿再离开。')
   }
 }
 
@@ -441,7 +449,7 @@ export async function getGuestLatexFile(projectId: string, path: string): Promis
   return withStore('latexFiles', 'readonly', async (tx) => {
     const file = await requestResult(tx.objectStore('latexFiles').index('projectPath').get([projectId, path])) as StoredLatexFile | undefined
     if (!file) throw new Error('找不到该 LaTeX 文件。')
-    return { path, content: file.content, guestSource: { projectId, fileId: file.id, path } }
+    return { path, content: file.content, guestSource: { projectId, fileId: file.id, path, baseContent: file.content } }
   })
 }
 
@@ -451,8 +459,14 @@ export async function saveGuestLatexFile(projectId: string, path: string, conten
     const existing = await requestResult(store.index('projectPath').get([projectId, path])) as StoredLatexFile | undefined
     // Resolve and check inside this readwrite transaction. A rename in another
     // tab cannot interleave between the index lookup and put.
-    if (source && (source.projectId !== projectId || source.path !== path || !existing?.id || existing.id !== source.fileId)) {
-      throw new GuestFileChangedError()
+    if (source) {
+      if (source.projectId !== projectId || source.path !== path || !existing?.id || existing.id !== source.fileId) {
+        throw new GuestFileChangedError()
+      }
+      // A repeated submission is already durable. Never use timestamps to
+      // distinguish edits: two tabs may write within the same millisecond.
+      if (existing.content === content) return latexMetadata(existing)
+      if (existing.content !== source.baseContent) throw new GuestFileChangedError('content')
     }
     const timestamp = now()
     const file: StoredLatexFile = { id: existing?.id ?? newId(), projectId, file_path: path, content_type: 'text/plain', size_bytes: new Blob([content]).size, last_saved_at: timestamp, content }
