@@ -209,17 +209,30 @@ describe('document preview backend selection', () => {
       const original = new Blob(['one'])
       const other = new Blob(['two'])
       const late = pending<void>()
+      const secondRender = pending<void>()
       fetchGuestPreview.mockResolvedValueOnce(original).mockResolvedValueOnce(other)
       renderDocx.mockImplementationOnce(async (_, el) => {
         await late.promise
         el.textContent = '第一份'
       })
-        .mockImplementationOnce(async (_, el) => { el.textContent = '第二份' })
+        .mockImplementationOnce((_, el) => {
+          el.textContent = '第二份'
+          return secondRender.promise
+        })
       const view = render(<DocumentPreviewPanel document={wordFile} onClose={vi.fn()} />)
       await waitFor(() => expect(renderDocx.mock.calls[0]?.[0]).toBe(original))
       view.rerender(<DocumentPreviewPanel document={{ ...wordFile, id: 'doc-2' }} onClose={vi.fn()} />)
-      expect(await screen.findByText('第二份')).toBeVisible()
+
+      // 渲染器已写入 DOM，组件要等解析完成才显示正文。
+      const second = await screen.findByText('第二份')
       expect(renderDocx.mock.calls[1][0]).toBe(other)
+      expect(screen.getByText('解析文档中')).toBeVisible()
+      expect(second).not.toBeVisible()
+
+      await act(async () => secondRender.resolve())
+      expect(screen.queryByText('解析文档中')).not.toBeInTheDocument()
+      expect(second).toBeVisible()
+
       await act(async () => late.resolve())
       expect(screen.queryByText('第一份')).not.toBeInTheDocument()
       expect(screen.getByText('第二份')).toBeVisible()

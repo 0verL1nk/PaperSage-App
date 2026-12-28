@@ -4,7 +4,7 @@ import { formatDateTime } from '@/lib/format-date'
 import { placePopover } from '@/lib/popover-placement'
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useParams, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useSaveWritingState, useWritingState } from '@/services/writing-state-api'
 import {
   Play, Download, Sparkles, Loader2, Square, History, RefreshCw,
@@ -19,6 +19,7 @@ import {
 } from '@/lib/synctex/coordinates'
 import { useWritingLayout } from './writing-layout'
 import { useWritingEditorSession } from './writing-editor-session'
+import { loadPlace, matchesPlace, trackGuestPlace } from './guest-writing-place'
 import { EmptyPreview } from './empty-preview'
 import { PdfPreviewError } from './pdf-preview-error'
 import { CompileProgress, CompileTimingSummary, EngineLicenseLinks } from './compile-progress'
@@ -243,6 +244,7 @@ export function WritingPage() {
 function WritingWorkspace({ projectId }: { projectId: string }) {
   // 检查页的「定位到该行」通过 ?file=&line= 把人和光标一起带过来。
   const search = useSearch({ strict: false }) as { file?: string; line?: number }
+  const navigate = useNavigate()
   const isGuest = useSessionStore((session) => session.isGuest)
   const { t } = useTranslation()
   const { data: writingState } = useWritingState(projectId)
@@ -281,9 +283,26 @@ function WritingWorkspace({ projectId }: { projectId: string }) {
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const popoverReturnFocus = useRef<HTMLElement | null>(null)
   const [activeFilePath, setActiveFilePath] = useState<string | null>(null)
+  const [place, setPlace] = useState(() => isGuest && !search.file ? loadPlace(projectId) : undefined)
+  const [openedGuestPath, setOpenedGuestPath] = useState<string | null>(null)
+  const selectedPath = useRef<string | null>(null)
+  const resumeOffset = useRef<number | null>(null)
+  const focusMoved = useRef(false)
+  useLayoutEffect(() => {
+    if (!place) return
+    const moved = () => { focusMoved.current = true }
+    const events = ['focusin', 'pointerdown', 'keydown'] as const
+    for (const event of events) document.addEventListener(event, moved, { capture: true, once: true })
+    return () => {
+      for (const event of events) document.removeEventListener(event, moved, true)
+    }
+  }, [place])
   // 编辑面板点「新建文件」：等文件面板挂载后再调 createLeaf。
   const pendingCreateRef = useRef(false)
-  const [compiler, setCompiler] = useState(() => loadCompileRoot(projectId)?.compiler === 'xelatex' ? 'xelatex' : 'pdflatex')
+  const [chosenCompiler, setCompiler] = useState(() => {
+    const root = loadCompileRoot(projectId)
+    return isGuest && !root ? undefined : root?.compiler === 'xelatex' ? 'xelatex' : 'pdflatex'
+  })
   const [compileRoot, setCompileRoot] = useState<string | null>(() => loadCompileRoot(projectId)?.path ?? null)
   const [pendingImport, setPendingImport] = useState<{ plan: ImportPlan; toastId: string | number } | null>(null)
   const [pendingEntry, setPendingEntry] = useState<{
@@ -351,6 +370,11 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const { data: files = [], error: filesError, isPending: filesPending, refetch: refetchFiles } = useLatexFiles(projectId)
   // 引用补全的数据源：触发 \cite / \ref 时才解析快照与当前编辑内容。
   const completionSnapshot = useProjectSnapshot(projectId)
+  // Reopening a chapter skips the main.tex editor. Keep detecting the engine
+  // from the root in the existing guest snapshot, never from the chapter.
+  const compiler = useMemo(() => chosenCompiler ?? detectCompiler(
+    completionSnapshot.data?.files.find(file => file.path === 'main.tex')?.content ?? '',
+  ), [chosenCompiler, completionSnapshot.data])
   const { refetch: refetchCompletionSnapshot } = completionSnapshot
   const snapshotFilesRef = useRef<Array<{ path: string; content: string }>>([])
   snapshotFilesRef.current = completionSnapshot.data?.files ?? []
@@ -358,12 +382,23 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   useEffect(() => {
     if (!completionSnapshot.error) setDismissedCompletionNotice(false)
   }, [completionSnapshot.error])
-  const isEditable = activeFilePath ? isEditableFile(activeFilePath) : false
-  const { data: fileContent, isPending: isContentLoading, error: contentError, refetch: refetchFileContent } = useLatexFileContent(projectId, isEditable ? activeFilePath : null)
+  const textPath = activeFilePath && isEditableFile(activeFilePath) ? activeFilePath : null
+  const contentQuery = useLatexFileContent(projectId, textPath)
+  const { error: contentError, refetch: refetchFileContent, isFetchedAfterMount, isFetching } = contentQuery
+  const openingGuestFile = isGuest && !!textPath && openedGuestPath !== textPath
+  // A cache hit may predate a change in a different tab, even inside staleTime.
+  useEffect(() => {
+    if (openingGuestFile && !isFetchedAfterMount && !isFetching && !contentError) {
+      void refetchFileContent()
+    }
+  }, [openingGuestFile, isFetchedAfterMount, isFetching, contentError, refetchFileContent])
+  const fileContent = openingGuestFile && (!isFetchedAfterMount || contentError) ? undefined : contentQuery.data
+  const isContentLoading = contentQuery.isPending || (openingGuestFile && !contentError)
 
   const saveMutation = useSaveLatexFile(projectId)
   const autoSave = useAutoSave(saveMutation)
   const activeConflict = autoSave.guestConflicts.find((failure) => failure.filePath === activeFilePath)
+  const isEditable = !!textPath && (!openingGuestFile || !!activeConflict)
   const failedSave = activeConflict ?? (saveMutation.isError ? saveMutation.variables : autoSave.guestConflicts[0])
   const conflict = autoSave.guestConflicts.find((failure) => failure.filePath === failedSave?.filePath)
   const fileId = isGuest
@@ -808,19 +843,29 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     })
   }, [monaco])
 
-  // Auto-select main.tex, else the first .tex, else the first file
+  // An explicit jump owns the first editor. Only a new workspace needs the default file.
   const initializedRef = useRef(false)
   useEffect(() => {
     if (!initializedRef.current && files.length > 0) {
       initializedRef.current = true
+      if (isGuest && search.file) {
+        if (!files.some(file => file.file_path === search.file)) setPlace(null)
+        return
+      }
+      if (place === null) return
+      if (place && (!isEditableFile(place.path)
+        || !files.some(file => file.file_path === place.path && file.id === place.fileId))) {
+        setPlace(null)
+        return
+      }
       const mainFile = files.find((f) => f.file_path === 'main.tex')
       const texFile = files.find((f) => f.file_path.toLowerCase().endsWith('.tex'))
-      const target = mainFile?.file_path ?? texFile?.file_path ?? files[0].file_path
+      const target = place?.path ?? mainFile?.file_path ?? texFile?.file_path ?? files[0].file_path
       activeFilePathRef.current = target
       autoSave.setActiveFile(target)
       setActiveFilePath(target)
     }
-  }, [files, autoSave])
+  }, [files, autoSave, isGuest, place, search.file])
 
   // 编辑面板点「新建文件」时文件树还没挂载，先切面板，挂载后再触发创建。
   useEffect(() => {
@@ -832,11 +877,26 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   // Sync editor with loaded file content (skip if user has local edits)
   useEffect(() => {
     if (fileContent?.content !== undefined && fileContent.path === activeFilePathRef.current) {
+      if (openingGuestFile) {
+        const source = fileContent.guestSource
+        if (!source || source.projectId !== projectId || source.path !== fileContent.path
+          || source.baseContent !== fileContent.content || (place && !matchesPlace(place, source))) {
+          activeFilePathRef.current = null
+          autoSave.switchFile(null)
+          setActiveFilePath(null)
+          setPlace(null)
+          return
+        }
+        resumeOffset.current = place?.offset ?? null
+        setOpenedGuestPath(fileContent.path)
+      }
       const applied = autoSave.applyServerContent(fileContent.content, false, fileContent.guestSource)
       if (applied) {
+        // Mount Monaco with the actual text, never an editable empty placeholder.
+        if (openingGuestFile) setEditorContent(fileContent.content)
         queueMicrotask(() => {
           if (fileContent.path !== activeFilePathRef.current || autoSave.getContent() !== fileContent.content) return
-          setEditorContent(fileContent.content)
+          if (!openingGuestFile) setEditorContent(fileContent.content)
           // 已经为模板指定了编译入口时，不让占位 main.tex 的内容覆盖入口的编译器。
           if (activeFilePathRef.current === 'main.tex' && !compileRootRef.current) {
             setCompiler(detectCompiler(fileContent.content))
@@ -844,7 +904,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
         })
       }
     }
-  }, [fileContent, autoSave])
+  }, [fileContent, autoSave, openingGuestFile, projectId, place])
 
   // Debounced render scale sync
   useEffect(() => {
@@ -927,6 +987,13 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   }, [autoSave])
 
   const handleSelectFile = useCallback((filePath: string | null) => {
+    if (isGuest) {
+      initializedRef.current = true
+      resumeOffset.current = null
+      setPlace(undefined)
+      selectedPath.current = filePath
+      if (filePath !== activeFilePathRef.current) setOpenedGuestPath(null)
+    }
     // 手动切文件时取消尚未完成的报错跳行，避免稍后把用户强行拉回别的文件。
     pendingRevealRef.current = null
     if (pendingRevealTimerRef.current !== null) {
@@ -938,7 +1005,7 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     setActiveFilePath(filePath)
     setEditorContent(autoSave.getContent())
     if (isMobile) setMobileView('editor')
-  }, [autoSave, isMobile])
+  }, [autoSave, isMobile, isGuest])
 
   // 恢复版本后以服务端内容为准：先丢弃本地草稿，避免自动保存把恢复前的内容
   // 写回去；再刷新文件列表，当前文件被删时切到 main.tex 或第一个文件。
@@ -1127,7 +1194,12 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   const deepLinkAppliedRef = useRef('')
   useEffect(() => {
     const target = search.file
-    if (!target || files.length === 0) return
+    if (!target) {
+      deepLinkAppliedRef.current = ''
+      highlightedLineKeyRef.current = ''
+      return
+    }
+    if (files.length === 0) return
     if (!files.some((file) => file.file_path === target)) return
     const key = `${target}#${search.line ?? 0}`
     if (deepLinkAppliedRef.current === key) return
@@ -1563,8 +1635,10 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
   }
 
   const selectAfterDelete = (next: string | null) => {
-    if (isGuest) handleSelectFile(next)
-    else {
+    if (isGuest) {
+      handleSelectFile(null)
+      setPlace(null)
+    } else {
       setActiveFilePath(next)
       activeFilePathRef.current = next
     }
@@ -1938,6 +2012,11 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
     </>
   ) : null
 
+  const chooseManuscript = () => {
+    void refetchFiles()
+    if (isMobile) setMobileView('files')
+    else openTool('files')
+  }
   const sidebarBody = (isMobile ? mobileView : split.left) === 'files' ? (
     <div
       className="flex-1 flex flex-col h-full overflow-hidden relative"
@@ -1974,7 +2053,13 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
           files={files}
           isLoading={filesPending}
           activeFilePath={activeFilePath}
-          onSelect={handleSelectFile}
+          onSelect={path => {
+            handleSelectFile(path)
+            // 手选后刷新不再重放之前的检查页跳转。
+            if (isGuest && search.file) {
+              void navigate({ to: '/project/$projectId/writing', params: { projectId }, search: {}, replace: true, resetScroll: false })
+            }
+          }}
           onDeleteFile={handleDeleteFile}
           onDeleteFolder={handleDeleteFolder}
           onCreateFile={handleTreeCreateFile}
@@ -2136,16 +2221,22 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
                       </Button>
                     </div>
                   </div>
+                ) : !activeFilePath && place === null ? (
+                  <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center text-sm">
+                    无法核对上次的原稿和位置。请从文件列表选择要继续写的文件。
+                    <Button variant="outline" className="min-h-[44px]" onClick={chooseManuscript}>打开文件列表</Button>
+                  </div>
                 ) : !activeFilePath ? (
                   <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
                     选择一个文件开始编辑
                   </div>
-                ) : (isEditable && isContentLoading && !activeConflict) ? (
+                ) : (textPath && isContentLoading && !activeConflict) ? (
                   <LoadingSpinner text="正在获取文件内容" className="h-full" />
-                ) : isEditable && contentError && !fileContent && !activeConflict ? (
+                ) : textPath && contentError && !fileContent && !activeConflict ? (
                   <div role="alert" className="flex h-full flex-col items-center justify-center gap-2 px-3 text-sm">
                     无法读取正文，请重试。
                     <Button variant="outline" className="min-h-[44px]" onClick={() => void refetchFileContent()}>重新读取</Button>
+                    {isGuest && <Button variant="outline" className="min-h-[44px]" onClick={chooseManuscript}>打开文件列表</Button>}
                   </div>
                 ) : isEditable ? (
                   <Editor
@@ -2153,9 +2244,25 @@ const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false)
                     {...session.props}
                     height="100%" language={getLanguageByExt(activeFilePath)} theme={editorDark ? 'vs-dark' : 'vs'}
                     value={editorContent} onChange={handleEditorChange}
-                    onMount={(editor) => {
+                    onMount={(editor, api) => {
+                      if (isGuest && activeFilePathRef.current !== activeFilePath) return
                       editorRef.current = editor
                       session.attach(editor)
+                      if (isGuest && fileContent?.guestSource && !activeConflict) {
+                        const offset = resumeOffset.current
+                        resumeOffset.current = null
+                        const model = editor.getModel()
+                        if (model && offset !== null && !search.file && model.getValue() === fileContent.content) {
+                          const point = model.getPositionAt(offset)
+                          // Measure the visible pane now: Monaco was created behind its loader.
+                          editor.layout()
+                          editor.setPosition(point)
+                          if (!focusMoved.current) editor.focus()
+                          editor.revealPositionInCenter(point, api.editor.ScrollType.Immediate)
+                        }
+                        trackGuestPlace(editor, fileContent.guestSource, selectedPath.current === activeFilePath)
+                        selectedPath.current = null
+                      }
                       decorationsRef.current = editor.createDecorationsCollection([])
                       // 手机端切页签会重挂编辑器；通知装饰 effect 重新落锚点。
                       setEditorMountVersion((version) => version + 1)
