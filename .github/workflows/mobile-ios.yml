@@ -1,0 +1,62 @@
+name: iOS PR
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'mobile/ios/**'
+      - '.github/workflows/mobile-ios.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ios-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  storage:
+    name: Check project, SQLite and previous text
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/ios
+      - name: Verify local drafts including cursor-only saves
+        working-directory: mobile/ios
+        shell: bash
+        run: |
+          python3 Checks/check_project.py
+          python3 Checks/check_store.py
+          python3 Checks/check_previous_text.py
+
+  xcode:
+    name: Build unsigned app and compile XCTest bundle
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile/ios
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/ios
+      - name: Inspect scheme and compiler
+        run: |
+          xcodebuild -version
+          xcrun swiftc -version
+          xcodebuild -list -project PaperSage.xcodeproj
+      - name: Build for generic iOS without signing
+        run: |
+          xcodebuild -project PaperSage.xcodeproj -scheme PaperSage -configuration Debug -jobs 1 \
+            -derivedDataPath "$RUNNER_TEMP/device" -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+          test -s "$RUNNER_TEMP/device/Build/Products/Debug-iphoneos/PaperSage.app/PaperSage"
+      - name: Compile tests without starting a simulator
+        run: |
+          xcodebuild -project PaperSage.xcodeproj -scheme PaperSage -configuration Debug -jobs 1 \
+            -derivedDataPath "$RUNNER_TEMP/tests" -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build-for-testing
+          bundle=$(find "$RUNNER_TEMP/tests/Build/Products/Debug-iphonesimulator" -type f \
+            -path '*/PaperSageTests.xctest/PaperSageTests' -print -quit)
+          test -s "$bundle"

@@ -1,0 +1,65 @@
+name: Android PR
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'mobile/android/**'
+      - '.github/workflows/mobile-android.yml'
+permissions:
+  contents: read
+concurrency:
+  group: android-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Check local storage, run JVM tests and build debug APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile/android
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/android
+      - name: Check project and SQLite using synthetic inputs
+        run: |
+          python3 tools/check_project.py
+          python3 tools/check_ci.py fixtures "$RUNNER_TEMP/cases.zip"
+          python3 tools/check_sql.py "$RUNNER_TEMP/cases.zip"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Check SDK packages
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/34.0.0/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;34.0.0'
+          fi
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/34.0.0/aapt2"
+      - name: Run JVM tests and verify the report
+        run: |
+          gradle --no-daemon --max-workers=1 -PcaseZip="$RUNNER_TEMP/cases.zip" :app:testDebugUnitTest
+          python3 tools/check_ci.py reports app/build/test-results/testDebugUnitTest
+      - name: Build debug and instrumentation APKs without a device
+        run: |
+          gradle --no-daemon --max-workers=1 :app:assembleDebug :app:assembleDebugAndroidTest
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          sha256sum app/build/outputs/apk/debug/app-debug.apk
+      - name: Keep only the app debug APK for one day
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-debug-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 1
+          if-no-files-found: error

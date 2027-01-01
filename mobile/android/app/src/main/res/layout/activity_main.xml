@@ -1,0 +1,49 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/page" android:importantForAutofill="noExcludeDescendants">
+
+    <ListView android:id="@+id/library"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingHorizontal="20dp" android:paddingBottom="20dp"
+        android:clipToPadding="false" android:divider="@color/line"
+        android:dividerHeight="1dp" android:saveEnabled="false" />
+
+    <LinearLayout android:id="@+id/editor"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:visibility="gone">
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:paddingHorizontal="14dp"
+            android:gravity="center_vertical" android:minHeight="48dp">
+            <TextView android:id="@+id/title" style="@style/Text"
+                android:layout_width="0dp" android:layout_weight="1" android:minHeight="48dp"
+                android:background="?android:attr/selectableItemBackground" android:focusable="true"
+                android:textStyle="bold" android:ellipsize="middle" android:maxLines="1" />
+            <TextView android:id="@+id/status" style="@style/Text.Meta"
+                android:layout_width="wrap_content" android:maxWidth="146dp"
+                android:paddingStart="8dp" android:paddingEnd="0dp"
+                android:accessibilityLiveRegion="polite" />
+        </LinearLayout>
+        <View android:layout_width="match_parent" android:layout_height="1dp"
+            android:background="@color/line" />
+
+        <app.papersage.android.BodyEditText android:id="@+id/body"
+            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:background="@color/page" android:paddingHorizontal="18dp"
+            android:paddingVertical="14dp" android:textSize="18sp" android:lineSpacingExtra="7dp"
+            android:gravity="top|start" android:scrollbars="vertical"
+            android:textColor="@color/ink" android:textColorHint="@color/muted"
+            android:hint="@string/editor_hint" android:inputType="textMultiLine|textNoSuggestions"
+            android:imeOptions="flagNoPersonalizedLearning"
+            android:allowUndo="false" android:saveEnabled="false" android:freezesText="false" />
+
+        <LinearLayout android:id="@+id/tools" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="horizontal" android:padding="8dp">
+            <Button android:id="@+id/back" style="@style/Tool" android:text="@string/back"
+                android:contentDescription="@string/back_label" />
+            <Button android:id="@+id/undo" style="@style/Tool" android:text="@string/undo"
+                android:layout_marginHorizontal="6dp" />
+            <Button android:id="@+id/save" style="@style/Tool.Save" android:text="@string/save" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>
